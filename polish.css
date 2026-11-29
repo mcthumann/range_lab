@@ -2027,3 +2027,28 @@ html, body {
     border-radius: 50%; background: #2b2147; border-color: rgba(168, 140, 255, .55); box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
   }
 }
+
+/* ---------- Session panel (Claude) ----------
+   "12 hands · +3.5 BB · 82% accuracy" opening (upward) to win rate, EV lost and accuracy by situation. */
+#app .session-panel { position: relative; opacity: 1; }
+#app .session-panel > summary {
+  list-style: none; cursor: pointer; padding: 5px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700;
+  color: #d9ccff; background: rgba(168, 140, 255, .1); border: 1px solid rgba(168, 140, 255, .3); white-space: nowrap;
+}
+#app .session-panel > summary::-webkit-details-marker { display: none; }
+#app .session-panel[open] > summary { background: rgba(168, 140, 255, .22); color: #fff; }
+#app .session-panel .ss-body {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 40; width: 300px; max-width: calc(100vw - 24px);
+  padding: 12px 14px; border-radius: 12px; text-align: left; background: #1d1636; border: 1px solid rgba(168, 140, 255, .35);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .55); color: #ece8ff; font-size: .84rem;
+}
+#app .ss-head { margin: 8px 0 4px; font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #a99ad6; }
+#app .ss-head:first-child { margin-top: 0; }
+#app .ss-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+#app .ss-row span { flex: 1; color: #cfc6ee; }
+#app .ss-row b { font-variant-numeric: tabular-nums; }
+#app .ss-row small, #app .ss-spot small { color: #a99ad6; font-size: .72rem; }
+#app .ss-spot { display: grid; grid-template-columns: minmax(0, 1fr) 60px 36px 34px; align-items: center; gap: 6px; padding: 3px 0; }
+#app .ss-spot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc6ee; }
+#app .ss-spot i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #8ff0c0 var(--a), rgba(255, 255, 255, .1) var(--a)); }
+#app .ss-spot b { text-align: right; font-variant-numeric: tabular-nums; }

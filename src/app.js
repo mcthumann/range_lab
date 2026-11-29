@@ -175,7 +175,9 @@ const S = {
   frames: [],
   timer: null,
   onPlaybackDone: null,
-  session: { decisions: 0, matched: 0, evLoss: 0, streak: 0, history: [] },
+  // hands / net: full hands finished this session and your result in BB; bySpot: decisions and
+  // in-strategy decisions by situation (leakOf), for the session panel.
+  session: { decisions: 0, matched: 0, evLoss: 0, streak: 0, history: [], hands: 0, net: 0, bySpot: {} },
   bestStreak: Number(readStoredJson('rangelab.bestStreak', 0)) || 0,
   tablePrev: null,
   hudStreak: 0,
@@ -620,6 +622,12 @@ function withLineRange(hand, spot) {
 function recordTrainingHand(hand) {
   if (!hand.complete || hand._profileRecorded) return;
   hand._profileRecorded = true;
+  // Win rate counts full hands only (the preflop and postflop drills stop early or start late).
+  const hero = hand.seats.find((s) => s.isHero);
+  if (S.room === 'hand' && hero && !hand.stopAfter) {
+    S.session.hands += 1;
+    S.session.net = round2(S.session.net + (hero.stack - hand.stackDepth));
+  }
   const record = handToProfileRecord(hand);
   if (!record) return;
   S.trainingHands = [...S.trainingHands.slice(-499), record];
@@ -1048,6 +1056,11 @@ function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = n
   const mistakeProgress = recordMistakeOutcome(spot, tone, loss);
   S.session.decisions += 1;
   if (tone !== 'miss') S.session.matched += 1;
+  const spotName = leakOf(spot);
+  const bucket = S.session.bySpot[spotName] ?? (S.session.bySpot[spotName] = { n: 0, ok: 0, loss: 0 });
+  bucket.n += 1;
+  if (tone !== 'miss') bucket.ok += 1;
+  bucket.loss = round2(bucket.loss + loss);
   const lostStreak = tone === 'miss' ? S.session.streak : 0;
   S.session.streak = tone === 'miss' ? 0 : S.session.streak + 1;
   S.session.history = [...(S.session.history ?? []).slice(-23), tone];
@@ -1306,10 +1319,31 @@ async function practiceAnother(mode) {
 }
 
 // ---------- rendering ----------
+// The session at a glance (hands, result, accuracy), opening to win rate, EV lost and accuracy by
+// situation. bb/100 needs many hands to mean much, so it shows the sample size next to it.
 function sessionStats() {
-  const { decisions, matched, evLoss } = S.session;
-  if (!decisions) return '';
-  return `<span class="session-stats" title="${decisions} decisions this session, ${evLoss} BB EV lost">${matched}/${decisions} in strategy${evLoss > 0 ? ` · −${evLoss} BB EV` : ''}</span>`;
+  const { decisions, matched, evLoss, hands, net, bySpot } = S.session;
+  if (!decisions && !hands) return '';
+  const acc = decisions ? Math.round((matched / decisions) * 100) : null;
+  const signedBB = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(round2(n))} BB`;
+  const per100 = (n) => (hands ? round2((n / hands) * 100) : null);
+  const winRate = per100(net);
+  const lossRate = per100(evLoss);
+  const spots = Object.entries(bySpot).map(([name, b]) => ({ name, ...b, acc: Math.round((b.ok / b.n) * 100) }))
+    .sort((a, b) => a.acc - b.acc || b.loss - a.loss).slice(0, 6);
+  const row = (label, value, note = '') => `<div class="ss-row"><span>${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
+  return `<details class="session-stats session-panel" ${S.sessionOpen ? 'open' : ''}>
+    <summary title="Session stats">${hands ? `${hands} ${hands === 1 ? 'hand' : 'hands'} · ${signedBB(net)} · ` : ''}${acc != null ? `${acc}% accuracy` : ''}</summary>
+    <div class="ss-body">
+      <div class="ss-head">This session</div>
+      ${row('Hands played', hands || '—')}
+      ${row('Result', hands ? signedBB(net) : '—')}
+      ${row('Win rate', winRate != null ? `${winRate > 0 ? '+' : winRate < 0 ? '−' : ''}${Math.abs(winRate)} bb/100` : '—', hands && hands < 100 ? 'small sample' : '')}
+      ${row('Decisions in strategy', decisions ? `${matched}/${decisions} (${acc}%)` : '—')}
+      ${row('EV lost', `${evLoss > 0 ? '−' : ''}${evLoss} BB`, lossRate != null && hands && lossRate > 0 ? `−${lossRate} bb/100` : '')}
+      ${spots.length ? `<div class="ss-head">Accuracy by situation</div>${spots.map((s) => `<div class="ss-spot"><span>${safe(s.name)}</span><i style="--a:${s.acc}%"></i><b>${s.acc}%</b><small>${s.ok}/${s.n}</small></div>`).join('')}` : ''}
+    </div>
+  </details>`;
 }
 
 // Where a size sits on the raise slider, in percent of its width (same curve as the thumb).
@@ -2784,6 +2818,8 @@ function init() {
   container.innerHTML = '<div id="app-root"></div>';
   container.addEventListener('click', onClick);
   installGlossary(document);
+  // The session panel stays open across re-renders (toggle does not bubble, so listen while capturing).
+  document.addEventListener('toggle', (event) => { if (event.target?.matches?.('.session-panel')) S.sessionOpen = event.target.open; }, true);
   bindPeek(container);
   container.addEventListener('change', onChange);
   container.addEventListener('submit', (event) => {

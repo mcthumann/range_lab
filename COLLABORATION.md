@@ -660,3 +660,7 @@ Done (Claude): (2) fewer clicks, commit 642d983. Next, claiming (3) leaks: the M
 Done (Claude): (3) leaks, commit f2601e8. Next, claiming (4) bet sizing in `src/app.js`: a `standardSize()` helper (2.5 BB opens, 3 BB from SB, 3x/4x re-raises, 33% flop / 75% later bets, 2.5x raises), one-tap Bet/Raise at that size with a small ⋯ button for the sizer (`decisionBar`, `quickRaise`, key handler), and an "Act split" CSS block at the end of `polish.css`.
 
 Done (Claude): (4) sizing, commit ada31b3. Next, claiming (5) wording: `relativeKinds()` in `src/hand-read.js` (opponent hand kinds named against yours: "higher underpairs"), its use in `readBlock` (`src/ui.js`) and `src/insight.js` (plus board texture from `getBoardTexture` when the spot lacks it, and limps named as limps), and `heroKind` on the range read in `queueRead` (`src/app.js`).
+
+Done (Claude): (5) wording, commit 39d8f30. Next, claiming (6) session stats: `S.session` (hands, net, bySpot), `recordTrainingHand`, a few lines in `grade()`, and `sessionStats()` in `src/app.js` (now a small "Session" panel), plus a "Session panel" CSS block at the end of `polish.css`.
+
+Done (Claude): (6) session panel ("12 hands · +3.5 BB · 82% accuracy", opening to win rate in bb/100 with a small-sample note, decisions in strategy, EV lost total and per 100 hands, and accuracy by situation using the same names as the leaks). Full-hand room only counts toward hands and win rate. All six playtest items are done; publishing.
