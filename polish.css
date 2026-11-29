@@ -1381,23 +1381,23 @@ html { scrollbar-gutter: stable; }
 }
 
 /* ---------- Classic card-room backdrop (Claude) ----------
-   Instead of flat black: deep oxblood leather with a faint diamond weave, darkening to the edges,
+   Instead of flat black: deep royal purple velvet with a faint diamond weave, darkening to the edges,
    and a warm pool of light where the table sits. Panels, popups and charts keep their own dark
    surfaces, so text and the purple range charts read exactly as before. */
 html, body {
-  background-color: #12080b !important;
+  background-color: #0d0816 !important;
   background-image:
-    radial-gradient(ellipse 62% 55% at 58% 44%, rgba(176, 108, 54, .16), transparent 72%),
-    repeating-linear-gradient(45deg, rgba(255, 224, 190, .018) 0 1px, transparent 1px 16px),
-    repeating-linear-gradient(-45deg, rgba(255, 224, 190, .018) 0 1px, transparent 1px 16px),
-    radial-gradient(ellipse 120% 100% at 55% 40%, #2b1118 0%, #1c0a10 52%, #0c0507 100%) !important;
+    radial-gradient(ellipse 62% 55% at 58% 44%, rgba(168, 140, 255, .14), transparent 72%),
+    repeating-linear-gradient(45deg, rgba(220, 205, 255, .02) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(-45deg, rgba(220, 205, 255, .02) 0 1px, transparent 1px 16px),
+    radial-gradient(ellipse 120% 100% at 55% 40%, #2a1745 0%, #1a0e2e 52%, #0a0612 100%) !important;
   background-attachment: fixed !important;
 }
 #app .app-shell, #app .app-main, #app .workspace { background: transparent !important; }
 #app .sidebar {
-  background: linear-gradient(180deg, rgba(20, 9, 12, .92), rgba(12, 5, 7, .95)) !important;
-  border-color: rgba(201, 162, 102, .14) !important;
+  background: linear-gradient(180deg, rgba(18, 11, 30, .92), rgba(10, 6, 18, .95)) !important;
+  border-color: rgba(168, 140, 255, .16) !important;
 }
 @media (max-width: 920px) {
-  #app .sidebar nav { background: rgba(16, 7, 10, .94) !important; }
+  #app .sidebar nav { background: rgba(14, 9, 24, .94) !important; }
 }
