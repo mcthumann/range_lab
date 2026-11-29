@@ -43,9 +43,29 @@ test('a played-right spot gets only the leading play; an obvious miss gets only 
 test('uses measured equity from the equity question, as a benchmark before the river', () => {
   const out = decisionInsight({ spot, result, read, questions: [{ type: 'equityQuestions', equity: 81.4 }] });
   assert.match(text(out.paragraphs[0]), /about 81% equity against the 25% the pot odds ask for\. More betting can follow/);
-  const river = decisionInsight({ spot: { ...spot, street: 'river', board: ['Jd', '7c', '2h', '4s', '9d'] }, result, read });
-  assert.match(text(river.paragraphs[0]), /about 73% equity against the 25%/);
-  assert.doesNotMatch(text(river.paragraphs[0]), /More betting can follow/);
+  // The range read is the whole starting range, not the hands that bet: no equity from it.
+  const riverSpot = { ...spot, street: 'river', board: ['Jd', '7c', '2h', '4s', '9d'] };
+  const river = decisionInsight({ spot: riverSpot, result, read });
+  assert.doesNotMatch(text(river.paragraphs[0]), /% equity/);
+});
+
+test('an exact solve gives the equity against the betting range, flags a thin call, and contrasts the whole-range read', () => {
+  const riverSpot = { ...spot, street: 'river', board: ['Jd', '7c', '2h', '4s', '9d'], toCall: 17, pot: 39 };
+  const solved = { ...result, exact: true, solverMeta: { equity: 31.2 },
+    actions: [{ id: 'fold', frequency: 1.7, ev: 0 }, { id: 'call', frequency: 98.3, ev: 0.46 }, { id: 'raise', frequency: 0, ev: -0.94 }] };
+  const why = text(decisionInsight({ spot: riverSpot, result: solved, read }).paragraphs[0]);
+  assert.match(why, /this bet comes mostly from the hands that beat you/);
+  assert.match(why, /about 31% equity against the hands that take this line; the pot odds ask for 30%/);
+  assert.match(why, /thin call: your equity clears the price by only 1 point/);
+});
+
+test('a bet split across sizes is one clear bet, with the split named', () => {
+  const river = { ...spot, street: 'river', board: ['Qd', '7s', '2c', '9s', '3c'], toCall: 0, pot: 22 };
+  const split = { factors: [], actions: [{ id: 'check', frequency: 0, ev: 1.12 }, { id: 'bet-small', size: 7.26, frequency: 35.7, ev: 2.53 },
+    { id: 'bet-large', size: 16.5, frequency: 58.8, ev: 2.61 }, { id: 'all-in', size: 87, frequency: 5.5, ev: 2.45 }] };
+  const why = text(decisionInsight({ spot: river, result: split, read }).paragraphs[0]);
+  assert.match(why, /is a clear bet\./);
+  assert.match(why, /split between sizes: 75% pot 59% of the time and 33% pot 36%/);
 });
 
 test('glossary links each term once across the write-up and escapes text', () => {

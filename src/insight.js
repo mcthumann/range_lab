@@ -38,21 +38,24 @@ function gerund(action, spot = null) {
 
 /**
  * Hero equity and the break-even price, as whole percents. Equity only when it was measured: the
- * answered equity question, or on the river the range read (with no cards to come, ahead / close /
- * behind are wins, ties and losses). Earlier, the read's groups are shares of combos, not showdown
- * equity, so no number is claimed from them.
+ * exact solve's showdown equity (against the hands that reach this decision, so a bet's range, not
+ * the whole starting range), else the answered equity question. The range read's groups are shares
+ * of the starting range: facing a river bet they overstate how often you win (JJ is ahead of 67% of
+ * the range but wins 31% against the hands that bet), so no equity is claimed from them.
+ * `rangeEquity` is the read's share, kept to contrast with the solver number when the two differ.
  */
-function numbers(spot, read, questions) {
+function numbers(spot, read, questions, result = null) {
   const toCall = spot?.toCall ?? 0;
   const pot = spot?.pot ?? 0;
   const asked = (questions ?? []).find((q) => q.type === 'equityQuestions' && Number.isFinite(q.equity));
   const need = Number.isFinite(asked?.needed) ? Math.round(asked.needed)
     : toCall > 0 && pot > 0 ? Math.round((toCall / (pot + toCall)) * 100) : null;
   const river = spot?.street === 'river';
-  const equity = asked ? Math.round(asked.equity)
-    : river && read ? Math.round((read.ahead.share + read.close.share / 2) * 100) : null;
-  const closes = asked?.closesHand ?? (river && Boolean(read));
-  return { need, equity, closes };
+  const solved = result?.exact && Number.isFinite(result?.solverMeta?.equity) ? result.solverMeta.equity : null;
+  const equity = solved != null ? Math.round(solved) : asked ? Math.round(asked.equity) : null;
+  const rangeEquity = river && read ? Math.round((read.ahead.share + read.close.share / 2) * 100) : null;
+  const closes = asked?.closesHand ?? (river && (solved != null || Boolean(read)));
+  return { need, equity, closes, solved: solved != null, rangeEquity };
 }
 
 function situation(spot, opp) {
@@ -83,11 +86,31 @@ function handPhrase(spot) {
 const kinds = (part, fallback, side = '', heroKind = '') => (part?.kinds?.length ? list(relativeKinds(part.kinds, side, heroKind)) : fallback);
 
 /** The equity-versus-price sentence, when equity was measured. Before the river it is a benchmark. */
-function priceLine({ need, equity, closes }) {
+function priceLine({ need, equity, closes, solved }) {
   if (need == null || equity == null) return '';
   const later = closes ? '' : ' More betting can follow, so the price is a benchmark for reaching showdown.';
-  return `You have about ${equity}% equity against the ${need}% the pot odds ask for.${later}`;
+  return solved
+    ? `You have about ${equity}% equity against the hands that take this line; the pot odds ask for ${need}%.${later}`
+    : `You have about ${equity}% equity against the ${need}% the pot odds ask for.${later}`;
 }
+
+/** Shares by kind of play: two bet sizes are one decision to bet, split across sizes. */
+function kindShares(actions) {
+  const out = new Map();
+  for (const a of actions) {
+    const k = AGGRESSIVE.has(kindOf(a.id)) ? 'aggressive' : kindOf(a.id);
+    out.set(k, (out.get(k) ?? 0) + (a.frequency ?? 0));
+  }
+  return out;
+}
+/** "a 75% pot bet", "a raise to 15.7 BB", "all-in": one action's size in words. */
+function sizeName(action, spot) {
+  if (action.id === 'all-in') return 'all-in';
+  const pot = spot.pot ?? 0;
+  if ((spot.toCall ?? 0) > 0) return `a raise to ${Math.round(((spot.heroCommitted ?? 0) + action.size) * 10) / 10} BB`;
+  return pot > 0 ? `${Math.round((action.size / pot) * 100)}% pot` : `${action.size} BB`;
+}
+const kindKey = (id) => (AGGRESSIVE.has(kindOf(id)) ? 'aggressive' : kindOf(id));
 
 function actionTradeoff(kind, spot) {
   const [first, second] = spot.heroCards ?? [];
@@ -117,7 +140,9 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
   const kind = kindOf(best.id);
   const priced = nums.equity != null && nums.need != null;
   const conflicts = priced && nums.closes && ((kind === 'call' && nums.equity < nums.need) || (kind === 'fold' && nums.equity > nums.need));
-  const clear = best.frequency >= 90 ? 'a clear' : best.frequency >= 60 ? 'mostly a' : 'a close';
+  // How clear the play is counts every size of it: 59% big bet + 36% small bet is a 95% bet.
+  const share = kindShares(result.actions ?? [best]).get(kindKey(best.id)) ?? best.frequency;
+  const clear = share >= 90 ? 'a clear' : share >= 60 ? 'mostly a' : 'a close';
   const hand = `${handPhrase(spot)} ${situation(spot, opp)}`;
   const out = [conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}.` : `${hand} is ${clear} ${NOUN[kind]}.`];
   if (conflicts) out.push('At this price, the equity estimate and the strategy recommendation point in different directions.');
@@ -128,11 +153,20 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
     if (read.ahead.share >= 0.05) parts.push(`ahead of ${pct(read.ahead.share)} of ${who}${read.ahead.kinds.length ? ` (mostly ${kinds(read.ahead, '', 'ahead', mineKind)})` : ''}`);
     if (read.behind.share >= 0.05) parts.push(`behind ${pct(read.behind.share)}${read.behind.kinds.length ? ` (mostly ${kinds(read.behind, '', 'behind', mineKind)})` : ''}`);
     if (parts.length) out.push(`Right now you are ${parts.join(' and ')}.`);
+    // The read covers their whole range; a bet narrows it. Say so when the solve shows it matters.
+    if (nums.solved && nums.rangeEquity != null && (spot.toCall ?? 0) > 0 && nums.rangeEquity - nums.equity >= 15) {
+      out.push('That counts their whole range, but this bet comes mostly from the hands that beat you.');
+    }
   }
   const price = priceLine(nums);
   if ((kind === 'call' || kind === 'fold') && price) {
     out.push(price);
-    if (nums.closes && !conflicts) out.push(kind === 'call'
+    const margin = nums.equity - nums.need;
+    if (nums.closes && !conflicts && Math.abs(margin) <= 3) {
+      out.push(kind === 'call'
+        ? `It is a thin call: your equity clears the price by only ${Math.max(1, Math.round(margin))} point${Math.round(margin) > 1 ? 's' : ''}, so a little less bluffing from them would make it a fold.`
+        : `It is a thin fold: your equity is only ${Math.max(1, Math.round(-margin))} point${Math.round(-margin) > 1 ? 's' : ''} short of the price.`);
+    } else if (nums.closes && !conflicts) out.push(kind === 'call'
       ? 'The call ends the betting, so reaching that price is what matters against the modeled range.'
       : 'The call ends the betting. Folding saves the chips you would have paid for this showdown.');
   } else if (AGGRESSIVE.has(kind)) {
@@ -154,7 +188,9 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
   }
   if (out.length === 1) out.push(actionTradeoff(kind, spot));
   if (second && best.frequency < 90 && second.frequency >= 10) {
-    out.push(`It is a mix, so ${gerund(second)} is fine some of the time too.`);
+    out.push(kindKey(second.id) === kindKey(best.id) && second.id !== best.id
+      ? `The ${NOUN[kind]} is split between sizes: ${sizeName(best, spot)} ${Math.round(best.frequency)}% of the time and ${sizeName(second, spot)} ${Math.round(second.frequency)}%.`
+      : `It is a mix, so ${gerund(second)} is fine some of the time too.`);
   }
   return out.join(' ');
 }
@@ -211,7 +247,7 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   const best = actions[0];
   if (!best || !spot) return null;
   const opp = read?.position ?? spot.opponentPosition ?? '';
-  const ctx = { spot, result, read, nums: numbers(spot, read, questions), opp };
+  const ctx = { spot, result, read, nums: numbers(spot, read, questions, result), opp };
   const mine = chosen && actions.find((x) => x.id === chosen.id);
   const other = mine && kindOf(mine.id) !== kindOf(best.id) ? mine : null;
   // Your pick counts as part of a mix (not a mistake) when the verdict accepted it, or the

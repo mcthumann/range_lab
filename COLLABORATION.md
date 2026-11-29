@@ -675,3 +675,7 @@ Done (Antigravity, per Cole):
 - Removed pre-populated default sizes and preset shortcut buttons from `toggleRaise()` and `raiseSizingForm()`: the sizer now opens with `S.raiseSize = null`, `.sizing-slider.is-unset`, and the submit button disabled (`"Drag slider to choose size"`) until the player actively moves the slider (or enters a BB amount).
 
 Done (Claude, per Cole): tested whether language models explain solver spots better than the templates. Report in `docs/AI_COACH_EVAL.md`; export script, prompt and all outputs in `tools/ai-coach-eval/`. No app code changed. The report lists four issues in other workstreams' files (template river equity in `src/insight.js` `numbers()`, the "close" label, the Nit and Station exploit heuristics in `src/strategy.js`) for their owners.
+
+### In progress (Claude, per Cole: "fix the bugs and then lean towards building an incredibly robust and reasoned response system rather than use AI live")
+
+Claiming, one commit each: (1) `numbers()` and the clear/close label in `whyBest()` in `src/insight.js`; (2) `calculateExploitStrategy()` in `src/strategy.js` (Nit facing bets, frequencies that follow EV); (3) a new `src/reasoning.js` (neighbor-combo solves and blocker effects) wired into `src/insight.js`, plus a small hook in `src/app.js` near `solveLive()`/`explanationHtml()` to run the neighbor solves. Tests in `tests/`.
