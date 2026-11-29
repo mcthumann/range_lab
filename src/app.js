@@ -102,7 +102,7 @@ function readSettings() {
 function saveSettings() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode, dealMode: S.dealMode,
+      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode, dealMode: S.dealMode, reviewEvery: S.reviewEvery,
       ...S.questions,
     }));
   } catch { /* storage unavailable */ }
@@ -122,6 +122,8 @@ const S = {
   showSeatTags: saved.showSeatTags ?? true,
   fourColorDeck: Boolean(saved.fourColorDeck),
   exploitMode: Boolean(saved.exploitMode),
+  // Off: obvious correct decisions keep the hand moving; on: every decision stops on the analysis.
+  reviewEvery: Boolean(saved.reviewEvery),
   // Full-hand room deals: 'playable' (your first decision is not a fold) or 'random' (any deal).
   dealMode: saved.dealMode === 'random' ? 'random' : 'playable',
   mistakeBank: readStoredJson(STORAGE_MISTAKES_KEY, []),
@@ -1007,12 +1009,21 @@ function reviewAfterAction(action) {
     if (tone === 'miss') alternative = best;
     else if (sizeTone === 'miss') alternative = { id: 'raise', size: bestSize };
   }
-  // Every live action is reviewed before the simulator moves, including actions that end the hand.
+  // Every live action is graded before the simulator moves. Only mistakes, close or counterintuitive
+  // spots, and decisions with answered questions stop on the analysis; an obvious correct play shows
+  // its verdict for a moment and the hand carries on (the full review is still there at the end).
+  const f = S.feedback;
+  const need = explanationNeed({ actions: f.result?.actions, factors: f.result?.factors, heroCards: f.spot?.heroCards, board: f.spot?.board ?? [], read: f.read ?? null });
+  const quick = !S.reviewEvery && tone === 'good' && sizeTone !== 'miss' && !need.show && !f.questions?.length;
   pauseAtTable(() => {
-    S.reviewReplay = { action, alternative, nextHand: action.id === 'fold' && tone === 'good' };
+    const review = { action, alternative, nextHand: action.id === 'fold' && tone === 'good', quick };
+    S.reviewReplay = review;
+    if (quick) S.analysisDismissed = true;
     showBurst(S.feedback);
     requestCoaching();
     render();
+    // Opening the analysis during the pause (Show hand analysis) cancels the auto-continue.
+    if (quick) setTimeout(() => { if (S.reviewReplay === review && S.analysisDismissed && !S.playing) continueHand('own'); }, 950);
   });
 }
 
@@ -1829,6 +1840,7 @@ function settingsDialog() {
           </select></label>
         </div>
         <label class="settings-checkbox"><input type="checkbox" data-setting="fourColorDeck" ${S.fourColorDeck ? 'checked' : ''}><span>4-color deck (blue ♦, green ♣)</span></label>
+        <label class="settings-checkbox"><input type="checkbox" data-setting="reviewEvery" ${S.reviewEvery ? 'checked' : ''}><span>Stop after every decision (otherwise obvious correct plays keep the hand moving)</span></label>
         <label class="settings-checkbox"><input type="checkbox" data-setting="exploitMode" ${S.exploitMode ? 'checked' : ''}><span>Grade against opponent’s style (Exploitative mode)</span></label>
       </fieldset>
       <fieldset class="explorer-fields"><legend>Mid-hand prompts</legend>
@@ -2349,6 +2361,7 @@ function onChange(event) {
     }
     if (key === 'showSeatTags' && t instanceof HTMLInputElement) { S.showSeatTags = t.checked; saveSettings(); render({ animate: false }); }
     if (key === 'dealMode') { S.dealMode = t.value === 'random' ? 'random' : 'playable'; saveSettings(); if (S.mode === 'hand') startHand(); else render({ animate: false }); }
+    if (key === 'reviewEvery' && t instanceof HTMLInputElement) { S.reviewEvery = t.checked; saveSettings(); }
     if (key === 'fourColorDeck' && t instanceof HTMLInputElement) { S.fourColorDeck = t.checked; saveSettings(); render({ animate: false }); }
     if (key === 'exploitMode' && t instanceof HTMLInputElement) {
       S.exploitMode = t.checked;
