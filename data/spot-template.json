@@ -1,0 +1,27 @@
+{
+  "id": "flop-btn-vs-bb-k72r",
+  "mode": "postflop",
+  "street": "flop",
+  "spotType": "continuation-bet",
+  "title": "Button C-Bet on K-7-2 Rainbow",
+  "shortLabel": "K72r",
+  "group": "Flop textures",
+  "description": "Single-raised pot. The big blind checks to the button on a dry king-high flop.",
+  "heroPosition": "BTN",
+  "opponentPosition": "BB",
+  "stackDepth": 100,
+  "effectiveStack": 97.5,
+  "pot": 5.5,
+  "toCall": 0,
+  "betSizes": [33, 75],
+  "heroCards": ["Ah", "Jh"],
+  "board": ["Kd", "7s", "2c"],
+  "heroRange": "wide",
+  "opponentRange": "balanced",
+  "heroRangeWeights": {},
+  "opponentRangeWeights": {
+    "KK": 0,
+    "77": 0.5,
+    "22": 0.5
+  }
+}

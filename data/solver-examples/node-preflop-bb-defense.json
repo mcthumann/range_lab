@@ -1,0 +1,14 @@
+{
+  "_note": "ILLUSTRATIVE numbers in the shape of a solver node export. Not real PioSolver/GTO+ output. Replace with your own solves.",
+  "datasetName": "Example solver dataset (illustrative)",
+  "spotId": "preflop-bb-defense",
+  "solver": "Example (illustrative, not a real solve)",
+  "bigBlind": 1,
+  "frequencyUnits": "fraction",
+  "actions": [
+    { "name": "FOLD", "freq": 0.03, "ev": 0 },
+    { "name": "CALL", "freq": 0.81, "ev": 0.38 },
+    { "name": "RAISE 9", "freq": 0.16, "ev": 0.36 },
+    { "name": "ALLIN 99", "freq": 0.0, "ev": -9.5 }
+  ]
+}

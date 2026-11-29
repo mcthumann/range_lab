@@ -1,0 +1,692 @@
+PokerStars Hand #2519001001:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:01:12 ET
+Table 'Vega VI' 6-max Seat #1 is the button
+Seat 1: Hero ($100.00 in chips)
+Seat 2: MapleLeaf ($104.50 in chips)
+Seat 3: RiverFox ($98.00 in chips)
+Seat 4: TightAce ($112.00 in chips)
+Seat 5: BluffKing ($100.00 in chips)
+Seat 6: Grinder99 ($96.50 in chips)
+MapleLeaf: posts small blind $0.50
+RiverFox: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Ks]
+TightAce: folds
+BluffKing: folds
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: folds
+RiverFox: calls $1.50
+*** FLOP *** [Kd 7s 2c]
+RiverFox: checks
+Hero: bets $2.00
+RiverFox: calls $2.00
+*** TURN *** [Kd 7s 2c] [4h]
+RiverFox: checks
+Hero: bets $6.50
+RiverFox: calls $6.50
+*** RIVER *** [Kd 7s 2c 4h] [9c]
+RiverFox: checks
+Hero: bets $15.00
+RiverFox: calls $15.00
+*** SHOW DOWN ***
+Hero: shows [As Ks] (a pair of Kings)
+RiverFox: mucks hand
+Hero collected $51.00 from pot
+*** SUMMARY ***
+Total pot $52.50 | Rake $1.50
+
+PokerStars Hand #2519001002:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:03:04 ET
+Table 'Vega VI' 6-max Seat #2 is the button
+Seat 1: Hero ($125.00 in chips)
+Seat 2: MapleLeaf ($104.00 in chips)
+Seat 3: RiverFox ($72.00 in chips)
+Seat 4: TightAce ($112.00 in chips)
+Seat 5: BluffKing ($100.00 in chips)
+Seat 6: Grinder99 ($96.50 in chips)
+RiverFox: posts small blind $0.50
+TightAce: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Jc 9d]
+BluffKing: folds
+Grinder99: folds
+Hero: calls $1.00
+MapleLeaf: raises $2.50 to $3.50
+RiverFox: folds
+TightAce: folds
+Hero: calls $2.50
+*** FLOP *** [Qs 8h 3c]
+Hero: checks
+MapleLeaf: bets $4.50
+Hero: folds
+Uncalled bet ($4.50) returned to MapleLeaf
+MapleLeaf collected $8.00 from pot
+*** SUMMARY ***
+Total pot $8.50 | Rake $0.50
+
+PokerStars Hand #2519001003:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:04:41 ET
+Table 'Vega VI' 6-max Seat #3 is the button
+Seat 1: Hero ($121.50 in chips)
+Seat 2: MapleLeaf ($108.50 in chips)
+Seat 3: RiverFox ($71.50 in chips)
+Seat 4: TightAce ($111.00 in chips)
+Seat 5: BluffKing ($100.00 in chips)
+Seat 6: Grinder99 ($96.50 in chips)
+TightAce: posts small blind $0.50
+BluffKing: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Qd Td]
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: folds
+RiverFox: calls $2.50
+TightAce: folds
+BluffKing: calls $1.50
+*** FLOP *** [Jh Ts 9s]
+BluffKing: checks
+Hero: bets $5.50
+RiverFox: raises $11.50 to $17.00
+BluffKing: folds
+Hero: calls $11.50
+*** TURN *** [Jh Ts 9s] [2d]
+Hero: checks
+RiverFox: bets $24.00
+Hero: calls $24.00
+*** RIVER *** [Jh Ts 9s 2d] [6c]
+Hero: checks
+RiverFox: bets $28.00
+Hero: calls $28.00
+*** SHOW DOWN ***
+RiverFox: shows [Kd Qc] (a straight, Nine to King)
+Hero: mucks hand
+RiverFox collected $143.50 from pot
+*** SUMMARY ***
+Total pot $146.00 | Rake $2.50
+
+PokerStars Hand #2519001004:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:06:15 ET
+Table 'Vega VI' 6-max Seat #4 is the button
+Seat 1: Hero ($100.00 in chips)
+Seat 2: MapleLeaf ($108.50 in chips)
+Seat 3: RiverFox ($143.50 in chips)
+Seat 4: TightAce ($110.50 in chips)
+Seat 5: BluffKing ($97.50 in chips)
+Seat 6: Grinder99 ($96.50 in chips)
+BluffKing: posts small blind $0.50
+Grinder99: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Kh 9c]
+Hero: calls $1.00
+MapleLeaf: folds
+RiverFox: raises $2.50 to $3.50
+TightAce: folds
+BluffKing: folds
+Grinder99: folds
+Hero: calls $2.50
+*** FLOP *** [Ad 7c 4s]
+Hero: checks
+RiverFox: bets $4.00
+Hero: folds
+Uncalled bet ($4.00) returned to RiverFox
+RiverFox collected $8.00 from pot
+*** SUMMARY ***
+Total pot $8.50 | Rake $0.50
+
+PokerStars Hand #2519001005:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:07:32 ET
+Table 'Vega VI' 6-max Seat #5 is the button
+Seat 1: Hero ($96.50 in chips)
+Seat 2: MapleLeaf ($108.50 in chips)
+Seat 3: RiverFox ($148.00 in chips)
+Seat 4: TightAce ($110.50 in chips)
+Seat 5: BluffKing ($97.00 in chips)
+Seat 6: Grinder99 ($95.50 in chips)
+Grinder99: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Jh 8h]
+MapleLeaf: folds
+RiverFox: folds
+TightAce: folds
+BluffKing: raises $1.50 to $2.50
+Grinder99: folds
+Hero: folds
+Uncalled bet ($1.50) returned to BluffKing
+BluffKing collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0.00
+
+PokerStars Hand #2519001006:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:08:50 ET
+Table 'Vega VI' 6-max Seat #6 is the button
+Seat 1: Hero ($95.50 in chips)
+Seat 2: MapleLeaf ($108.50 in chips)
+Seat 3: RiverFox ($148.00 in chips)
+Seat 4: TightAce ($110.50 in chips)
+Seat 5: BluffKing ($98.50 in chips)
+Seat 6: Grinder99 ($95.00 in chips)
+Hero: posts small blind $0.50
+MapleLeaf: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ah 5h]
+RiverFox: folds
+TightAce: folds
+BluffKing: folds
+Grinder99: raises $1.50 to $2.50
+Hero: calls $2.00
+MapleLeaf: folds
+*** FLOP *** [Qc 8s 4d]
+Hero: checks
+Grinder99: bets $3.00
+Hero: folds
+Uncalled bet ($3.00) returned to Grinder99
+Grinder99 collected $5.70 from pot
+*** SUMMARY ***
+Total pot $6.00 | Rake $0.30
+
+PokerStars Hand #2519001007:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:10:02 ET
+Table 'Vega VI' 6-max Seat #1 is the button
+Seat 1: Hero ($93.00 in chips)
+Seat 2: MapleLeaf ($107.50 in chips)
+Seat 3: RiverFox ($148.00 in chips)
+Seat 4: TightAce ($110.50 in chips)
+Seat 5: BluffKing ($98.50 in chips)
+Seat 6: Grinder99 ($98.20 in chips)
+MapleLeaf: posts small blind $0.50
+RiverFox: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ah Qc]
+TightAce: folds
+BluffKing: folds
+Grinder99: raises $1.50 to $2.50
+Hero: calls $2.50
+MapleLeaf: folds
+RiverFox: folds
+*** FLOP *** [Qd 8h 3s]
+Grinder99: checks
+Hero: bets $3.50
+Grinder99: calls $3.50
+*** TURN *** [Qd 8h 3s] [5c]
+Grinder99: checks
+Hero: bets $8.50
+Grinder99: calls $8.50
+*** RIVER *** [Qd 8h 3s 5c] [2h]
+Grinder99: checks
+Hero: checks
+*** SHOW DOWN ***
+Hero: shows [Ah Qc] (a pair of Queens)
+Grinder99: mucks hand
+Hero collected $29.00 from pot
+*** SUMMARY ***
+Total pot $30.50 | Rake $1.50
+
+PokerStars Hand #2519001008:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:11:44 ET
+Table 'Vega VI' 6-max Seat #2 is the button
+Seat 1: Hero ($107.50 in chips)
+Seat 2: MapleLeaf ($107.00 in chips)
+Seat 3: RiverFox ($147.00 in chips)
+Seat 4: TightAce ($110.50 in chips)
+Seat 5: BluffKing ($98.50 in chips)
+Seat 6: Grinder99 ($83.70 in chips)
+RiverFox: posts small blind $0.50
+TightAce: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Jd]
+BluffKing: folds
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: raises $5.50 to $8.00
+RiverFox: folds
+TightAce: folds
+Hero: folds
+Uncalled bet ($5.50) returned to MapleLeaf
+MapleLeaf collected $6.50 from pot
+*** SUMMARY ***
+Total pot $6.50 | Rake $0.00
+
+PokerStars Hand #2519001009:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:12:55 ET
+Table 'Vega VI' 6-max Seat #3 is the button
+Seat 1: Hero ($105.00 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($146.50 in chips)
+Seat 4: TightAce ($109.50 in chips)
+Seat 5: BluffKing ($98.50 in chips)
+Seat 6: Grinder99 ($83.70 in chips)
+TightAce: posts small blind $0.50
+BluffKing: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [7s 6s]
+Grinder99: folds
+Hero: calls $1.00
+MapleLeaf: folds
+RiverFox: folds
+TightAce: calls $0.50
+BluffKing: checks
+*** FLOP *** [Kc 9d 4h]
+TightAce: checks
+BluffKing: bets $2.00
+Hero: folds
+TightAce: folds
+Uncalled bet ($2.00) returned to BluffKing
+BluffKing collected $2.85 from pot
+*** SUMMARY ***
+Total pot $3.00 | Rake $0.15
+
+PokerStars Hand #2519001010:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:14:11 ET
+Table 'Vega VI' 6-max Seat #4 is the button
+Seat 1: Hero ($104.00 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($146.50 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($100.35 in chips)
+Seat 6: Grinder99 ($83.70 in chips)
+BluffKing: posts small blind $0.50
+Grinder99: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ks Ts]
+Hero: raises $1.50 to $2.50
+MapleLeaf: folds
+RiverFox: folds
+TightAce: folds
+BluffKing: folds
+Grinder99: calls $1.50
+*** FLOP *** [9h 8h 7c]
+Grinder99: checks
+Hero: bets $4.00
+Grinder99: raises $9.00 to $13.00
+Hero: calls $9.00
+*** TURN *** [9h 8h 7c] [2s]
+Grinder99: bets $20.00
+Hero: folds
+Uncalled bet ($20.00) returned to Grinder99
+Grinder99 collected $30.00 from pot
+*** SUMMARY ***
+Total pot $31.50 | Rake $1.50
+
+PokerStars Hand #2519001011:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:15:39 ET
+Table 'Vega VI' 6-max Seat #5 is the button
+Seat 1: Hero ($88.50 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($146.50 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($99.85 in chips)
+Seat 6: Grinder99 ($98.20 in chips)
+Grinder99: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Kc 9c]
+MapleLeaf: folds
+RiverFox: folds
+TightAce: raises $1.50 to $2.50
+BluffKing: folds
+Grinder99: folds
+Hero: folds
+Uncalled bet ($1.50) returned to TightAce
+TightAce collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0.00
+
+PokerStars Hand #2519001012:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:16:40 ET
+Table 'Vega VI' 6-max Seat #6 is the button
+Seat 1: Hero ($87.50 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($146.50 in chips)
+Seat 4: TightAce ($110.00 in chips)
+Seat 5: BluffKing ($99.85 in chips)
+Seat 6: Grinder99 ($97.70 in chips)
+Hero: posts small blind $0.50
+MapleLeaf: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [9s 8d]
+RiverFox: folds
+TightAce: folds
+BluffKing: folds
+Grinder99: folds
+Hero: folds
+Uncalled bet ($0.50) returned to MapleLeaf
+MapleLeaf collected $1.00 from pot
+*** SUMMARY ***
+Total pot $1.00 | Rake $0.00
+
+PokerStars Hand #2519001013:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:17:48 ET
+Table 'Vega VI' 6-max Seat #1 is the button
+Seat 1: Hero ($87.00 in chips)
+Seat 2: MapleLeaf ($111.50 in chips)
+Seat 3: RiverFox ($146.50 in chips)
+Seat 4: TightAce ($110.00 in chips)
+Seat 5: BluffKing ($99.85 in chips)
+Seat 6: Grinder99 ($97.70 in chips)
+MapleLeaf: posts small blind $0.50
+RiverFox: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Th 9h]
+TightAce: folds
+BluffKing: folds
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: folds
+RiverFox: calls $1.50
+*** FLOP *** [Ts 6d 2h]
+RiverFox: checks
+Hero: bets $2.00
+RiverFox: calls $2.00
+*** TURN *** [Ts 6d 2h] [3c]
+RiverFox: checks
+Hero: bets $6.00
+RiverFox: folds
+Uncalled bet ($6.00) returned to Hero
+Hero collected $9.00 from pot
+*** SUMMARY ***
+Total pot $9.50 | Rake $0.50
+
+PokerStars Hand #2519001014:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:19:10 ET
+Table 'Vega VI' 6-max Seat #2 is the button
+Seat 1: Hero ($91.50 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($142.00 in chips)
+Seat 4: TightAce ($110.00 in chips)
+Seat 5: BluffKing ($99.85 in chips)
+Seat 6: Grinder99 ($97.70 in chips)
+RiverFox: posts small blind $0.50
+TightAce: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Kh Qh]
+BluffKing: folds
+Grinder99: raises $1.50 to $2.50
+Hero: calls $2.50
+MapleLeaf: folds
+RiverFox: folds
+TightAce: folds
+*** FLOP *** [Ad 9c 6s]
+Grinder99: bets $2.50
+Hero: folds
+Uncalled bet ($2.50) returned to Grinder99
+Grinder99 collected $6.15 from pot
+*** SUMMARY ***
+Total pot $6.50 | Rake $0.35
+
+PokerStars Hand #2519001015:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:20:33 ET
+Table 'Vega VI' 6-max Seat #3 is the button
+Seat 1: Hero ($89.00 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($141.50 in chips)
+Seat 4: TightAce ($109.00 in chips)
+Seat 5: BluffKing ($99.85 in chips)
+Seat 6: Grinder99 ($101.35 in chips)
+TightAce: posts small blind $0.50
+BluffKing: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ac Qc]
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: folds
+RiverFox: raises $5.50 to $8.00
+TightAce: folds
+BluffKing: folds
+Hero: folds
+Uncalled bet ($5.50) returned to RiverFox
+RiverFox collected $6.50 from pot
+*** SUMMARY ***
+Total pot $6.50 | Rake $0.00
+
+PokerStars Hand #2519001016:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:21:45 ET
+Table 'Vega VI' 6-max Seat #4 is the button
+Seat 1: Hero ($86.50 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($145.50 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($98.85 in chips)
+Seat 6: Grinder99 ($101.35 in chips)
+BluffKing: posts small blind $0.50
+Grinder99: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [4c 2d]
+Hero: folds
+MapleLeaf: folds
+RiverFox: raises $1.50 to $2.50
+TightAce: folds
+BluffKing: folds
+Grinder99: folds
+Uncalled bet ($1.50) returned to RiverFox
+RiverFox collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0.00
+
+PokerStars Hand #2519001017:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:22:39 ET
+Table 'Vega VI' 6-max Seat #5 is the button
+Seat 1: Hero ($86.50 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($147.00 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($98.35 in chips)
+Seat 6: Grinder99 ($100.35 in chips)
+Grinder99: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Qs 9s]
+MapleLeaf: folds
+RiverFox: folds
+TightAce: folds
+BluffKing: raises $1.50 to $2.50
+Grinder99: folds
+Hero: folds
+Uncalled bet ($1.50) returned to BluffKing
+BluffKing collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0.00
+
+PokerStars Hand #2519001018:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:23:44 ET
+Table 'Vega VI' 6-max Seat #6 is the button
+Seat 1: Hero ($85.50 in chips)
+Seat 2: MapleLeaf ($111.00 in chips)
+Seat 3: RiverFox ($147.00 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($99.85 in chips)
+Seat 6: Grinder99 ($99.85 in chips)
+Hero: posts small blind $0.50
+MapleLeaf: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ad Td]
+RiverFox: folds
+TightAce: folds
+BluffKing: raises $1.50 to $2.50
+Grinder99: folds
+Hero: calls $2.00
+MapleLeaf: folds
+*** FLOP *** [Th 7h 4c]
+Hero: checks
+BluffKing: bets $3.50
+Hero: calls $3.50
+*** TURN *** [Th 7h 4c] [Qh]
+Hero: checks
+BluffKing: bets $9.00
+Hero: calls $9.00
+*** RIVER *** [Th 7h 4c Qh] [3d]
+Hero: checks
+BluffKing: bets $18.00
+Hero: calls $18.00
+*** SHOW DOWN ***
+BluffKing: shows [Ah Jh] (a flush, Ace high)
+Hero: mucks hand
+BluffKing collected $64.50 from pot
+*** SUMMARY ***
+Total pot $67.00 | Rake $2.50
+
+PokerStars Hand #2519001019:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:25:18 ET
+Table 'Vega VI' 6-max Seat #1 is the button
+Seat 1: Hero ($100.00 in chips)
+Seat 2: MapleLeaf ($110.00 in chips)
+Seat 3: RiverFox ($147.00 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($131.35 in chips)
+Seat 6: Grinder99 ($99.85 in chips)
+MapleLeaf: posts small blind $0.50
+RiverFox: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [8c 8h]
+TightAce: folds
+BluffKing: folds
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: folds
+RiverFox: calls $1.50
+*** FLOP *** [8s 5d 2c]
+RiverFox: checks
+Hero: bets $2.00
+RiverFox: calls $2.00
+*** TURN *** [8s 5d 2c] [Kd]
+RiverFox: checks
+Hero: bets $7.00
+RiverFox: calls $7.00
+*** RIVER *** [8s 5d 2c Kd] [4s]
+RiverFox: checks
+Hero: bets $16.00
+RiverFox: calls $16.00
+*** SHOW DOWN ***
+Hero: shows [8c 8h] (three of a kind, Eights)
+RiverFox: mucks hand
+Hero collected $53.50 from pot
+*** SUMMARY ***
+Total pot $55.50 | Rake $2.00
+
+PokerStars Hand #2519001020:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:27:05 ET
+Table 'Vega VI' 6-max Seat #2 is the button
+Seat 1: Hero ($126.00 in chips)
+Seat 2: MapleLeaf ($109.50 in chips)
+Seat 3: RiverFox ($119.50 in chips)
+Seat 4: TightAce ($108.50 in chips)
+Seat 5: BluffKing ($131.35 in chips)
+Seat 6: Grinder99 ($99.85 in chips)
+RiverFox: posts small blind $0.50
+TightAce: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [9c 7c]
+BluffKing: folds
+Grinder99: folds
+Hero: raises $1.50 to $2.50
+MapleLeaf: calls $2.50
+RiverFox: folds
+TightAce: calls $1.50
+*** FLOP *** [Ks Qs Jd]
+TightAce: checks
+Hero: bets $5.00
+MapleLeaf: calls $5.00
+TightAce: folds
+*** TURN *** [Ks Qs Jd] [4c]
+Hero: checks
+MapleLeaf: bets $11.00
+Hero: folds
+Uncalled bet ($11.00) returned to MapleLeaf
+MapleLeaf collected $17.00 from pot
+*** SUMMARY ***
+Total pot $18.00 | Rake $1.00
+
+PokerStars Hand #2519001021:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:28:32 ET
+Table 'Vega VI' 6-max Seat #3 is the button
+Seat 1: Hero ($118.50 in chips)
+Seat 2: MapleLeaf ($119.00 in chips)
+Seat 3: RiverFox ($119.00 in chips)
+Seat 4: TightAce ($106.00 in chips)
+Seat 5: BluffKing ($131.35 in chips)
+Seat 6: Grinder99 ($99.85 in chips)
+TightAce: posts small blind $0.50
+BluffKing: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Kd Jc]
+Grinder99: folds
+Hero: calls $1.00
+MapleLeaf: folds
+RiverFox: raises $2.50 to $3.50
+TightAce: folds
+BluffKing: folds
+Hero: calls $2.50
+*** FLOP *** [Js 8d 6h]
+Hero: checks
+RiverFox: bets $4.50
+Hero: calls $4.50
+*** TURN *** [Js 8d 6h] [Ac]
+Hero: checks
+RiverFox: bets $11.00
+Hero: calls $11.00
+*** RIVER *** [Js 8d 6h Ac] [3s]
+Hero: checks
+RiverFox: bets $18.00
+Hero: calls $18.00
+*** SHOW DOWN ***
+RiverFox: shows [Ah Qd] (a pair of Aces)
+Hero: mucks hand
+RiverFox collected $73.00 from pot
+*** SUMMARY ***
+Total pot $75.50 | Rake $2.50
+
+PokerStars Hand #2519001022:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:30:11 ET
+Table 'Vega VI' 6-max Seat #4 is the button
+Seat 1: Hero ($81.50 in chips)
+Seat 2: MapleLeaf ($119.00 in chips)
+Seat 3: RiverFox ($155.00 in chips)
+Seat 4: TightAce ($105.50 in chips)
+Seat 5: BluffKing ($130.35 in chips)
+Seat 6: Grinder99 ($99.85 in chips)
+BluffKing: posts small blind $0.50
+Grinder99: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [6h 3d]
+Hero: folds
+MapleLeaf: folds
+RiverFox: folds
+TightAce: raises $1.50 to $2.50
+BluffKing: folds
+Grinder99: folds
+Uncalled bet ($1.50) returned to TightAce
+TightAce collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0.00
+
+PokerStars Hand #2519001023:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:31:02 ET
+Table 'Vega VI' 6-max Seat #5 is the button
+Seat 1: Hero ($81.50 in chips)
+Seat 2: MapleLeaf ($119.00 in chips)
+Seat 3: RiverFox ($155.00 in chips)
+Seat 4: TightAce ($107.00 in chips)
+Seat 5: BluffKing ($129.85 in chips)
+Seat 6: Grinder99 ($98.85 in chips)
+Grinder99: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Th 7h]
+MapleLeaf: folds
+RiverFox: folds
+TightAce: folds
+BluffKing: raises $1.50 to $2.50
+Grinder99: folds
+Hero: folds
+Uncalled bet ($1.50) returned to BluffKing
+BluffKing collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0.00
+
+PokerStars Hand #2519001024:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 19:32:15 ET
+Table 'Vega VI' 6-max Seat #6 is the button
+Seat 1: Hero ($80.50 in chips)
+Seat 2: MapleLeaf ($119.00 in chips)
+Seat 3: RiverFox ($155.00 in chips)
+Seat 4: TightAce ($107.00 in chips)
+Seat 5: BluffKing ($131.35 in chips)
+Seat 6: Grinder99 ($98.35 in chips)
+Hero: posts small blind $0.50
+MapleLeaf: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Ah]
+RiverFox: folds
+TightAce: folds
+BluffKing: folds
+Grinder99: raises $1.50 to $2.50
+Hero: raises $7.50 to $10.00
+MapleLeaf: folds
+Grinder99: calls $7.50
+*** FLOP *** [Jd 6c 2s]
+Hero: bets $7.00
+Grinder99: calls $7.00
+*** TURN *** [Jd 6c 2s] [8d]
+Hero: bets $18.00
+Grinder99: folds
+Uncalled bet ($18.00) returned to Hero
+Hero collected $33.50 from pot
+*** SUMMARY ***
+Total pot $35.00 | Rake $1.50

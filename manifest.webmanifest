@@ -1,0 +1,50 @@
+{
+  "id": "./",
+  "name": "RangeLab · NLHE Cash Trainer",
+  "short_name": "RangeLab",
+  "description": "Probability-first No-Limit Texas Hold'em cash game trainer with live action distributions, overhead table simulator, and hand-history leak analysis.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#111214",
+  "theme_color": "#111214",
+  "categories": ["games", "education", "utilities"],
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Preflop Room",
+      "short_name": "Preflop",
+      "url": "./?room=preflop"
+    },
+    {
+      "name": "Postflop Room",
+      "short_name": "Postflop",
+      "url": "./?room=postflop"
+    },
+    {
+      "name": "Full-Hand Room",
+      "short_name": "Full Hand",
+      "url": "./?room=hand"
+    },
+    {
+      "name": "Player Profile",
+      "short_name": "Profile",
+      "url": "./?room=profile"
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+// Pre-act questions: range read and equity vs the price. Owned by Claude.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newHand, advance, applyHeroAction, heroToAct, toSpot } from '../src/simulation.js';
+import {
+  QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, equityBucket, equityPrice, headsUpOpponent,
+  rangeDistance, renderAsk, renderReview,
+} from '../src/pre-act-questions.js';
+
+// Collects heads-up hero decisions from passive hands (call or check every time).
+function headsUpSpots(limit) {
+  const out = [];
+  for (let seed = 1; seed <= 120 && out.length < limit; seed += 1) {
+    const hand = newHand({ players: 6, seed, heroPosition: 'BB' });
+    advance(hand);
+    let guard = 0;
+    while (!hand.complete && guard++ < 20 && out.length < limit) {
+      if (!heroToAct(hand)) { advance(hand); continue; }
+      const spot = toSpot(hand);
+      if (headsUpOpponent(hand)) out.push({ hand, questions: buildPreActQuestions(hand), toCall: spot.toCall });
+      applyHeroAction(hand, { id: spot.toCall > 0 ? 'call' : 'check' });
+      advance(hand);
+    }
+  }
+  return out;
+}
+
+const spots = headsUpSpots(14);
+
+test('question types: opponent range, the occasional perceived range, equity', () => {
+  assert.deepEqual(QUESTION_TYPES.map((t) => t.id), ['rangeQuestions', 'perceivedQuestions', 'equityQuestions']);
+});
+
+test('the perceived-range question reads the hero line and never stacks with the equity question', async () => {
+  const { perceivedRange } = await import('../src/pre-act-questions.js');
+  let asked = null;
+  for (let seed = 1; seed <= 80 && !asked; seed += 1) {
+    const hand = newHand({ players: 6, seed, heroPosition: 'BTN' });
+    advance(hand);
+    let guard = 0;
+    while (!hand.complete && guard++ < 20 && !asked) {
+      if (!heroToAct(hand)) { advance(hand); continue; }
+      if (hand.heroLine?.length && hand.board.length >= 3 && headsUpOpponent(hand)) {
+        // Empty when a balanced player would never take the hero's line (e.g. an open limp).
+        const range = perceivedRange(hand) ?? [];
+        // The opponent can't see the hero's cards, so they are not removed from the range.
+        const hero = hand.seats.find((s) => s.isHero);
+        if (range.length) assert.ok(range.every((x) => !x.cards.some((c) => hand.board.includes(c))));
+        assert.ok(hero);
+        const qs = buildPreActQuestions(hand);
+        const perceived = qs.find((q) => q.type === 'perceivedQuestions');
+        if (perceived) {
+          assert.equal(qs.some((q) => q.type === 'equityQuestions'), false);
+          assert.equal(perceived.options.length, 4);
+          assert.match(perceived.prompt, /put you on/);
+          asked = perceived;
+        }
+      }
+      const spot = toSpot(hand);
+      // Open-raise preflop (a line a balanced player takes), then check or call.
+      if (hand.street === 'preflop' && spot.toCall <= 1) applyHeroAction(hand, { id: 'raise', size: 2.5 });
+      else applyHeroAction(hand, { id: spot.toCall > 0 ? 'call' : 'check' });
+      advance(hand);
+    }
+  }
+  assert.ok(asked, 'a perceived-range question comes up now and then');
+});
+
+test('players get at most one question at a decision', () => {
+  assert.ok(spots.some(({ questions }) => questions.length === 1));
+  assert.ok(spots.every(({ questions }) => questions.length <= 1));
+});
+
+test('no questions with two or more opponents left', () => {
+  const hand = newHand({ players: 6, seed: 5, heroPosition: 'BB' });
+  advance(hand);
+  if (hand.seats.filter((s) => !s.isHero && !s.folded).length >= 2) assert.deepEqual(buildPreActQuestions(hand), []);
+  assert.equal(headsUpOpponent({ seats: [{ isHero: true }, { position: 'CO' }, { position: 'BTN' }], decisions: [] }), null);
+});
+
+test('range question: four distinct ranges, exactly one correct', () => {
+  const asked = spots.map((s) => s.questions.find((q) => q.type === 'rangeQuestions')).filter(Boolean);
+  assert.ok(asked.length >= 5, `enough heads-up spots got a range question (${asked.length})`);
+  for (const q of asked) {
+    assert.equal(q.options.length, 4);
+    assert.deepEqual(q.options.map((o) => o.id), ['A', 'B', 'C', 'D']);
+    assert.equal(q.options.filter((o) => o.kind === 'correct').length, 1);
+    assert.equal(q.options.find((o) => o.id === q.correctId).kind, 'correct');
+    const kinds = q.options.map((o) => o.kind).sort();
+    assert.ok(kinds.includes('tight') && kinds.includes('loose'), `has a tighter and a looser option: ${kinds}`);
+    for (const o of q.options) assert.ok(o.combos > 0);
+  }
+  // The correct letter moves around.
+  assert.ok(new Set(asked.map((q) => q.correctId)).size > 1);
+});
+
+test('equity question only when facing a bet, graded by the price', () => {
+  for (const s of spots) {
+    const q = s.questions.find((x) => x.type === 'equityQuestions');
+    if (s.toCall <= 0) { assert.equal(q, undefined); continue; }
+    if (!q) continue;
+    assert.equal(q.options.length, 3);
+    assert.ok(q.equity >= 0 && q.equity <= 100 && q.needed > 0 && q.needed < 100);
+    assert.equal(q.options.find((o) => o.id === q.correctId).bucket, equityBucket(q.equity, q.needed));
+    assert.doesNotMatch(q.prompt, /should/i, 'asked as a fact, not as advice');
+  }
+  assert.ok(spots.some((s) => s.questions.some((q) => q.type === 'equityQuestions')), 'some spot faces a bet');
+});
+
+test('equity buckets compare showdown equity to the selected price', () => {
+  assert.equal(equityBucket(20, 30), 'below');
+  assert.equal(equityBucket(28, 30), 'about');
+  assert.equal(equityBucket(40, 30), 'above');
+});
+
+test('a covering all-in excludes chips the hero cannot win', () => {
+  const hero = { stack: 5, committed: 0 };
+  const villain = { stack: 0, committed: 20 };
+  const hand = { street: 'turn', currentBet: 20, pot: 10, seats: [hero, villain] };
+  assert.deepEqual(equityPrice(hand, hero, villain), { toCall: 5, needed: 25, closesHand: true });
+});
+
+test('settings switch question types off', () => {
+  const s = spots.find((x) => x.questions.length);
+  assert.ok(s);
+  assert.deepEqual(buildPreActQuestions(s.hand, { rangeQuestions: false, equityQuestions: false }), []);
+  assert.ok(buildPreActQuestions(s.hand, { rangeQuestions: false }).every((q) => q.type !== 'rangeQuestions'));
+});
+
+test('asking shows no grading; the review grades every answer', () => {
+  const s = spots.find((x) => x.questions.length === 2) ?? spots.find((x) => x.questions.length);
+  const qs = s.questions.map((q) => ({ ...q, answerId: null }));
+  const ask = renderAsk(qs);
+  assert.doesNotMatch(ask, /Correct|Too tight|Too loose|is-right|equity was/);
+  assert.equal(allAnswered(qs), false);
+  assert.equal(answerQuestion(qs, 'rangeQuestions:Z'), false);
+  for (const q of qs) assert.ok(answerQuestion(qs, `${q.type}:${q.correctId}`));
+  assert.equal(allAnswered(qs), true);
+  const review = renderReview(qs, { bestId: 'call' });
+  assert.match(review, /is-correct/);
+  assert.doesNotMatch(review, /is-wrong/);
+  assert.doesNotMatch(review, /reverse implied odds|still works here/);
+});
+
+test('range distance', () => {
+  const a = [{ cards: ['As', 'Ah'], weight: 1 }];
+  assert.equal(rangeDistance(a, a), 0);
+  assert.equal(rangeDistance(a, [{ cards: ['Ks', 'Kh'], weight: 1 }]), 1);
+});
+
+test('equity bands name the numbers around the price', async () => {
+  const { equityBands } = await import('../src/pre-act-questions.js');
+  assert.deepEqual(equityBands(30), { below: 'Under 26%', about: '26–34%', above: 'Over 34%' });
+});
+
+test('the line strip shows each street with the hero and the opponent only', async () => {
+  const { renderLineStrip } = await import('../src/pre-act-questions.js');
+  const hand = {
+    log: [
+      { street: 'preflop', position: 'UTG', type: 'fold', label: 'Fold' },
+      { street: 'preflop', position: 'CO', type: 'raise', label: 'Raise 2.5', amount: 2.5 },
+      { street: 'preflop', position: 'BB', isHero: true, type: 'call', label: 'Call' },
+      { street: 'flop', type: 'deal', label: 'Flop', cards: ['As', '7d', '2c'] },
+      { street: 'flop', position: 'BB', isHero: true, type: 'check', label: 'Check' },
+      { street: 'flop', position: 'CO', type: 'bet', label: 'Bet 1.8', amount: 1.8 },
+    ],
+  };
+  const html = renderLineStrip(hand, 'CO');
+  assert.match(html, /Preflop[\s\S]*Raise 2\.5/);
+  assert.match(html, /Flop[\s\S]*Bet 1\.8/);
+  assert.match(html, /1 other player folded/);
+  // One tile per action: the seat (or YOU), a symbol and the amount, coloured by kind.
+  assert.match(html, /ls-tile is-bet[^>]*><i>CO<\/i><b>↑<small>2\.5/);
+  assert.match(html, /ls-tile is-call is-hero[^>]*><i>YOU<\/i><b>=/);
+  assert.match(html, /ls-tile is-check is-hero/);
+  assert.doesNotMatch(html, /UTG/);
+  // Newest street first in the markup (laid out reversed by CSS).
+  assert.ok(html.indexOf('Flop') < html.indexOf('Preflop'));
+});
+
+test('the action trail shows every street as tiles, with runs of folds collapsed', async () => {
+  const { renderActionTrail } = await import('../src/pre-act-questions.js');
+  const html = renderActionTrail([
+    { street: 'preflop', position: 'UTG', type: 'fold', label: 'Fold' },
+    { street: 'preflop', position: 'HJ', type: 'fold', label: 'Fold' },
+    { street: 'preflop', position: 'CO', type: 'raise', label: 'Raise 2.5', amount: 2.5 },
+    { street: 'preflop', position: 'BB', isHero: true, type: 'call', label: 'Call', amount: 1.5 },
+    { street: 'flop', type: 'deal', label: 'Flop', cards: ['As', '7d', '2c'] },
+  ], '3 BB to call');
+  assert.match(html, /at-street">Pre</);
+  assert.match(html, /title="UTG, HJ fold"><i>2×<\/i>/);
+  assert.match(html, /ls-tile is-bet[^>]*><i>CO<\/i><b>↑<small>2\.5/);
+  assert.match(html, /<i>YOU<\/i><b>=<small>1\.5/);
+  assert.match(html, /at-street">Flop<\/span><span class="at-cards">/);
+  assert.match(html, /at-status">3 BB to call/);
+});
+
+test('a range question is not asked again while that range has barely changed', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 60 && checked < 5; seed += 1) {
+    const hand = newHand({ players: 6, seed, heroPosition: 'BB' });
+    advance(hand);
+    let guard = 0;
+    while (!hand.complete && guard++ < 20) {
+      if (!heroToAct(hand)) { advance(hand); continue; }
+      const first = buildPreActQuestions(hand, { equityQuestions: false });
+      if (first.length && first[0].type === 'rangeQuestions') {
+        // Same decision, same range: asking again would only repeat the answer.
+        const again = buildPreActQuestions(hand, { equityQuestions: false });
+        assert.ok(!again.some((q) => q.type === 'rangeQuestions'));
+        checked += 1;
+      }
+      const spot = toSpot(hand);
+      applyHeroAction(hand, { id: spot.toCall > 0 ? 'call' : 'check' });
+      advance(hand);
+    }
+  }
+  assert.ok(checked >= 3);
+});

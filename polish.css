@@ -1,0 +1,1254 @@
+/* ==========================================================================
+   RangeLab Stylesheet 6 of 6: polish.css
+   Loaded last to unify typography, declutter chrome, and enforce responsive
+   viewport-fitted table geometry across all target device classes:
+     - Portrait Phones (<= 760px): Top brand bar + fixed 5-tab bottom nav + bottom-sheet slider
+     - Sideways Landscape Phones ((orientation: landscape) and (max-height: 560px)):
+       60px left icon rail + full-height left table + right-column controls
+     - Tablets (761px–1099px): Touch-sized 44px controls + 2-column analysis modal
+     - Laptops & Desktops (>= 921px × 561px & >= 1100px): Borderless fullscreen table
+       (--table-w: min(100%, calc((100dvh - 118px) * 1.5))) + 3-column non-scrolling analysis modal
+   ========================================================================== */
+:root {
+  --fs-page: 1.5rem;     /* page title */
+  --fs-panel: 1.05rem;   /* panel headings */
+  --fs-body: .9rem;      /* body copy, rows */
+  --fs-small: .78rem;    /* labels, captions */
+}
+
+/* Page and panel headings share one serif and two sizes. */
+.room-header h1 { font-size: var(--fs-page) !important; line-height: 1.2; }
+.panel-heading h2,
+.panel-heading-label h2,
+.training-analysis .panel-heading > h2,
+.training-analysis .panel-heading-label h2 { font-size: var(--fs-panel) !important; line-height: 1.3; }
+.panel-heading p, .panel-heading-label p { font-size: var(--fs-small); }
+.coaching-body, .action-row, .ticker { font-size: var(--fs-body); }
+.action-table-head, .table-phase, .table-format, .session-stats, .log-panel > summary,
+.ranges-collapsible > summary { font-size: var(--fs-small); }
+
+/* Training layout: see the "Fixed table" section at the end of this file. */
+
+/* Table status line: ticker centered, the few numbers that matter in plain text. */
+.table-status { justify-content: center; text-align: center; gap: 6px 14px; flex-wrap: wrap; }
+.table-status .ticker { flex: 0 1 auto; }
+.table-status .metrics { font-size: var(--fs-small); opacity: .75; }
+.table-status .metrics span { border-bottom: 0 !important; text-decoration: none !important; }
+
+/* Solver badge: just the source pill. */
+.solver-badge-bar { justify-content: flex-start; }
+
+/* Decision factors fold behind one line. */
+details.coach-factors { margin-top: 14px; border-top: 1px solid #262a30; padding-top: 10px; }
+details.coach-factors > summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: #aab2bb;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+details.coach-factors > summary::-webkit-details-marker { display: none; }
+details.coach-factors > summary::after { content: '▾'; font-size: .7rem; transition: transform .15s; }
+details.coach-factors[open] > summary::after { transform: rotate(180deg); }
+details.coach-factors[open] > summary { margin-bottom: 8px; }
+
+@media (max-width: 760px) {
+  :root { --fs-page: 1.25rem; --fs-panel: 1rem; }
+  /* Keep the fixed bottom nav from covering the last card. */
+  .main, main, .workspace { padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+}
+
+/* ---------- Full-Screen Centered Table, Big Ergonomic Slider, & Modal Popups ----------
+   On full-screen PC, the poker table takes center stage at large proportions (up to 1120px wide),
+   while mid-hand questions and post-hand analysis appear as focused, dismissible pop-up modals. */
+html { scrollbar-gutter: stable; }
+
+#app .workspace:has(> .training-grid) {
+  max-width: 1220px;
+  margin-inline: auto;
+}
+
+#app .training-grid {
+  --table-w: min(1120px, calc((100dvh - 230px) * 1.56));
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  width: min(100%, var(--table-w));
+  max-width: 1120px;
+  margin-inline: auto;
+  align-items: start;
+}
+
+#app .table-shell {
+  padding: 12px 0 8px !important;
+}
+
+#app #table-host {
+  position: relative;
+}
+
+@media (max-width: 760px) {
+  #app .training-grid { width: 100%; }
+}
+
+/* Big tables: seats, cards, and pot scale up smoothly on full-screen PC */
+@container (min-width: 820px) {
+  #app .poker-table .seat { transform-origin: 0 0; scale: 1.12; }
+  #app .poker-table .pot-pill, #app .poker-table .bet-stack { scale: 1.12; }
+}
+@container (min-width: 1000px) {
+  #app .poker-table .seat { transform-origin: 0 0; scale: 1.24; }
+  #app .poker-table .pot-pill, #app .poker-table .bet-stack { scale: 1.24; }
+}
+@container (min-width: 1250px) {
+  #app .poker-table .seat { scale: 1.35; }
+  #app .poker-table .pot-pill, #app .poker-table .bet-stack { scale: 1.35; }
+}
+
+/* Ergonomic, High-Precision Bet/Raise Slider (No Hint Clutter) */
+#app .sizing-control {
+  max-width: 680px;
+  margin-inline: auto;
+  padding: 14px 18px !important;
+  gap: 14px !important;
+  background: #171a1e !important;
+  border: 1px solid #323942 !important;
+  border-radius: 8px !important;
+}
+
+#app .sizing-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+#app .sizing-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#app .sizing-chip {
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid #313842 !important;
+  border-radius: 5px !important;
+  background: #1e2227 !important;
+  color: #cfd6de !important;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+#app .sizing-chip:hover {
+  background: #262b31 !important;
+  border-color: #49a478 !important;
+  color: #ffffff !important;
+}
+
+#app .sizing-chip.is-active {
+  background: #21372d !important;
+  border-color: #3d9970 !important;
+  color: #f3f7f5 !important;
+}
+
+#app .sizing-amount {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+#app .sizing-amount input {
+  width: 86px !important;
+  min-height: 36px !important;
+  padding: 4px 8px !important;
+  text-align: right;
+  font-size: 1rem !important;
+  font-weight: 700;
+  border: 1px solid #353c46 !important;
+  border-radius: 5px !important;
+  background: #111316 !important;
+  color: #f2f4f6 !important;
+}
+
+#app .sizing-unit {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+#app .sizing-pct {
+  min-width: 62px;
+  margin-left: 2px !important;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.76rem !important;
+  font-weight: 600;
+  text-align: center;
+  color: #b8c0ca !important;
+}
+
+#app .sizing-scale {
+  padding: 4px 0;
+}
+
+#app .sizing-slider {
+  height: 10px !important;
+  border-radius: 999px !important;
+  background: #292f37 !important;
+}
+
+#app .sizing-slider::-webkit-slider-thumb {
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 50% !important;
+  background: #f0f3f6 !important;
+  border: 3px solid #2b7555 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55) !important;
+  cursor: grab;
+}
+
+#app .sizing-slider::-moz-range-thumb {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 50% !important;
+  background: #f0f3f6 !important;
+  border: 3px solid #2b7555 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55) !important;
+  cursor: grab;
+}
+
+/* Mid-Hand Question Pop-Up Overlay over the table center */
+#app #table-host {
+  position: relative;
+}
+#app .preact-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(11, 13, 15, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: modal-fade-in 160ms ease-out both;
+}
+#app .seat.menu-open {
+  z-index: 65 !important;
+}
+@media (min-width: 761px) {
+  #app .room-header [data-command="settings"] {
+    display: none !important;
+  }
+}
+
+#app .preact-modal-backdrop .pq-panel {
+  width: min(100%, 660px);
+  padding: 0;
+}
+
+#app .preact-modal-backdrop .pq-question {
+  padding: 16px 18px;
+  background: #17191d !important;
+  border: 1px solid #353d47 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65) !important;
+}
+
+#app .preact-modal-backdrop .pq-grid {
+  max-width: 132px !important;
+}
+
+/* Post-Decision Analysis Pop-Up Modal */
+#app .analysis-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 12, 14, 0.74);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow-y: auto;
+  animation: modal-fade-in 180ms ease-out both;
+}
+
+@keyframes modal-fade-in {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+#app .analysis-modal {
+  width: min(100%, 1080px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px 20px;
+  background: #141619;
+  border: 1px solid #2e343d;
+  border-radius: 10px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75);
+}
+
+#app .analysis-modal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #262b32;
+}
+
+#app .analysis-modal-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+#app .analysis-modal-title > strong {
+  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #f2f4f6;
+}
+
+#app .analysis-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#app .analysis-modal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 16px;
+  align-items: start;
+}
+
+#app .analysis-modal-left,
+#app .analysis-modal-right {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+#app .analysis-modal .v-card {
+  margin: 0 !important;
+}
+
+@media (max-width: 880px) {
+  #app .analysis-overlay {
+    padding: 10px;
+    align-items: end;
+  }
+  #app .analysis-modal {
+    max-height: calc(100dvh - 20px);
+    padding: 14px;
+  }
+  #app .analysis-modal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- End of hand: result banner, showdown tags, payout, range recap ----------
+   Everything here sits inside the table or below the controls, so the table never moves. */
+#app .pot-slot { position: relative; display: grid; place-items: center; }
+#app .pot-pill.is-gone { visibility: hidden; }
+#app .result-banner {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 3;
+  display: grid; justify-items: center; gap: 1px; padding: 6px 16px 7px; border-radius: 14px; white-space: nowrap;
+  background: rgba(6, 14, 11, .82); box-shadow: inset 0 0 0 1px rgba(232, 205, 150, .32), 0 8px 22px rgba(0, 0, 0, .45);
+  color: #f4ead2; font-size: .82rem; line-height: 1.2; pointer-events: none;
+}
+#app .result-banner strong { font-size: 1.05em; font-weight: 800; font-variant-numeric: tabular-nums; }
+#app .result-banner span { font-size: .78em; color: rgba(244, 234, 210, .72); }
+#app .result-banner.is-hero { box-shadow: inset 0 0 0 1px rgba(243, 198, 107, .7), 0 0 26px rgba(243, 198, 107, .35), 0 8px 22px rgba(0, 0, 0, .45); color: #ffe19a; }
+#app .result-banner.is-new { animation: banner-in .5s cubic-bezier(.2, 1.3, .4, 1) .35s both; }
+@keyframes banner-in { from { opacity: 0; scale: .7; } }
+@container (min-width: 1000px) { #app .poker-table .result-banner { scale: 1.2; } }
+@container (min-width: 1250px) { #app .poker-table .result-banner { scale: 1.35; } }
+
+#app .seat-cards { position: relative; }
+#app .sd-tag {
+  position: absolute; left: 50%; bottom: 100%; translate: -50% -3px; z-index: 3; white-space: nowrap;
+  padding: 1px 7px; border-radius: 999px; font-size: .64rem; font-weight: 800; letter-spacing: .02em;
+  background: rgba(10, 12, 16, .88); color: rgba(235, 235, 240, .78); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14);
+}
+#app .sd-tag.is-won { color: #ffe19a; box-shadow: 0 0 0 1px rgba(243, 198, 107, .7), 0 0 14px rgba(243, 198, 107, .35); }
+#app .sd-tag.is-new { animation: banner-in .4s ease-out .45s both; }
+#app .chip-fly.to-winner { animation-duration: .95s; }
+#app .win-float.is-new { animation-delay: 1.5s; }
+
+#hand-recap { margin-top: 10px; }
+#app .hand-recap {
+  border-radius: 14px; padding: 12px 14px; text-align: left;
+  background: var(--surface-2, rgba(255, 255, 255, .03)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+}
+#app .hand-recap.is-loading { padding: 10px 14px; }
+#app .recap-loading { margin: 0; font-size: var(--fs-small, .8rem); opacity: .7; }
+#app .recap-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#app .recap-head h3 { margin: 0; font-size: var(--fs-body, .92rem); }
+#app .recap-head h3 small { font-weight: 500; opacity: .7; }
+#app .recap-combos { font-size: var(--fs-small, .8rem); opacity: .65; white-space: nowrap; }
+#app .recap-line { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 10px; padding: 0; font-size: var(--fs-small, .8rem); opacity: .85; }
+#app .recap-line b { font-weight: 700; margin-right: 3px; opacity: .7; }
+#app .recap-decision { border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; background: rgba(255, 255, 255, .03); box-shadow: inset 3px 0 0 rgba(255, 255, 255, .2); }
+#app .recap-decision.is-good { box-shadow: inset 3px 0 0 var(--positive, #4ade9a); }
+#app .recap-decision.is-warn { box-shadow: inset 3px 0 0 #f1bc66; }
+#app .rd-head { font-size: var(--fs-small, .8rem); font-weight: 700; }
+#app .rd-stats { display: flex; gap: 18px; margin-top: 4px; }
+#app .rd-stats span { display: grid; }
+#app .rd-stats small { font-size: .7rem; opacity: .65; }
+#app .rd-stats strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+#app .rd-stats strong.pos { color: var(--positive, #4ade9a); }
+#app .recap-decision p { margin: 4px 0 0; font-size: var(--fs-small, .8rem); }
+#app .recap-body { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+#hand-recap { container-type: inline-size; min-width: 0; }
+@container (max-width: 520px) { #app .recap-body { grid-template-columns: minmax(0, 1fr); } #app .recap-grid { max-width: 100%; } }
+#app .recap-grid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 1px; aspect-ratio: 1; max-width: 300px; }
+#app .rg-cell {
+  display: grid; place-items: center; font-size: 7.5px; line-height: 1; border-radius: 2px;
+  color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .04); overflow: hidden;
+}
+#app .rg-cell.is-in { color: #fff; background: color-mix(in srgb, #a88cff calc(var(--w) * 85% + 15%), rgba(255, 255, 255, .04)); }
+#app .rg-cell.is-actual { outline: 2px solid #f3c66b; outline-offset: -1px; }
+#app .recap-side { display: grid; gap: 10px; font-size: var(--fs-small, .8rem); }
+#app .recap-actual { margin: 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+#app .recap-actual span { opacity: .75; margin-left: 4px; }
+#app .recap-makeup { display: grid; gap: 4px; }
+#app .rm-row { display: grid; grid-template-columns: 78px 1fr 34px; align-items: center; gap: 6px; }
+#app .rm-row i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #a88cff var(--s), rgba(255, 255, 255, .07) var(--s)); }
+#app .rm-row b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { #app .result-banner, #app .sd-tag { animation: none !important; } }
+/* The hero's cards sit close to the board, so their hand name goes beside the cards, clear of the banner. */
+#app .seat.is-hero .sd-tag { left: auto; right: 100%; bottom: auto; top: 45%; translate: -6px -50%; }
+/* An opponent's showdown tag already sits where the "+BB" float would go; the banner names the amount. */
+#app .seat.has-sd:not(.is-hero) .win-float { display: none; }
+@container (max-width: 520px) {
+  #app .poker-table .result-banner { padding: 4px 10px 5px; font-size: .74rem; }
+  #app .poker-table .result-banner span { display: none; }
+}
+/* Seats along the top rail: the tag goes beside the cards so it never pokes above the table. */
+#app .seat.seat-top .sd-tag { left: 100%; bottom: auto; top: 50%; translate: 5px -50%; }
+
+/* ---------- Pre-act questions (src/pre-act-questions.js) ----------
+   Shown below the table, above the action buttons, so the table never moves. */
+#app .pq-panel { container-type: inline-size; min-width: 0; padding: 0 16px; display: grid; gap: 8px; }
+/* Drawn twice: beside the table in the empty review column on wide screens, below it otherwise. */
+#app .training-analysis.has-questions { display: none; }
+@media (min-width: 1180px) {
+  #app .table-shell > .pq-panel { display: none; }
+  #app .training-analysis.is-empty.has-questions { display: block; justify-items: stretch; padding: 0; border: 0; opacity: 1; min-height: 0; text-align: left; color: inherit; }
+  #app .training-analysis.has-questions .pq-panel { padding: 0; }
+  #app .training-analysis.has-questions .pq-question { padding: 16px 18px; }
+  #app .training-analysis.has-questions .pq-grid { max-width: 190px; }
+  #app .training-analysis.has-questions .pq-ranges { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+#app .pq-panel.is-loading p { margin: 6px 0 0; text-align: center; font-size: var(--fs-small, .8rem); opacity: .7; }
+#app .pq-question { border-radius: 14px; padding: 10px 12px; background: rgba(168, 140, 255, .06); box-shadow: inset 0 0 0 1px rgba(168, 140, 255, .28); }
+#app .pq-question.is-answered { padding: 6px 10px; background: rgba(255, 255, 255, .025); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+#app .pq-question.is-nudged { animation: pq-nudge .45s ease; }
+@keyframes pq-nudge { 20%, 60% { translate: -5px 0; } 40%, 80% { translate: 5px 0; } }
+#app .pq-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 10px; text-align: center; margin-bottom: 8px; }
+#app .pq-head strong { font-size: var(--fs-body, .92rem); }
+#app .pq-step { font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); opacity: .8; }
+#app .pq-options { display: grid; gap: 8px; }
+#app .pq-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#app .pq-buckets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Phones: the popup has to fit inside the table, so the four ranges stay in one row. */
+@container (max-width: 460px) {
+  #app .pq-options { gap: 5px; }
+  #app .pq-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #app .pq-option { padding: 4px; gap: 3px; }
+  #app .pq-buckets .pq-caption { font-size: .66rem; }
+  #app .pq-band { padding: 7px 4px 6px; }
+  #app .pq-band-range { font-size: .95rem; }
+  #app .pq-head { margin-bottom: 6px; }
+  #app .pq-head strong { font-size: .84rem; }
+  #app .pq-price { margin-bottom: 6px; font-size: .74rem; }
+  #app .preact-modal-backdrop .pq-question { padding: 8px 9px; }
+  #app .pq-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+#app .pq-option {
+  display: grid; gap: 5px; justify-items: center; min-width: 0; padding: 6px; border-radius: 10px; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); color: inherit; font: inherit;
+}
+#app button.pq-option:hover { box-shadow: inset 0 0 0 1px rgba(168, 140, 255, .6); }
+#app button.pq-option:focus-visible { outline: 2px solid #a88cff; outline-offset: 2px; }
+#app .pq-option.is-picked { box-shadow: inset 0 0 0 2px #a88cff; background: rgba(168, 140, 255, .12); }
+#app .pq-caption { font-size: .74rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#app .pq-buckets .pq-caption { white-space: normal; font-size: .8rem; }
+#app .pq-caption b { font-weight: 800; margin-right: 3px; }
+#app .pq-examples { color: var(--text-muted); font-size: .71rem; text-align: center; }
+#app .pq-compare > summary { color: var(--text-muted); cursor: pointer; font-size: var(--fs-small, .8rem); }
+#app .pq-compare > .pq-options { margin-top: 8px; }
+#app .pq-grid { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); grid-template-rows: repeat(14, minmax(0, 1fr)); gap: 1px; width: 100%; max-width: 150px; aspect-ratio: 1; container-type: inline-size; }
+/* Rank labels along the top and left edge (first row and column of the grid). */
+#app .pq-grid .pq-axis { display: grid; place-items: center; font-size: max(6px, 6.2cqi); font-weight: 700; line-height: 1; color: rgba(255, 255, 255, .42); font-style: normal; min-width: 0; overflow: visible; }
+#app .table-shell .pq-panel .pq-grid { max-width: 112px; }
+#app .pq-grid i { border-radius: 1px; background: rgba(255, 255, 255, .05); }
+#app .pq-grid i.is-in { background: color-mix(in srgb, #a88cff calc(var(--w) * 85% + 15%), rgba(255, 255, 255, .05)); }
+#app .pq-done { display: flex; align-items: center; gap: 8px; font-size: .76rem; }
+#app .pq-done-text { flex: 1; min-width: 0; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#app .pq-chips { display: flex; gap: 4px; }
+#app .pq-chip { width: 26px; height: 24px; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-weight: 700; color: inherit; background: rgba(255, 255, 255, .05); }
+#app .pq-chip.is-picked { background: #a88cff; color: #14101f; }
+#app .decision-bar.is-locked .decision-buttons .act { opacity: .38; filter: saturate(.4); }
+
+/* Equity question: the price is given, the answer is one of three equity bands around it. */
+#app .pq-price { margin: -2px 0 10px; text-align: center; font-size: var(--fs-small, .82rem); color: var(--text-muted, #9aa3ad); }
+#app .pq-price b { color: #fff; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+#app .pq-band { padding: 12px 8px 10px; gap: 4px; }
+#app .pq-band-range { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+#app .pq-band.is-below .pq-band-range { color: #f19a8b; }
+#app .pq-band.is-about .pq-band-range { color: #f1cf7a; }
+#app .pq-band.is-above .pq-band-range { color: #7fe0ae; }
+#app .pq-band .pq-caption { white-space: nowrap; opacity: .7; }
+
+/* The hand so far: one column per street with the board and the two players' actions. */
+#app .pq-panel { grid-template-columns: minmax(0, 1fr); }
+#app .pq-panel-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+@media (max-width: 760px) {
+  #app .preact-modal-backdrop { padding: 6px; }
+  #app .preact-modal-backdrop .pq-panel { gap: 5px; }
+  #app .ls-street { min-width: 78px; padding: 4px 6px; gap: 3px; }
+  #app .peek-btn { height: 26px; padding: 0 7px; }
+  #app .peek-btn span { display: none; }
+}
+#app .line-strip { flex: 1; min-width: 0; display: flex; flex-direction: row-reverse; gap: 6px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+#app .line-strip::-webkit-scrollbar { display: none; }
+#app .ls-street { flex: 1 0 auto; min-width: 92px; display: grid; gap: 4px; align-content: start; padding: 6px 8px; border-radius: 9px; background: rgba(23, 25, 29, .94); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+#app .ls-head { display: flex; align-items: center; gap: 3px; font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted, #9aa3ad); }
+#app .ls-head b { margin-right: 3px; font-weight: 700; }
+#app .ls-card { padding: 0 3px; border-radius: 3px; background: #eef1f4; color: #15181c; font-size: .7rem; font-weight: 800; letter-spacing: 0; text-transform: none; }
+#app .ls-card.ls-h, #app .ls-card.ls-d { color: #c62f3a; }
+#app .ls-moves { display: flex; flex-wrap: wrap; gap: 3px; }
+#app .ls-move { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 6px; border-radius: 999px; font-size: .72rem; font-weight: 600; white-space: nowrap; background: rgba(255, 255, 255, .06); color: #d7dce2; }
+#app .ls-move i { font-style: normal; font-size: .64rem; font-weight: 800; opacity: .7; }
+#app .ls-move.is-bet { background: rgba(241, 188, 102, .16); color: #f6cf8a; }
+#app .ls-move.is-call { background: rgba(110, 160, 230, .16); color: #a9c8f2; }
+#app .ls-move.is-hero { box-shadow: inset 0 0 0 1px rgba(168, 140, 255, .55); }
+#app .ls-folds { font-size: .66rem; color: var(--text-muted, #9aa3ad); opacity: .75; align-self: center; }
+
+/* Peek: hold the eye button, press outside the popup (touch), or hover outside it (mouse), and the
+   popup fades so the table underneath shows. The hover only kicks in after a short pause, so
+   moving the pointer across the gap to a button doesn't flash the table. */
+#app .peek-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: rgba(255, 255, 255, .06); color: var(--text-muted, #9aa3ad); font: inherit; font-size: .74rem; font-weight: 600; cursor: pointer;
+  user-select: none; -webkit-user-select: none; touch-action: none; -webkit-touch-callout: none;
+}
+#app .peek-btn:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+#app .preact-modal-backdrop, #app .analysis-overlay { transition: background-color .15s, backdrop-filter .15s; }
+#app .preact-modal-backdrop { touch-action: none; }
+/* Short landscape screens: the table is too small to hold the popup, so it covers the screen. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #app .preact-modal-backdrop { position: fixed; z-index: 50; overflow-y: auto; align-content: center; padding: 10px; }
+  #app .preact-modal-backdrop .pq-panel { width: min(100%, 640px); }
+}
+#app .preact-modal-backdrop > .pq-panel, #app .analysis-overlay > .analysis-modal { transition: opacity .15s; }
+#app .preact-modal-backdrop.is-peeking, #app .analysis-overlay.is-peeking { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#app .preact-modal-backdrop.is-peeking > .pq-panel, #app .analysis-overlay.is-peeking > .analysis-modal { opacity: .04; }
+@media (hover: hover) and (pointer: fine) {
+  #app .preact-modal-backdrop:hover:not(:has(> .pq-panel:hover)),
+  #app .analysis-overlay:hover:not(:has(> .analysis-modal:hover)) { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; transition-delay: .35s; }
+  #app .preact-modal-backdrop:hover:not(:has(> .pq-panel:hover)) > .pq-panel,
+  #app .analysis-overlay:hover:not(:has(> .analysis-modal:hover)) > .analysis-modal { opacity: .04; transition-delay: .35s; }
+}
+
+/* After acting: one card per answer, after the action's verdict and explanation. */
+#app .pq-review-item { container-type: inline-size; display: grid; gap: 8px; padding: 14px 16px; text-align: left; border-left: 3px solid #f1bc66 !important; }
+#app .pq-review-item.is-correct { border-left-color: var(--positive, #4ade9a) !important; }
+#app .pq-review-head { display: flex; align-items: center; gap: 8px; }
+#app .pq-review-head strong { font-size: var(--fs-panel, 1rem); }
+#app .pq-mark { margin-left: auto; font-size: .78rem; font-weight: 800; color: #f1bc66; }
+#app .pq-review-item.is-correct .pq-mark { color: var(--positive, #4ade9a); }
+#app .pq-review-item p { margin: 0; font-size: var(--fs-small, .84rem); line-height: 1.45; }
+#app .pq-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 190px)); gap: 12px; }
+#app .pq-pair-item { margin: 0; display: grid; gap: 6px; justify-items: center; padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, .03); }
+#app .pq-pair-item.is-right { box-shadow: inset 0 0 0 2px var(--positive, #4ade9a); }
+#app .pq-pair-item.is-wrong { box-shadow: inset 0 0 0 2px #f1bc66; }
+#app .pq-pair-item .pq-grid { max-width: 170px; }
+#app .pq-pair-item figcaption { display: grid; justify-items: center; font-size: .78rem; font-weight: 600; text-align: center; }
+#app .pq-pair-item figcaption span { font-weight: 400; opacity: .6; font-size: .72rem; }
+#app .pq-review-item .pq-ranges .pq-option { cursor: default; }
+#app .pq-review-item .pq-caption { white-space: normal; text-align: center; line-height: 1.2; }
+#app .pq-review-item .pq-option.is-right { box-shadow: inset 0 0 0 2px var(--positive, #4ade9a); }
+#app .pq-review-item .pq-option.is-wrong { box-shadow: inset 0 0 0 2px #f1bc66; }
+#app .pq-review-item .pq-ranges .pq-grid { max-width: 110px; }
+#app .pq-eq { display: grid; gap: 6px; }
+#app .pq-eq-stats { display: flex; gap: 28px; }
+#app .pq-eq-stats span { display: grid; }
+#app .pq-eq-stats small { font-size: .72rem; opacity: .65; }
+#app .pq-eq-stats strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+#app .pq-meter { position: relative; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, .07); margin-top: 4px; }
+#app .pq-meter-band { position: absolute; top: 0; bottom: 0; left: var(--a); width: calc(var(--b) - var(--a)); background: rgba(241, 207, 122, .22); }
+#app .pq-meter-eq { position: absolute; inset: 0 auto 0 0; width: var(--p); border-radius: 6px; background: #a88cff; opacity: .9; }
+#app .pq-meter-eq.is-below { background: #f19a8b; }
+#app .pq-meter-eq.is-above { background: #7fe0ae; }
+#app .pq-meter-need { position: absolute; top: -4px; bottom: -4px; left: var(--p); width: 2px; background: #fff; }
+#app .pq-meter-scale { display: flex; justify-content: space-between; font-size: .66rem; opacity: .5; }
+@media (orientation: landscape) and (max-height: 560px) { #app .table-shell > .pq-panel { padding: 0; } }
+@media (prefers-reduced-motion: reduce) { #app .pq-question { animation: none !important; } }
+
+/* ---------- Simplified Decision Graph, Settings & Profile Layout ---------- */
+#app .kg-learn {
+  max-width: 980px !important;
+  gap: 14px !important;
+}
+
+#app .kg-learn-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.85fr);
+  gap: 12px;
+  align-items: center;
+}
+
+@media (max-width: 760px) {
+  #app .kg-learn-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+#app .kg-spot-select {
+  display: block !important;
+}
+
+#app .kg-spot-select select {
+  width: 100%;
+}
+
+#app .kg-lesson-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+#app .kg-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+#app .kg-filters-bar .kg-filters {
+  margin-bottom: 0 !important;
+  flex: 1 1 auto;
+}
+
+#app .kg-canvas-wrap {
+  margin-bottom: 14px;
+}
+
+#app .kg-inspector {
+  margin-bottom: 0 !important;
+}
+
+#app .situation-map .map-head {
+  margin-bottom: 10px !important;
+  justify-content: flex-start !important;
+}
+
+/* Settings dialog advanced disclosure */
+#app .settings-advanced {
+  border-top: 1px solid #262b32;
+  padding-top: 12px;
+}
+
+#app .settings-advanced > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #aab2bb;
+}
+
+#app .settings-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+#app .settings-advanced > summary::after {
+  content: '▾';
+  font-size: 0.75rem;
+  transition: transform 140ms ease;
+}
+
+#app .settings-advanced[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+#app .settings-advanced-body {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+
+/* ---------- Bet/raise sizer as a popup (Claude) ----------
+   Opening it never scrolls the page or moves the table. On a big table it floats between the pot
+   and your cards; on a phone it is a sheet over the action buttons (it has its own Confirm), so the
+   whole table stays in view. */
+#app .raise-popup {
+  position: absolute; left: 0; right: 0; bottom: 23%; z-index: 60;
+  display: flex; justify-content: center; padding: 0 10px; pointer-events: none;
+}
+#app .raise-popup > .sizing-control {
+  pointer-events: auto; width: min(100%, 620px); margin: 0 !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .6) !important;
+  animation: raise-pop .14s ease-out both;
+}
+@keyframes raise-pop { from { opacity: 0; translate: 0 8px; } }
+@media (max-width: 760px), (orientation: landscape) and (max-height: 560px) {
+  #app .raise-popup { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom)); padding: 0 8px; }
+  #app .raise-popup > .sizing-control { padding: 10px 12px !important; gap: 10px !important; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  /* In the controls column, over the action buttons, clear of the table. */
+  #app .raise-popup { left: auto; right: calc(10px + env(safe-area-inset-right)); bottom: 8px; width: max(200px, calc(100vw - 60px - (100dvh - 16px) * 1.5 - 48px)); padding: 0; }
+  #app .raise-popup > .sizing-control { padding: 8px 10px !important; gap: 8px !important; }
+  #app .raise-popup .sizing-chip { min-height: 28px; padding: 3px 8px; font-size: .74rem; }
+}
+@media (prefers-reduced-motion: reduce) { #app .raise-popup > .sizing-control { animation: none; } }
+
+/* ---------- Explicit View Table / Show Popup Toggle & On-Table Floating Restore Pill ---------- */
+#app .peek-btn {
+  border: 1px solid rgba(255, 255, 255, .14) !important;
+  background: rgba(255, 255, 255, .07) !important;
+  color: #e4e8ee !important;
+  height: 32px !important;
+  padding: 0 11px !important;
+}
+#app .peek-btn:hover {
+  color: #fff !important;
+  background: rgba(255, 255, 255, .14) !important;
+  border-color: rgba(255, 255, 255, .28) !important;
+}
+
+/* Disable accidental hover auto-fade so popups only hide when explicitly toggled */
+@media (hover: hover) and (pointer: fine) {
+  #app .preact-modal-backdrop:hover:not(:has(> .pq-panel:hover)),
+  #app .analysis-overlay:hover:not(:has(> .analysis-modal:hover)) {
+    background: rgba(10, 12, 14, 0.7) !important;
+    backdrop-filter: blur(5px) !important;
+    -webkit-backdrop-filter: blur(5px) !important;
+    transition-delay: 0s !important;
+  }
+  #app .preact-modal-backdrop:hover:not(:has(> .pq-panel:hover)) > .pq-panel,
+  #app .analysis-overlay:hover:not(:has(> .analysis-modal:hover)) > .analysis-modal {
+    opacity: 1 !important;
+    transition-delay: 0s !important;
+  }
+}
+
+#app .popup-restore-float {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  translate: none;
+  z-index: 26;
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  #app .popup-restore-float {
+    top: 8px;
+    left: 50%;
+    translate: -50% 0;
+  }
+}
+
+#app .popup-restore-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 16px;
+  border: 1px solid #3d9970;
+  border-radius: 999px;
+  background: rgba(17, 20, 24, 0.94);
+  color: #f3f6f9;
+  font: inherit;
+  font-size: 0.84rem;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(61, 153, 112, 0.25);
+  cursor: pointer;
+  animation: modal-fade-in 150ms ease-out both;
+  transition: transform 130ms ease, background-color 130ms ease, border-color 130ms ease;
+}
+
+#app .popup-restore-pill:hover {
+  background: #1b2421;
+  border-color: #56b389;
+  transform: translateY(-1px);
+}
+
+#app .popup-restore-pill strong {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+#app .popup-restore-pill > span:not(.restore-verdict):not(.restore-dot) {
+  color: #b4bec8;
+  font-size: 0.78rem;
+}
+
+#app .restore-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade9a;
+  box-shadow: 0 0 8px rgba(74, 222, 154, 0.7);
+}
+
+#app .restore-verdict {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 750;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#app .restore-verdict.tone-good {
+  background: rgba(74, 222, 154, 0.18);
+  color: #7ee7b8;
+}
+
+#app .restore-verdict.tone-mixed {
+  background: rgba(241, 188, 102, 0.18);
+  color: #f6cf8a;
+}
+
+#app .restore-verdict.tone-miss {
+  background: rgba(244, 122, 147, 0.18);
+  color: #f9a2b4;
+}
+
+#app .reopen-bar-btn {
+  border-color: #3d9970 !important;
+}
+
+
+/* ---------- Sideways phones and other short landscape screens (Claude) ----------
+   Every pixel of height counts: the nav becomes a narrow icon rail on the left, the table fills
+   the full height on the left of the content, and the header buttons, status line, action
+   buttons and session stats stack in a column to its right. The table's size depends only on the
+   viewport, so it stays put while controls change. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #app .app-shell { grid-template-columns: 60px minmax(0, 1fr) !important; grid-template-rows: none !important; min-height: 100dvh; }
+  #app .sidebar {
+    position: sticky !important; top: 0; height: 100dvh; z-index: 40; width: auto !important;
+    display: flex !important; flex-direction: column !important; align-items: center; justify-content: space-between;
+    gap: 6px; padding: calc(8px + env(safe-area-inset-top)) 6px 8px calc(6px + env(safe-area-inset-left)) !important;
+    border-bottom: 0 !important; border-right: 1px solid rgba(255, 255, 255, .06); overflow-y: auto;
+  }
+  #app .sidebar .sidebar-top { display: flex !important; flex-direction: column; align-items: center; gap: 6px; }
+  #app .sidebar .brand { padding: 2px; }
+  #app .sidebar .brand > :not(.brand-mark), #app .sidebar .nav-caption, #app .sidebar .nav-link span { display: none !important; }
+  #app .sidebar nav {
+    position: static !important; display: flex !important; flex-direction: column !important; gap: 4px;
+    padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important;
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  #app .sidebar .nav-link { width: 42px; min-height: 40px !important; padding: 0 !important; justify-content: center; border-radius: 10px; }
+  #app .sidebar .sidebar-bottom { display: flex !important; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0; }
+  #app .sidebar .sidebar-bottom .nav-link { width: 42px; height: 40px; background: none; }
+
+  #app .workspace { position: relative; padding: 8px 12px 10px calc(10px + env(safe-area-inset-right)) !important; gap: 8px; max-width: none !important; overflow: clip; }
+  /* The header's buttons sit at the top of the controls column; the room name is in the rail. */
+  #app .workspace > .room-header {
+    position: absolute; top: 8px; right: calc(12px + env(safe-area-inset-right)); z-index: 5;
+    width: auto; margin: 0; padding: 0;
+  }
+  #app .workspace > .room-header h1, #app .workspace > .room-header p { display: none; }
+  #app .room-header .heading-actions { width: 100%; justify-content: flex-end; gap: 6px; flex-wrap: nowrap; }
+  /* Icon-only header buttons (the text is hidden with font-size; the icons keep their own size). */
+  #app .room-header .heading-actions .button { min-height: 34px; min-width: 38px; padding: 0 9px; font-size: 0; gap: 0; }
+
+  #app .training-grid { width: 100% !important; max-width: none !important; margin: 0 !important; --table-w: 100%; }
+  #app .table-shell {
+    display: grid !important;
+    grid-template-columns: min(calc((100dvh - 16px) * 1.5), calc(100% - 210px)) minmax(196px, 1fr);
+    grid-template-rows: repeat(4, auto) 1fr;
+    grid-auto-flow: row dense;
+    column-gap: 14px; align-items: start;
+    padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important;
+  }
+  #app .table-shell > * { grid-column: 2; min-width: 0; }
+  #app .table-shell > #table-host { grid-column: 1; grid-row: 1 / -1; }
+  #app .table-shell .poker-table { margin: 0 !important; width: 100% !important; max-width: none !important; }
+  #app .table-shell .table-status { justify-content: flex-start; text-align: left; padding: 0 !important; margin-top: 46px; }
+  #app .table-shell .decision-bar { padding: 0 !important; min-height: 0; }
+  #app .table-shell .decision-buttons { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px !important; width: 100%; }
+  #app .table-shell .session-stats { text-align: left; padding: 0; }
+  #app .training-primary > .log-panel { display: none; }
+  /* With a full-height table, the question popup fits over it again. */
+  #app .preact-modal-backdrop { position: absolute !important; z-index: 25 !important; padding: 6px !important; }
+}
+
+/* Stacked shell (nav bar on top, narrow screens): the top bar keeps its own height. Without this,
+   a short page stretches the top bar, and it shrinks back when the controls below the table grow,
+   which pulls the table up and down. (Claude) */
+@media (max-width: 920px) and (not ((orientation: landscape) and (max-height: 560px))) {
+  #app .app-shell { grid-template-rows: auto minmax(0, 1fr) !important; align-content: start !important; }
+}
+/* Small grids (phones): every other rank label, so the ones shown stay readable. The container here is the grid itself. */
+@container (max-width: 104px) { #app .pq-grid .pq-axis.is-minor { color: transparent; } }
+
+/* ---------- Desktop: the table fills the screen; analysis fits without scrolling (Claude) ----------
+   No boxed panel and no title row: the header buttons float in the top-right corner, the status
+   line in the top-left corner and the hand log in the bottom-left corner, all over the empty
+   corners around the oval. The table takes every pixel of height left after the action buttons.
+   Its size depends only on the viewport, so it never moves while playing. */
+@media (min-width: 921px) and (min-height: 561px) {
+  #app .workspace:has(> .training-grid) { max-width: none !important; position: relative; padding-top: 10px !important; padding-bottom: 10px !important; }
+  #app .workspace:has(> .training-grid) > .room-header {
+    position: absolute; top: 10px; right: 20px; z-index: 6; margin: 0; padding: 0; width: auto;
+  }
+  #app .workspace:has(> .training-grid) > .room-header h1,
+  #app .workspace:has(> .training-grid) > .room-header p { display: none; }
+  #app .training-grid {
+    --table-w: min(100%, calc((100dvh - 118px) * 1.5));
+    position: relative; width: 100% !important; max-width: none !important; margin: 0 !important;
+  }
+  #app .training-grid .table-shell {
+    position: relative; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important;
+  }
+  #app .training-grid .table-shell > #table-host { width: var(--table-w); margin-inline: auto; }
+  #app .training-grid .table-shell .poker-table { width: 100% !important; max-width: none !important; margin: 0 !important; }
+  #app .training-grid .table-shell > .table-status {
+    position: absolute; top: 0; left: 0; z-index: 5; max-width: 300px; font-size: .86rem; color: var(--text-muted, #aab2bb);
+    display: grid; justify-items: start; gap: 2px; padding: 0 !important; text-align: left;
+  }
+  #app .training-grid .table-shell > .decision-bar { padding: 8px 0 0 !important; min-height: 0; }
+  #app .training-grid .table-shell > .session-stats { position: absolute; right: 0; bottom: 18px; padding: 0; }
+  #app .training-grid .log-panel { position: absolute; left: 0; bottom: 0; z-index: 7; margin: 0; width: auto; max-width: 380px; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+  #app .training-grid .log-panel > summary { padding: 8px 12px; border-radius: 8px; background: rgba(255, 255, 255, .04); }
+  #app .training-grid .log-panel[open] > .log-body {
+    position: absolute; left: 0; bottom: calc(100% + 6px); width: 380px; max-height: 60dvh; overflow-y: auto;
+    padding: 10px 12px; border-radius: 10px; background: #15181c; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 18px 40px rgba(0, 0, 0, .5);
+  }
+}
+
+/* Analysis popup on wide screens: three columns, all on screen at once (action and why, your
+   answers and the recap, the numbers). */
+@media (min-width: 1100px) {
+  #app .analysis-overlay { padding: 14px; }
+  #app .analysis-modal { width: min(100%, 1680px); max-height: calc(100dvh - 28px); gap: 12px; padding: 14px 18px 16px; }
+  #app .analysis-modal-head { padding-bottom: 10px; }
+  #app .analysis-modal-grid.has-mid { grid-template-columns: minmax(0, 1.05fr) minmax(0, .9fr) minmax(0, .95fr); }
+  #app .analysis-modal-mid { display: grid; gap: 12px; min-width: 0; align-content: start; }
+  #app .analysis-modal .pq-pair-item .pq-grid { max-width: 132px; }
+  #app .analysis-modal .recap-grid { max-width: 220px; }
+  #app .analysis-modal .recap-body { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
+  #app .analysis-modal .pq-review-item { padding: 12px 14px; }
+}
+#app .analysis-modal-mid { display: grid; gap: 14px; min-width: 0; }
+@media (min-width: 881px) and (max-width: 1099.98px) {
+  #app .analysis-modal-grid.has-mid > .analysis-modal-mid { grid-column: 1; }
+  #app .analysis-modal-grid.has-mid > .analysis-modal-right { grid-column: 2; grid-row: 1 / span 2; }
+}
+/* Short desktop screens (around 720–800 px tall): tighter spacing so the analysis still fits. */
+@media (min-width: 1100px) and (max-height: 800px) {
+  #app .analysis-overlay { padding: 8px; }
+  #app .analysis-modal { max-height: calc(100dvh - 16px); padding: 10px 14px 12px; gap: 8px; }
+  #app .analysis-modal-grid, #app .analysis-modal-left, #app .analysis-modal-mid, #app .analysis-modal-right { gap: 10px; }
+  #app .analysis-modal .panel { padding-top: 12px !important; padding-bottom: 12px !important; }
+  #app .analysis-modal .recap-grid { max-width: 180px; }
+  #app .analysis-modal .recap-body { grid-template-columns: minmax(0, 180px) minmax(0, 1fr); }
+  #app .analysis-modal .pq-pair-item .pq-grid { max-width: 112px; }
+  #app .analysis-modal .coaching-panel p { line-height: 1.4; }
+}
+
+/* ---------- Action history as tiles (Claude) ----------
+   One square per action: who on top (YOU or the seat), a symbol and amount below, coloured by
+   action. Other players' folds collapse into one "+N ✕" tile. */
+#app .ls-wrap { flex: 1; min-width: 0; display: grid; gap: 4px; }
+#app .ls-wrap > .line-strip { flex: none; }
+#app .ls-moves { display: flex; flex-wrap: nowrap; gap: 4px; align-items: stretch; }
+#app .ls-tile {
+  display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 40px; padding: 3px 5px 4px;
+  border-radius: 7px; background: rgba(255, 255, 255, .06); color: #d7dce2; line-height: 1.05;
+}
+#app .ls-tile i { font-style: normal; font-size: .6rem; font-weight: 800; letter-spacing: .03em; opacity: .75; }
+#app .ls-tile b { display: inline-flex; align-items: baseline; gap: 2px; font-size: .95rem; font-weight: 800; }
+#app .ls-tile b small { font-size: .7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#app .ls-tile.is-bet { background: rgba(241, 188, 102, .2); color: #f6cf8a; }
+#app .ls-tile.is-call { background: rgba(110, 160, 230, .2); color: #a9c8f2; }
+#app .ls-tile.is-check { background: rgba(255, 255, 255, .08); color: #cfd6de; }
+#app .ls-tile.is-fold { background: rgba(255, 255, 255, .03); color: #8a929c; }
+#app .ls-tile.is-hero { box-shadow: inset 0 0 0 1.5px rgba(168, 140, 255, .75); }
+#app .ls-tile.is-hero i { color: #cbb9ff; opacity: 1; }
+#app .ls-wait { align-self: center; font-size: .68rem; color: var(--text-muted, #9aa3ad); }
+#app .ls-legend { display: flex; gap: 10px; margin: 0; font-size: .64rem; color: var(--text-muted, #9aa3ad); }
+#app .ls-legend .is-bet { color: #f6cf8a; } #app .ls-legend .is-call { color: #a9c8f2; }
+@media (max-width: 760px) { #app .ls-legend { display: none; } #app .ls-tile { min-width: 34px; padding: 2px 4px 3px; } #app .ls-tile b { font-size: .85rem; } }
+
+/* Desktop full-screen layout: the streak/accuracy badges sit in the table's bottom-right corner,
+   clear of the header buttons in the top-right corner. */
+@media (min-width: 921px) and (min-height: 561px) {
+  #app .training-grid .table-hud { top: auto; bottom: 2%; right: 1%; }
+}
+@media (min-width: 921px) {
+  #app .ls-tile { min-width: 50px; padding: 5px 8px 6px; border-radius: 8px; gap: 2px; }
+  #app .ls-tile i { font-size: .68rem; }
+  #app .ls-tile b { font-size: 1.15rem; }
+  #app .ls-tile b small { font-size: .82rem; }
+  #app .ls-legend { font-size: .7rem; }
+}
+@container (max-width: 460px) { #app .pq-band .pq-caption { white-space: normal; text-align: center; line-height: 1.15; } #app .pq-band-range { white-space: nowrap; font-size: .9rem; } }
+
+/* ---------- After-action read: ahead / close / behind, and the deciding factor (Claude) ---------- */
+#app .hand-read { display: grid; gap: 6px; margin: 8px 0 4px; }
+#app .hand-read-head, #app .decider-head { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted, #9aa3ad); }
+#app .hand-read-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: rgba(255, 255, 255, .06); }
+#app .hand-read-bar i { flex-basis: 0; min-width: 0; }
+#app .hand-read-bar .is-ahead { background: #4ade9a; }
+#app .hand-read-bar .is-close { background: #f1cf7a; }
+#app .hand-read-bar .is-behind { background: #f19a8b; }
+#app .hand-read-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: var(--fs-small, .86rem); }
+#app .hand-read-rows li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+#app .hand-read-rows li::before { content: ''; width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+#app .hand-read-rows .is-ahead::before { background: #4ade9a; }
+#app .hand-read-rows .is-close::before { background: #f1cf7a; }
+#app .hand-read-rows .is-behind::before { background: #f19a8b; }
+#app .hand-read-rows span { color: var(--text-muted, #9aa3ad); }
+#app .decider { display: grid; gap: 3px; margin: 10px 0 4px; padding: 8px 10px; border-radius: 8px; background: rgba(168, 140, 255, .07); box-shadow: inset 3px 0 0 rgba(168, 140, 255, .6); }
+#app .decider p { margin: 0; font-size: var(--fs-small, .86rem); line-height: 1.4; }
+#app .decider-value { color: var(--text-muted, #9aa3ad); margin-left: 4px; }
+
+/* ---------- Seat action bubbles (Claude) ----------
+   The Fold / Call / Raise bubble used to straddle the bottom edge of the seat plate, over the stack
+   and next to cards and bets. It is now its own line inside the plate, under the stack, so it
+   never covers anything; the seat that just acted gets a glow instead of a bigger bubble. */
+#app .seat-plate .seat-badge {
+  position: static; transform: none; display: block; width: max-content; max-width: 100%;
+  margin: 3px auto 0; padding: 1px 8px; font-size: .64rem; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  box-shadow: none;
+}
+#app .seat-plate .seat-badge.is-new { animation: seat-badge-in .3s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes seat-badge-in { from { opacity: 0; scale: .6; } }
+#app .seat.just-acted .seat-plate .seat-badge {
+  padding: 1px 8px; font-size: .64rem;
+  box-shadow: 0 0 0 1px currentColor, 0 0 12px color-mix(in srgb, currentColor 45%, transparent);
+}
+@media (prefers-reduced-motion: reduce) { #app .seat-plate .seat-badge { animation: none !important; } }
+@media (max-width: 760px) { #app .seat-plate .seat-badge .sb-amt { display: none; } }
+/* At showdown the hand names take over; the last-action bubble is no longer needed there. */
+#app .seat.has-sd .seat-plate .seat-badge { display: none; }
+/* Phones: opponent plates are too small for a third line, so while an opponent's action bubble is
+   showing it takes the place of their stack (the bet chip beside the seat shows the amount). */
+@media (max-width: 760px) {
+  #app .seat:not(.is-hero) .seat-plate:has(.seat-badge) .seat-stack { display: none; }
+  #app .seat:not(.is-hero) .seat-plate .seat-badge { margin-top: 0; padding: 0 6px; line-height: 1.2; font-size: .6rem; }
+}
+/* Phones: the two lower side seats' bet chips sit a little higher, clear of their plate. */
+
+/* ---------- Action trail: the hand so far as tiles, replacing the text ticker (Claude) ----------
+   One row per street (street, board cards, then each action as a tile). The text ticker stays for
+   screen readers only. */
+#app .table-status.has-trail > .ticker {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+#app .action-trail { display: grid; gap: 4px; justify-items: start; }
+#app .at-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+#app .at-street { min-width: 34px; font-size: .62rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted, #9aa3ad); }
+#app .at-cards { display: inline-flex; gap: 2px; margin-right: 2px; }
+#app .at-tiles { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+#app .action-trail .ls-tile { min-width: 36px; padding: 2px 5px 3px; border-radius: 6px; }
+#app .action-trail .ls-tile i { font-size: .56rem; }
+#app .action-trail .ls-tile b { font-size: .85rem; }
+#app .action-trail .ls-tile b small { font-size: .66rem; }
+#app .at-status {
+  margin-top: 2px; padding: 3px 10px; border-radius: 999px; font-size: .74rem; font-weight: 700;
+  background: rgba(168, 140, 255, .14); color: #d9ccff; box-shadow: inset 0 0 0 1px rgba(168, 140, 255, .4);
+}
+@media (max-width: 920px) {
+  #app .table-status.has-trail { justify-content: center; }
+  #app .action-trail { justify-items: center; }
+  #app .at-row { justify-content: center; }
+}
+@media (min-width: 921px) and (min-height: 561px) {
+  #app .action-trail { gap: 6px; }
+  #app .at-street { min-width: 42px; font-size: .68rem; }
+  #app .action-trail .ls-tile { min-width: 46px; padding: 4px 7px 5px; }
+  #app .action-trail .ls-tile i { font-size: .62rem; }
+  #app .action-trail .ls-tile b { font-size: 1.02rem; }
+  #app .action-trail .ls-tile b small { font-size: .76rem; }
+  #app .at-cards .ls-card { font-size: .8rem; padding: 1px 4px; }
+  #app .at-status { font-size: .82rem; }
+}
+
+/* ---------- Compact analysis (Claude) ---------- */
+/* The action mix is folded by default: the verdict bar above already shows the frequencies. */
+#app .mix-collapsible { padding: 0 !important; }
+#app .mix-collapsible > summary { cursor: pointer; list-style: none; padding: 12px 16px; font-weight: 650; font-size: .9rem; display: flex; justify-content: space-between; }
+#app .mix-collapsible > summary::-webkit-details-marker { display: none; }
+#app .mix-collapsible > summary::after { content: '▾'; opacity: .6; transition: transform .15s; }
+#app .mix-collapsible[open] > summary::after { transform: rotate(180deg); }
+#app .mix-collapsible > .distribution-panel { margin: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important; }
+/* End of hand: answers from every decision, labelled by street. */
+#app .pq-review-street { margin: 4px 0 -4px; font-size: .68rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted, #9aa3ad); }
+#app .pq-review-item.is-compact { padding: 8px 12px; gap: 6px; }
+#app .pq-review-item.is-compact > summary { cursor: pointer; list-style: none; }
+#app .pq-review-item.is-compact > summary::-webkit-details-marker { display: none; }
+#app .pq-review-item.is-compact > summary strong { font-size: .86rem; }
+#app .analysis-modal-mid:has(.is-compact) { gap: 6px; }
+/* Why the explanation is shown: a small tag next to "Why this strategy". */
+#app .coach-reason { margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: .68rem; font-weight: 700; background: rgba(255, 255, 255, .07); color: var(--text-muted, #aab2bb); white-space: nowrap; }
+#app .coach-reason.is-counterintuitive { background: rgba(241, 188, 102, .16); color: #f6cf8a; }
+#app .coach-reason.is-range { background: rgba(168, 140, 255, .16); color: #cbb9ff; }
+#app .hand-read-seen { margin: 2px 0 0; font-size: var(--fs-small, .86rem); color: var(--text-muted, #9aa3ad); }
+#app .hand-read-seen b { color: #cbb9ff; margin-right: 4px; }
+#app .coach-reason.is-factor { background: rgba(110, 160, 230, .16); color: #a9c8f2; }
+
+/* ---------- Analysis popup placement (Claude) ----------
+   Desktop: the popup is only as wide as its columns need, sits above the action-button row, and
+   its buttons dock exactly over the action buttons (app.js placePopupActions sets --act-cx and
+   --act-top from the decision bar), so acting and continuing are one small mouse move apart. */
+@media (min-width: 921px) and (min-height: 561px) {
+  #app .analysis-overlay.has-docked-actions { place-items: center; padding: 14px 20px calc(100dvh - var(--act-top) + 12px); }
+  #app .analysis-overlay.has-docked-actions > .analysis-modal {
+    width: fit-content; max-width: calc(100vw - 40px);
+    max-height: calc(var(--act-top) - 26px);
+  }
+  #app .analysis-overlay.has-docked-actions .analysis-modal-actions {
+    position: fixed; left: var(--act-cx); top: var(--act-top); translate: -50% 0; z-index: 2;
+    display: flex; gap: 8px; padding: 6px; border-radius: 12px;
+    background: rgba(20, 22, 25, .96); box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 12px 30px rgba(0, 0, 0, .55);
+  }
+  #app .analysis-overlay.has-docked-actions .analysis-modal-actions .btn { min-height: 44px; padding-inline: 18px; font-size: .95rem; }
+}
+
+
+/* ---------- Analysis popup: layout by content (Claude) ----------
+   .layout-1: just the verdict column. .layout-2: verdict + explanation or answers. .layout-3: all
+   three. Each column is its own stack, so no box is stretched to match a taller neighbour. */
+#app .analysis-modal-grid[class*="layout-"] { display: grid; gap: 14px; align-items: start; }
+#app .analysis-stack, #app .analysis-explain, #app .analysis-modal-grid > .analysis-modal-mid { display: grid; gap: 12px; align-content: start; min-width: 0; }
+#app .analysis-explain > .coaching-panel { margin: 0; }
+#app .analysis-modal-grid.layout-1 { grid-template-columns: minmax(0, 460px); }
+#app .analysis-modal-grid.layout-2 { grid-template-columns: minmax(0, 400px) minmax(0, 460px); }
+#app .analysis-modal-grid.layout-3 { grid-template-columns: minmax(0, 380px) minmax(0, 440px) minmax(0, 400px); }
+@media (max-width: 1099.98px) {
+  #app .analysis-modal-grid.layout-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #app .analysis-modal-grid.layout-3 > .analysis-modal-mid { grid-column: 1 / -1; }
+}
+/* Phones: one column in reading order: verdict, explanation, answers, then the folded numbers. */
+@media (max-width: 880px) {
+  #app .analysis-modal-grid[class*="layout-"] { grid-template-columns: minmax(0, 1fr) !important; }
+  #app .analysis-stack { display: contents; }
+  #app .analysis-stack > .v-card { order: 1; }
+  #app .analysis-modal-grid > .analysis-explain { order: 2; }
+  #app .analysis-modal-grid > .analysis-modal-mid { order: 3; grid-column: auto; }
+  #app .analysis-stack > .mix-collapsible { order: 4; }
+  #app .analysis-stack > .ranges-collapsible { order: 5; }
+}
+
+/* Decision factors, ranked by impact and coloured to match. */
+#app .factor-row > summary { grid-template-columns: 64px minmax(0, 1fr) auto 10px !important; }
+#app .factor-row { border-left: 3px solid transparent; }
+#app .factor-impact { justify-self: start; padding: 2px 7px; border-radius: 999px; font-size: .64rem; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; background: rgba(255, 255, 255, .05); color: var(--text-muted, #9aa3ad); }
+#app .factor-row.is-high { border-left-color: #f19a8b; background: rgba(241, 154, 139, .05); }
+#app .factor-row.is-high .factor-impact { background: rgba(241, 154, 139, .2); color: #f7b9ae; }
+#app .factor-row.is-medium { border-left-color: #f1cf7a; }
+#app .factor-row.is-medium .factor-impact { background: rgba(241, 207, 122, .18); color: #f5dc9c; }
+#app .factor-row.is-low { border-left-color: rgba(169, 200, 242, .55); }
+#app .factor-row.is-low .factor-impact { background: rgba(110, 160, 230, .14); color: #a9c8f2; }
+#app .factor-row:is(.is-none, .is-context) { opacity: .72; }
+/* Estimated impacts (no comparison solved) get a dashed chip; tested ones a solid one. */
+#app .factor-row.is-estimated .factor-impact { box-shadow: inset 0 0 0 1px currentColor; background: none !important; opacity: .85; }
+#app .factor-heading-note { font-weight: 400; opacity: .6; margin-left: 4px; }
+
+/* ---------- 4-Color Deck Option (♠ black, ♥ red, ♦ blue, ♣ green) ---------- */
+#app .four-color-deck .pc.pc-suit-d,
+#app .four-color-deck .playing-card.pc-suit-d {
+  color: #1d4ed8 !important;
+}
+#app .four-color-deck .pc.pc-suit-c,
+#app .four-color-deck .playing-card.pc-suit-c {
+  color: #15803d !important;
+}
+#app .four-color-deck .ls-d,
+#app .four-color-deck [data-suit="d"] {
+  color: #60a5fa !important;
+}
+#app .four-color-deck .ls-c,
+#app .four-color-deck [data-suit="c"] {
+  color: #4ade80 !important;
+}
+
+/* Prevent Decision Graph Map column headers ("FACING A RERAISE") from clipping on 390px phones */
+@media (max-width: 760px) {
+  #app .map-col-head,
+  #app .sg-col-head {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    line-height: 1.15 !important;
+  }
+}
+
+/* ---------- Labeled range grids (Claude) ----------
+   Range-question options and the review use the standard 13×13 chart with the hand in every
+   square, in purple. The question popup covers the screen so the four charts are big enough to
+   read: four across on wide screens, a swipeable row of full-width charts on phones. */
+#app .pq-grid { grid-template-columns: repeat(13, minmax(0, 1fr)) !important; grid-template-rows: repeat(13, minmax(0, 1fr)) !important; gap: 1px; }
+#app .pq-grid.is-labeled { container-type: inline-size; max-width: none !important; }
+#app .pq-grid.is-labeled i {
+  display: grid; place-items: center; overflow: hidden; border-radius: 2px;
+  font-style: normal; font-weight: 700; font-size: 2.55cqi; letter-spacing: -.02em; line-height: 1;
+  color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .045);
+}
+#app .pq-grid.is-labeled i.is-in { color: #f4efff; background: color-mix(in srgb, #a88cff calc(var(--w) * 85% + 15%), rgba(255, 255, 255, .05)); }
+#app .pq-grid.is-thumb { max-width: 110px !important; }
+
+/* The question popup: full screen, the charts as large as the screen allows. */
+#app .preact-modal-backdrop { position: fixed !important; inset: 0 !important; z-index: 50 !important; overflow-y: auto; padding: 16px !important; place-items: center; }
+#app .preact-modal-backdrop .pq-panel { width: min(100%, 1480px) !important; }
+#app .preact-modal-backdrop .pq-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 12px; }
+#app .preact-modal-backdrop .pq-ranges .pq-grid { width: min(100%, 360px, calc(100dvh - 290px)) !important; max-width: none !important; margin-inline: auto; }
+#app .preact-modal-backdrop .pq-ranges .pq-option { padding: 8px; gap: 6px; }
+#app .preact-modal-backdrop .pq-ranges .pq-caption { font-size: .9rem; }
+@media (max-width: 760px) {
+  #app .preact-modal-backdrop { padding: 8px !important; }
+  #app .preact-modal-backdrop .pq-ranges {
+    grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: 86%;
+    overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px;
+  }
+  #app .preact-modal-backdrop .pq-ranges .pq-option { scroll-snap-align: center; }
+  #app .preact-modal-backdrop .pq-ranges .pq-grid { width: 100% !important; }
+  #app .preact-modal-backdrop .pq-ranges .pq-grid.is-labeled i { font-size: 2.7cqi; }
+}
+
+/* Review: the correct range large and labeled; your pick as a thumbnail beside it. */
+#app .pq-pair { grid-template-columns: minmax(0, 1fr) auto !important; align-items: start; }
+#app .pq-pair-item.is-right .pq-grid { max-width: 320px !important; width: 100%; }
+#app .pq-pair-item:only-child .pq-grid { max-width: 340px !important; }
+
+/* Analysis-tab range explorer: the same purple scale instead of green. */
+.explorer-ranges [data-weight="1"] { --range-color: #2c2542; --range-border: #3c325c; --range-text: #cfc3f2; }
+.explorer-ranges [data-weight="2"] { --range-color: #41356b; --range-border: #55488a; --range-text: #e2d9ff; }
+.explorer-ranges [data-weight="3"] { --range-color: #6652aa; --range-border: #7e68c4; --range-text: #f4f0ff; }
+.explorer-ranges [data-weight="4"] { --range-color: #8a72df; --range-border: #a88cff; --range-text: #ffffff; }

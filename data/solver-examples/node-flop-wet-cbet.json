@@ -1,0 +1,13 @@
+{
+  "_note": "ILLUSTRATIVE numbers in the shape of a solver node export. Not real PioSolver/GTO+ output. Replace with your own solves.",
+  "datasetName": "Example solver dataset (illustrative)",
+  "spotId": "flop-wet-cbet",
+  "solver": "Example (illustrative, not a real solve)",
+  "bigBlind": 1,
+  "frequencyUnits": "percent",
+  "actions": [
+    { "name": "CHECK", "freq": 46.0, "ev": 3.05 },
+    { "name": "BET 1.8", "freq": 21.5, "ev": 3.02 },
+    { "name": "BET 4.1", "freq": 32.5, "ev": 3.11 }
+  ]
+}

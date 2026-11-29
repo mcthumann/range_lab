@@ -1,0 +1,491 @@
+// Pure HTML renderer for the Player Profile & Leak Finder page.
+// Designed for calm visual hierarchy, progressive disclosure, and subtle sub-navigation.
+import { PROFILE_MIN_SAMPLES, SITE_GUIDES } from './hand-history.js';
+import { icon, number, safe, signed, titleCase } from './ui.js';
+
+const SUIT_SYMBOLS = { s: '♠', h: '♥', d: '♦', c: '♣' };
+
+function miniCard(code) {
+  if (!code) return '';
+  const rank = code[0] === 'T' ? '10' : code[0];
+  const suit = SUIT_SYMBOLS[code[1]] || '';
+  const red = code[1] === 'h' || code[1] === 'd';
+  return `<span class="mini-card ${red ? 'card-red' : ''}">${safe(rank)}${suit}</span>`;
+}
+
+function statStatusLabel(stat) {
+  const status = typeof stat === 'string' ? stat : stat?.status;
+  if (status === 'strong') return 'On target';
+  if (status === 'high') return 'High';
+  if (status === 'low') return 'Low';
+  if (status === 'inconclusive') return 'Within noise';
+  if (typeof stat === 'object' && stat?.minSample != null) {
+    const need = Math.max(0, stat.minSample - (stat.sample || 0));
+    return `${stat.sample || 0}/${stat.minSample} · ${need} more`;
+  }
+  return 'Collecting';
+}
+
+function renderSiteGuides(activeSiteId, activeOs, copiedPath) {
+  const guide = SITE_GUIDES.find((s) => s.id === activeSiteId) || SITE_GUIDES[0];
+  const os = activeOs === 'mac' ? 'mac' : 'win';
+  const activePath = os === 'mac' ? guide.macPath : guide.windowsPath;
+  return `<div class="site-guide-block">
+    <div class="site-guide-header-row">
+      <div class="site-guide-tabs" role="tablist" aria-label="Poker site hand history guides">
+        ${SITE_GUIDES.map((site) => `<button type="button" role="tab" class="site-tab ${site.id === guide.id ? 'active' : ''}" data-profile-site="${safe(site.id)}" aria-selected="${site.id === guide.id}">${safe(site.name)}</button>`).join('')}
+      </div>
+      <div class="os-toggle" role="group" aria-label="Operating system">
+        <button type="button" class="os-pill ${os === 'win' ? 'active' : ''}" data-profile-os="win">Windows</button>
+        <button type="button" class="os-pill ${os === 'mac' ? 'active' : ''}" data-profile-os="mac">macOS</button>
+      </div>
+    </div>
+    <div class="site-guide-body">
+      <div class="site-path-box">
+        <div class="site-path-header">
+          <span>${os === 'mac' ? 'macOS' : 'Windows'} folder · ${safe(guide.format)} · ${safe(guide.mode)}</span>
+          <button type="button" class="copy-path-btn" data-copy-path="${safe(activePath)}">${icon('copy', 12)} ${copiedPath === activePath ? 'Copied' : 'Copy'}</button>
+        </div>
+        <code class="site-path-code">${safe(activePath)}</code>
+      </div>
+      <ol class="site-steps">
+        ${guide.steps.map((step) => `<li>${safe(step)}</li>`).join('')}
+      </ol>
+      <p class="site-tip">${icon('info', 13)} <span>${safe(guide.tip)}</span></p>
+    </div>
+  </div>`;
+}
+
+function renderUploadNotice(notice) {
+  if (!notice || notice.type === 'ok') return '';
+  return `<div class="upload-notice is-error" role="alert">
+    <p>${safe(notice.text)}</p>
+    ${notice.issues?.length ? `<ul>${notice.issues.map(issue => `<li><strong>${safe(issue.name)}</strong> ${safe(issue.text)}</li>`).join('')}</ul>` : ''}
+  </div>`;
+}
+
+function renderImportArea(uiState) {
+  const { uploadedFiles = [], uploadedCount = 0, heroFilter = '', uploadNotice = null, activeSiteGuide = 'pokerstars', siteGuideOs = 'win', siteGuideOpen = false, copiedPath = '', importOpen = false, sampleLoaded = false, importing = false } = uiState;
+  const hasUploaded = uploadedCount > 0;
+
+  const uploaderContent = `<div class="import-grid">
+    <div class="import-drop-col">
+      <label class="upload-dropzone" data-dropzone for="hand-history-input">
+        <input class="upload-file-input" id="hand-history-input" type="file" accept=".txt,.log,.csv,text/plain,text/csv" multiple ${importing ? 'disabled' : ''}>
+        <span class="upload-drop-icon">${icon('upload', 20)}</span>
+        <strong>${importing ? 'Reading hands…' : hasUploaded ? 'Choose more files' : 'Choose hand history files'}</strong>
+        <span>.txt, .log, .csv</span>
+      </label>
+      <div class="upload-controls">
+        <label class="upload-hero-filter">
+          <span class="sr-only">Hero screen name override</span>
+          <input type="text" data-profile-hero-filter value="${safe(heroFilter)}" placeholder="Screen name (optional)">
+        </label>
+        ${hasUploaded ? '' : `<button type="button" class="button button-ghost" data-command="load-sample-hands" ${sampleLoaded ? 'disabled' : ''}>Sample session</button>`}
+        ${hasUploaded ? `<button type="button" class="button button-ghost" data-command="clear-profile-hands">Clear uploads</button>` : ''}
+      </div>
+      ${uploadedFiles.length ? `<div class="upload-files-list">
+        ${uploadedFiles.map((file) => `<span class="upload-file-pill">${safe(file.name)} · ${file.count} hands</span>`).join('')}
+      </div>` : ''}
+      ${hasUploaded ? '' : renderUploadNotice(uploadNotice)}
+    </div>
+
+    <details class="guide-disclosure" ${siteGuideOpen ? 'open' : ''}>
+      <summary>Find hand history files</summary>
+      ${renderSiteGuides(activeSiteGuide, siteGuideOs, copiedPath)}
+    </details>
+  </div>`;
+
+  if (!hasUploaded) {
+    return `<section class="panel import-panel profile-onboarding" aria-labelledby="import-heading">
+      <div class="profile-import-heading">
+        <h2 id="import-heading">Import your hand history</h2>
+        <p>Find recurring spots in your own play. Files are read in this browser.</p>
+      </div>
+      ${uploaderContent}
+      <button type="button" class="button button-ghost" data-mode="preflop">Practice first ${icon('chevron', 14)}</button>
+    </section>`;
+  }
+
+  return `<details class="panel import-drawer" ${importOpen ? 'open' : ''}>
+    <summary class="import-drawer-summary">
+      <span>${icon('upload', 15)} <strong>Add hand histories</strong></span>
+      <span class="drawer-hint" aria-hidden="true"></span>
+    </summary>
+    <div class="import-drawer-body">${uploaderContent}</div>
+  </details>`;
+}
+
+function renderNextDrill({ recommendation, uploadedCount = 0, practiceLoading, practiceNotice, uploadNotice, olderImports } = {}) {
+  if (!uploadedCount) return '';
+  const imported = `${uploadedCount} personal hand${uploadedCount === 1 ? '' : 's'} imported`;
+  return `<section class="panel profile-next-drill" aria-labelledby="profile-drill-heading">
+    <div class="profile-drill-top">
+      <div>
+        <p class="profile-imported" role="status">${safe(uploadNotice?.type === 'ok' ? uploadNotice.text : imported)}</p>
+        <h2 id="profile-drill-heading" tabindex="-1">${recommendation ? safe(recommendation.title) : 'Hand history ready'}</h2>
+        ${recommendation
+          ? `<p>${recommendation.count} matching ${recommendation.count === 1 ? 'spot' : 'spots'} in your history</p>`
+          : '<p>Add more hands to find a practice spot.</p>'}
+      </div>
+      ${recommendation ? `<button type="button" class="button button-primary" data-profile-drill="${safe(recommendation.id)}" ${practiceLoading ? 'disabled' : ''}>
+        ${practiceLoading ? 'Finding spots…' : recommendation.attempts >= 4 ? 'Retest 50/50' : 'Practice 50/50'} ${icon('chevron', 14)}
+      </button>` : ''}
+    </div>
+    ${renderUploadNotice(uploadNotice)}
+    ${olderImports ? '<p class="upload-notice" role="status">Re-import older hand histories to refresh their stats.</p>' : ''}
+    ${recommendation ? `<div class="profile-drill-examples" aria-label="Example hands from your import">
+      ${recommendation.examples.map((hand) => `<div class="profile-drill-example">
+        <span class="pos-badge">${safe(hand.heroPosition)}</span>
+        <span class="hand-cards-mini">${(hand.heroCards ?? []).map(miniCard).join('')}</span>
+        <span class="notable-site-tag">#${safe(hand.id)}</span>
+      </div>`).join('')}
+    </div>` : ''}
+    ${practiceNotice ? `<p class="upload-notice is-error" role="status">${safe(practiceNotice)}</p>` : ''}
+  </section>`;
+}
+
+function profileSampleSettings(sample, stackLabel) {
+  const seats = sample.tableSizes.length ? `${sample.tableSizes.join(' / ')} seats` : 'Seat counts unavailable';
+  const stack = sample.stackRange;
+  const depths = stack ? `${stack[0] === stack[1] ? stack[0] : stack.join('–')} BB ${stackLabel}` : 'Stack depths unavailable';
+  const partial = (count) => count > 0 && count < sample.count ? ` (${count} recorded)` : '';
+  return `${seats}${partial(sample.tableSizeSamples)} · ${depths}${partial(sample.stackSamples)}`;
+}
+
+function renderPlayerSummary(summary, ai = {}) {
+  if (!summary) return '';
+  const { imports, simulation, training } = summary.sample;
+  const missingReference = training.count - training.solver - training.estimate;
+  const references = [
+    training.solver ? `${training.solver} solver-backed` : '',
+    training.estimate ? `${training.estimate} estimated` : '',
+    missingReference ? `${missingReference} reference not recorded` : '',
+  ].filter(Boolean).join(' · ');
+  const evidence = (group) => {
+    const rows = summary.highlights.filter((item) => item.group === group);
+    return `<div class="profile-summary-findings">
+      <h3>${group === 'leaks' ? 'Leaks to review' : 'Strengths in this sample'}</h3>
+      ${rows.length ? rows.map((item) => `<article class="profile-summary-finding">
+        <strong>${safe(item.title)}</strong>
+        <p>${safe(item.observed)} · benchmark ${safe(item.benchmark)}</p>
+        <small>${item.source === 'imported' ? 'Imported' : 'Trainer'} · ${item.sample.count} ${safe(item.sample.unit)}</small>
+        ${item.drill ? `<button type="button" class="button button-subtle" data-map-practice="${safe(item.drill.id)}">${safe(item.drill.label)} ${icon('chevron', 13)}</button>` : ''}
+      </article>`).join('') : `<p class="profile-empty-note">This sample gives limited evidence for ${group === 'leaks' ? 'a recurring leak' : 'a consistent strength'}.</p>`}
+    </div>`;
+  };
+  return `<section class="panel profile-summary" aria-labelledby="profile-summary-heading">
+    <div class="profile-drill-top">
+      <h2 id="profile-summary-heading">Player summary</h2>
+      ${ai.task
+        ? '<button type="button" class="button button-ghost" data-command="cancel-profile-ai">Cancel</button>'
+        : ai.provider ? `<button type="button" class="button button-muted" data-command="generate-profile-ai">
+          ${icon('spark', 14)} ${ai.saved ? 'Refresh AI summary' : 'Generate AI summary'}
+        </button>` : '<button type="button" class="button button-ghost" data-command="profile-ai-settings">AI settings</button>'}
+    </div>
+    <div class="profile-summary-samples">
+      ${imports.count ? `<div><strong>${imports.count} imported ${imports.count === 1 ? 'hand' : 'hands'}</strong>
+        <p>${safe(profileSampleSettings(imports, 'starting stacks'))} · rake rules unavailable</p></div>` : `<div><strong>${ai.sampleCount ? `Viewing ${ai.sampleCount}-hand sample session (0 personal imports)` : '0 imported cash hands in summary'}</strong></div>`}
+      ${imports.excludedTournaments ? `<div><strong>${imports.excludedTournaments} tournament ${imports.excludedTournaments === 1 ? 'hand' : 'hands'} excluded</strong></div>` : ''}
+      ${training.count ? `<div><strong>${training.count} trainer ${training.count === 1 ? 'decision' : 'decisions'}</strong>
+        <p>${safe(profileSampleSettings(training, 'starting depth'))} · ${safe(references)}</p></div>` : ''}
+      ${simulation.count ? `<div><strong>${simulation.count} simulated ${simulation.count === 1 ? 'hand' : 'hands'}</strong>
+        <p>${safe(profileSampleSettings(simulation, 'starting depth'))}</p></div>` : ''}
+    </div>
+    ${ai.task
+      ? `<p class="profile-summary-note" role="status">${ai.task.download === null || ai.task.download >= 100 ? 'Writing summary…' : `Downloading on-device AI · ${ai.task.download}%`}</p>`
+      : ai.notice ? `<p class="profile-summary-note" role="status">${safe(ai.notice)}</p>`
+        : ai.saved ? `<div class="profile-summary-ai"><small>${ai.saved.provider === 'on-device' ? 'On-device AI' : 'AI coaching summary'}</small><p>${safe(ai.saved.text)}</p></div>`
+          : ai.provider === 'endpoint' ? '<p class="profile-summary-note">Generation shares aggregate stats with your coaching endpoint.</p>'
+            : !ai.provider ? '<p class="profile-summary-note">AI requires a supported browser or a coaching endpoint.</p>' : ''}
+    <div class="profile-summary-grid">${evidence('leaks')}${evidence('strengths')}</div>
+    ${imports.count ? '<p class="profile-summary-note">Imported stats use broad six-max cash benchmarks. Small samples and mixed table settings can shift these tendencies.</p>' : ''}
+  </section>`;
+}
+
+function renderKpis(profile) {
+  const { totals, leaks, strengths, drillSummary, unlockProgress } = profile;
+  const trendChip = totals.ratingTrend === 'up'
+    ? `<span class="rating-trend trend-up">↑ +${totals.ratingDelta}</span>`
+    : totals.ratingTrend === 'down'
+      ? `<span class="rating-trend trend-down">↓ ${totals.ratingDelta}</span>`
+      : '';
+  const hasAnyUnlocked = (unlockProgress?.unlockedCategories ?? 0) > 0;
+  return `<section class="profile-kpis" aria-label="Profile overview">
+    <div class="kpi-card">
+      <span class="kpi-label">Rating</span>
+      <strong class="kpi-value">${totals.rating != null
+        ? `${totals.rating}<small>/100</small> ${trendChip}`
+        : `<span class="kpi-locked">Locked</span><small>${unlockProgress?.totalActivity ?? 0}/${unlockProgress?.ratingTarget ?? PROFILE_MIN_SAMPLES.playstyleRating}</small>`}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">${totals.hands || !drillSummary.total ? 'Hands' : 'Decisions'}</span>
+      <strong class="kpi-value">${totals.hands || drillSummary.total}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Leaks / Strengths</span>
+      <strong class="kpi-value">${hasAnyUnlocked
+        ? `${leaks.length} <small>/ ${strengths.length}</small>`
+        : '<span class="kpi-locked">Collecting</span>'}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Accuracy</span>
+      <strong class="kpi-value ${drillSummary.accuracy != null && drillSummary.accuracy >= 75 ? 'positive' : ''}">${drillSummary.accuracy != null
+        ? `${drillSummary.accuracy}%`
+        : `<span class="kpi-locked">Locked</span><small>${drillSummary.total}/${PROFILE_MIN_SAMPLES.drillOverall}</small>`}</strong>
+    </div>
+  </section>`;
+}
+
+function renderUnlockTracker(profile) {
+  const up = profile.unlockProgress;
+  if (!up || (up.ratingUnlocked && up.unlockedCategories >= up.totalCategories)) return '';
+  const next = up.nextMilestone;
+  return `<section class="panel unlock-panel" aria-labelledby="unlock-heading">
+    <div class="unlock-head">
+      <div>
+        <h2 id="unlock-heading">${up.ratingUnlocked ? 'Category samples' : `Play ${up.ratingRemaining} more ${up.ratingRemaining === 1 ? 'hand' : 'hands'} to unlock rating`}</h2>
+        <p>${up.ratingUnlocked
+          ? `${up.unlockedCategories} of ${up.totalCategories} categories ready`
+          : `${up.totalActivity}/${up.ratingTarget} hands recorded`}</p>
+      </div>
+      ${next ? `<button type="button" class="button button-primary unlock-cta" data-mode="${safe(next.mode)}">${safe(next.cta)} →</button>` : ''}
+    </div>
+
+    <div class="unlock-grid">
+      ${up.categories.map((cat) => `<div class="unlock-row ${cat.unlocked ? 'is-unlocked' : ''}">
+        <div class="unlock-row-top">
+          <span>${safe(cat.label)}</span>
+          <strong class="${cat.unlocked ? 'is-ready' : ''}">${cat.unlocked ? 'Ready ✓' : `${cat.current}/${cat.target}`}</strong>
+        </div>
+        <div class="unlock-track slim" aria-hidden="true">
+          <span class="unlock-fill ${cat.unlocked ? 'is-ready' : ''}" style="width:${cat.pct}%"></span>
+        </div>
+      </div>`).join('')}
+    </div>
+  </section>`;
+}
+
+function renderLeaksAndStrengthsTab(profile, uiState) {
+  const { leaks, strengths, totals, drillSummary } = profile;
+  const showAll = Boolean(uiState.showAllLeaks);
+  const visibleLeaks = showAll ? leaks : leaks.slice(0, 4);
+  const hiddenCount = Math.max(0, leaks.length - visibleLeaks.length);
+  const severityLabels = { high: 'High', medium: 'Medium', watch: 'Watch' };
+
+  const leaksHtml = leaks.length
+    ? `<div class="leak-list">
+        ${visibleLeaks.map((leak) => `<article class="leak-card severity-${safe(leak.severity)}">
+          <div class="leak-top">
+            <div class="leak-title-wrap">
+              <span class="severity-dot severity-${safe(leak.severity)}" title="${severityLabels[leak.severity]} priority"></span>
+              <h3>${safe(leak.title)}</h3>
+              ${leak.statusBadge ? `<span class="status-badge-improving">${safe(leak.statusBadge)}</span>` : ''}
+            </div>
+            <div class="leak-comparison">
+              <span class="leak-actual">${safe(leak.actual)}</span>
+              <span class="leak-vs">target ${safe(leak.target)}</span>
+            </div>
+          </div>
+          <p class="leak-summary-line">${safe(leak.fix)}</p>
+          <div class="leak-actions-row">
+            <button type="button" class="button button-subtle train-leak-btn" data-spot="${safe(leak.spotId)}" data-spot-mode="${safe(leak.mode)}">
+              ${safe(leak.spotLabel)} ${icon('chevron', 13)}
+            </button>
+          </div>
+        </article>`).join('')}
+      </div>
+      ${hiddenCount > 0 ? `<button type="button" class="text-toggle-btn" data-command="toggle-all-leaks">Show ${hiddenCount} more leak${hiddenCount === 1 ? '' : 's'}</button>` : showAll && leaks.length > 4 ? `<button type="button" class="text-toggle-btn" data-command="toggle-all-leaks">Show top 4 only</button>` : ''}`
+    : `<p class="profile-empty-note">${(profile.unlockProgress?.unlockedCategories ?? 0) > 0
+      ? 'Your unlocked categories are within their benchmarks.'
+      : `Not enough data yet — play ${profile.unlockProgress?.ratingRemaining ?? PROFILE_MIN_SAMPLES.playstyleRating} more hands to unlock reliable leak detection.`}</p>`;
+
+  const strengthsHtml = strengths.length
+    ? `<div class="strength-list">
+        ${strengths.map((item) => `<article class="strength-card ${item.badge === 'Fixed' ? 'is-fixed' : ''}">
+          <div class="strength-top">
+            <div class="leak-title-wrap">
+              ${item.badge ? `<span class="status-badge-fixed">${safe(item.badge)}</span>` : ''}
+              <h3>${safe(item.title)}</h3>
+            </div>
+            <span class="strength-actual">${safe(item.actual)}</span>
+          </div>
+        </article>`).join('')}
+      </div>`
+    : `<p class="profile-empty-note">${(profile.unlockProgress?.unlockedCategories ?? 0) > 0
+      ? 'Keep playing to confirm consistent strengths.'
+      : 'Strengths unlock once each hand type hits its minimum sample size.'}</p>`;
+
+  const roomLabels = { preflop: 'Preflop', postflop: 'Postflop', hand: 'Full Hand' };
+
+  return `<div class="profile-insights-grid">
+    <section class="panel leaks-panel" aria-labelledby="leaks-heading">
+      <div class="panel-heading compact-heading">
+        <h2 id="leaks-heading">Leaks</h2>
+        <span class="heading-count">${leaks.length}</span>
+      </div>
+      ${leaksHtml}
+    </section>
+
+    <div class="profile-side-stack">
+      <section class="panel strengths-panel" aria-labelledby="strengths-heading">
+        <div class="panel-heading compact-heading">
+          <h2 id="strengths-heading">Strengths</h2>
+          <span class="heading-count">${strengths.length}</span>
+        </div>
+        ${strengthsHtml}
+      </section>
+
+      <section class="panel drill-strip-panel" aria-labelledby="drill-strip-heading">
+        <div class="panel-heading compact-heading">
+          <h2 id="drill-strip-heading">Drill results</h2>
+          ${drillSummary.total ? `<button type="button" class="text-toggle-btn" data-command="clear-drill-stats">Reset</button>` : ''}
+        </div>
+        <div class="drill-mini-list">
+          ${drillSummary.byRoom.map((room) => `<button type="button" class="drill-mini-row" data-mode="${safe(room.mode)}">
+            <span>${roomLabels[room.mode]}</span>
+            <span class="drill-mini-stats">${room.count ? `${room.accuracy}% · ${room.count} hand${room.count === 1 ? '' : 's'}` : 'Start drills'}</span>
+          </button>`).join('')}
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+function renderStatsAndSeatsTab(profile) {
+  if (!profile.totals.hands) {
+    return '<section class="panel"><p class="profile-empty-note">No stats yet.</p></section>';
+  }
+  return `<div class="profile-tab-stack">
+    <section class="panel" aria-labelledby="benchmarks-heading">
+      <div class="panel-heading compact-heading">
+        <h2 id="benchmarks-heading">6-Max Benchmarks</h2>
+      </div>
+      <div class="stats-bench-grid">
+        ${profile.stats.map((stat) => {
+          const isInsufficient = stat.status === 'insufficient';
+          const minPct = Math.max(0, Math.min(100, (stat.min / stat.scaleMax) * 100));
+          const maxPct = Math.max(minPct, Math.min(100, (stat.max / stat.scaleMax) * 100));
+          const markerPct = isInsufficient || stat.value == null ? null : Math.max(2, Math.min(98, (stat.value / stat.scaleMax) * 100));
+          const progressPct = Math.min(100, Math.round(((stat.sample || 0) / Math.max(1, stat.minSample)) * 100));
+          const displayVal = isInsufficient || stat.value == null ? '—' : `${stat.value}${stat.unit}`;
+          return `<div class="stat-meter-card status-${safe(stat.status)}">
+            <div class="stat-meter-top">
+              <h3>${safe(stat.label)}</h3>
+              <div class="stat-meter-val">
+                <strong>${safe(displayVal)}</strong>
+                <span class="stat-status-pill status-${safe(stat.status)}">${safe(statStatusLabel(stat))}</span>
+              </div>
+            </div>
+            ${isInsufficient
+              ? `<div class="unlock-track slim" aria-label="Sample progress ${stat.sample} of ${stat.minSample}"><span class="unlock-fill" style="width:${progressPct}%"></span></div>`
+              : `<div class="stat-bar-track" aria-hidden="true">
+                  <span class="stat-target-band" style="left:${minPct}%;width:${Math.max(4, maxPct - minPct)}%"></span>
+                  ${markerPct != null ? `<span class="stat-marker status-${safe(stat.status)}" style="left:${markerPct}%"></span>` : ''}
+                </div>`}
+            <div class="stat-meter-foot">
+              <span>Target ${stat.min}–${stat.max}${stat.unit}</span>
+              <span>${isInsufficient ? `${stat.sample}/${stat.minSample} needed` : `n=${stat.sample}`}</span>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="positions-heading">
+      <div class="panel-heading compact-heading">
+        <h2 id="positions-heading">By Position</h2>
+      </div>
+      <div class="position-table-wrap">
+        <table class="position-table">
+          <thead>
+            <tr>
+              <th>Seat</th>
+              <th>Hands</th>
+              <th>VPIP</th>
+              <th>PFR</th>
+              <th>RFI</th>
+              <th>Net BB</th>
+              <th>BB / 100</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${profile.positions.map((row) => `<tr>
+              <td><span class="pos-badge">${safe(row.position)}</span></td>
+              <td>${row.hands}</td>
+              <td>${row.vpip == null ? '—' : `${row.vpip}%`}</td>
+              <td>${row.pfr == null ? '—' : `${row.pfr}%`}</td>
+              <td>${row.rfi == null ? '—' : `${row.rfi}%`}</td>
+              <td class="pos-net ${row.netBB > 0 ? 'positive' : row.netBB < 0 ? 'negative' : ''}">${row.hands ? `${signed(row.netBB)}` : '—'}</td>
+              <td class="pos-net ${row.bbPer100 > 0 ? 'positive' : row.bbPer100 < 0 ? 'negative' : ''}">${row.bbPer100 == null ? '—' : signed(row.bbPer100)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>`;
+}
+
+function renderHandReviewTab(profile) {
+  if (!profile.notableHands.length) {
+    return '<section class="panel"><p class="profile-empty-note">No hands to review.</p></section>';
+  }
+  return `<section class="panel" aria-labelledby="notable-heading">
+    <div class="panel-heading compact-heading">
+      <h2 id="notable-heading">Key Pots</h2>
+    </div>
+    <div class="notable-hands-list">
+      ${profile.notableHands.map((hand) => `<div class="notable-hand-row">
+        <div class="notable-hand-left">
+          <span class="pos-badge">${safe(hand.heroPosition)}</span>
+          <div class="hand-cards-mini">${hand.heroCards.map(miniCard).join('')}</div>
+          <div class="notable-hand-meta">
+            <strong>vs ${safe(hand.opponentPosition)} · ${safe(titleCase(hand.streetReached))} · ${number(hand.potBB)} BB pot</strong>
+            <div class="notable-board-row">
+              ${hand.board.length ? hand.board.map(miniCard).join('') : '<span class="notable-preflop-tag">Preflop</span>'}
+              <span class="notable-site-tag">${safe(hand.site)} #${safe(hand.id)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="notable-hand-right">
+          <span class="notable-hand-net ${hand.netBB > 0 ? 'positive' : 'negative'}">${signed(hand.netBB)} BB</span>
+          <button type="button" class="button button-subtle" data-replay-hand="${safe(hand.id)}">Analyze ${icon('chevron', 13)}</button>
+        </div>
+      </div>`).join('')}
+    </div>
+  </section>`;
+}
+
+export function renderProfile(profile, uiState = {}) {
+  const activeTab = uiState.profileTab || 'overview';
+  const tabs = [
+    { id: 'overview', label: 'Leaks & Strengths' },
+    { id: 'stats', label: 'Stats & Seats' },
+    { id: 'hands', label: 'Hand Review' },
+  ];
+  const hasActivity = profile.totals.hands > 0 || profile.drillSummary.total > 0;
+
+  return `<div class="profile-page">
+    <div class="room-header">
+      <h1>Player Profile</h1>
+    </div>
+
+    ${renderPlayerSummary(uiState.summary, { ...uiState.summaryAi, sampleCount: uiState.sampleLoaded && !uiState.uploadedCount ? profile.totals.hands : 0 })}
+    ${renderNextDrill(uiState)}
+    ${renderImportArea(uiState)}
+    ${uiState.sampleLoaded && !uiState.uploadedCount ? '<p class="profile-empty-note">Sample session · demo hands</p>' : ''}
+    ${hasActivity ? `
+    ${renderKpis(profile)}
+    ${renderUnlockTracker(profile)}
+
+    <div class="subtle-tabs" role="tablist" aria-label="Profile sections">
+      ${tabs.map((tab) => `<button type="button" role="tab" class="subtle-tab ${activeTab === tab.id ? 'active' : ''}" data-profile-tab="${tab.id}" aria-selected="${activeTab === tab.id}">${tab.label}</button>`).join('')}
+    </div>
+
+    ${activeTab === 'stats'
+      ? renderStatsAndSeatsTab(profile)
+      : activeTab === 'hands'
+        ? renderHandReviewTab(profile)
+        : renderLeaksAndStrengthsTab(profile, uiState)}` : ''}
+  </div>`;
+}

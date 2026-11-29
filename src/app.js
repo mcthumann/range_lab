@@ -1,0 +1,2509 @@
+/**
+ * @module app
+ * RangeLab main application controller, state container (`S`), and unified event delegator.
+ *
+ * File Organization & Navigation Map:
+ * 1. Storage & Settings Persistence (`readStoredJson`, `writeStoredJson`, `loadSettings`, `saveSettings`)
+ * 2. Application State (`S`) & Active Spot Resolution (`currentSpot`, `activeStrategy`, `resetViewState`)
+ * 3. Live Hand Simulator & Paced Opponent Playback (`startSimulatedHand`, `schedulePlayback`, `stepSimulation`)
+ * 4. Practice Mode & 50/50 Profile Drill Queue (`startMixedDrill`, `loadPatternNode`, `startProfileSpotDrill`)
+ * 5. Hero Action Execution & Verdict Grading (`chooseAction`, `selectAction`, `toggleRaiseControls`, `setSliderBb`)
+ * 6. Pre-Decision Checks & Post-Hand Analysis Pop-Ups (`renderPreActFloatingModal`, `renderTrainingAnalysis`)
+ * 7. Root Render Loop & Targeted Patchers (`render`, `renderTraining`, `patchCustomSizing`, `patchSolverResult`)
+ * 8. Unified Document Event Delegation (`click`, `input`, `change`, `submit`, `keydown` listeners)
+ *
+ * Event Delegation Contract (`data-*` attributes on DOM elements):
+ * - `[data-tab]`           : Switch top-level room (`training`, `profile`, `graph`, `ranges`, `study`)
+ * - `[data-command]`       : Execute controller command (`deal-hand`, `repeat-spot`, `toggle-raise`,
+ *                            `submit-raise`, `open-preact`, `open-analysis`, `open-settings`, etc.)
+ * - `[data-action]`        : Choose a discrete hero table action (`Fold`, `Check`, `Call`, `Bet …`, `Raise …`)
+ * - `[data-size-stop]`     : Snap bet slider to a pot-% stop or `"all-in"`
+ * - `[data-seat-index]`    : Open or cycle opponent archetype popover on a table seat
+ * - `[data-preact-id]`     : Answer an inline or pop-up pre-decision question
+ * - `[data-graph-*]`       : Filter, select, or drill nodes in the Decision Graph (`Study` / `My play` / `Map`)
+ * - `[data-profile-action]`: Import/clear/filter hand histories or launch personal profile drills
+ *
+ * Multi-Device & iPhone / iOS Native Packaging Invariants:
+ * - Touch-first delegation: All controls use standard `click`/`input`/`change` delegation with
+ *   `touch-action: manipulation` and `focus({ preventScroll: true })` so iOS Safari / WKWebView
+ *   never triggers double-tap zoom or unexpected viewport scroll jumps.
+ * - Offline & WebView safe: Zero dynamic server calls; all persistence uses `localStorage` wrapped
+ *   in `try/catch` for iOS Private Browsing and sandboxed native WebViews (Capacitor / WKWebView).
+ */
+import {
+  MAX_PLAYERS, MIN_PLAYERS, createSpot, getSpots, legalActions, positionsFor, preflopCommitted, registerSpot, updateSpot,
+} from './game.js';
+import { betSizeBounds, calculateStrategy, createCoachingProvider, createDatasetProvider, evaluateCustomSizing, leadingAction, sizeGrade, sizingGuide, actionTone } from './strategy.js';
+import { createRealSolver, workerRunner, SOLVER_SOURCE } from './real-solver.js';
+import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, strategyStudyContent, titleCase } from './ui.js';
+import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
+import { nearestStop, sizingStops, stopPercent } from './sizing-stops.js';
+import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
+import { graphClick, renderGraph } from './graph.js';
+import {
+  GRAPH_NODES,
+  buildPersonalGraph,
+  buildSpotFromGraphNode,
+  classifyDrillToGraphNode,
+  filterGraph,
+  getGraphNode,
+  getNextPatternId,
+} from './knowledge-graph.js';
+import {
+  PROFILES, PROFILE_IDS, advanceFrames, applyHeroAction, applyHeroActionFrames, chenScore, heroSeat, heroToAct, newHand, snapshot, toSpot,
+} from './simulation.js';
+import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table.js';
+import { classWeights, handRecap } from './range-recap.js';
+import { RANGE_HANDS } from './ranges.js';
+import { rangeRead, rangeSummary, decidingFactor, explanationNeed } from './hand-read.js';
+import { QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, headsUpOpponent, opponentLine, perceivedRange, renderActionTrail, renderAsk as renderPreActAsk, renderLineStrip, renderReview as renderPreActReview } from './pre-act-questions.js';
+import { VERDICT_WORD, verdictBurst, verdictCard } from './verdict.js';
+import { play as sfx, setSound, soundOn } from './sound.js';
+import { analyzeProfile, classifyDrillDomain, decodeHandHistory, HAND_HISTORY_IMPORT_VERSION, handToProfileRecord, parseHandHistory } from './hand-history.js';
+import { renderProfile } from './profile-ui.js';
+import { isSampleHand, nextProfileDrill, profileDrillSpot } from './profile-practice.js';
+import { buildProfileSummary, generateProfileSummary } from './profile-summary.js';
+
+const STORAGE_KEY = 'rangelab.settings.v2';
+const STORAGE_DRILLS_KEY = 'rangelab.drillHistory';
+const STORAGE_HANDS_KEY = 'rangelab.uploadedHands';
+const STORAGE_TRAINING_HANDS_KEY = 'rangelab.trainingHands';
+const STORAGE_FILES_KEY = 'rangelab.uploadedFiles';
+const STORAGE_PRACTICE_FIRST = 'rangelab.practiceFirst';
+const STORAGE_PROFILE_AI = 'rangelab.profileAiSummary';
+
+function readStoredJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    const value = raw ? JSON.parse(raw) : fallback;
+    // Stored data can be stale or hand-edited: keep the fallback's shape (a list stays a list).
+    if (Array.isArray(fallback)) return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : fallback;
+    return value ?? fallback;
+  } catch { return fallback; }
+}
+function writeStoredJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+const SUITS = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const ROOMS = ['preflop', 'postflop', 'hand'];
+const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUITS[c[1]] ?? ''}`;
+const round2 = (n) => Math.round(n * 100) / 100;
+
+function readSettings() {
+  try { const v = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+function saveSettings() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck,
+      ...S.questions,
+    }));
+  } catch { /* storage unavailable */ }
+}
+
+const saved = readSettings();
+const storedHands = readStoredJson(STORAGE_HANDS_KEY, []);
+const oldSampleHands = storedHands.filter(isSampleHand);
+const S = {
+  mode: 'preflop',
+  room: 'preflop',
+  players: Number.isInteger(saved.players) && saved.players >= MIN_PLAYERS && saved.players <= MAX_PLAYERS ? saved.players : 6,
+  stackDepth: [40, 100, 200].includes(saved.stackDepth) ? saved.stackDepth : 100,
+  profiles: saved.profiles && typeof saved.profiles === 'object' ? saved.profiles : {},
+  speed: Number.isFinite(saved.speed) ? Math.max(0, Math.min(3000, saved.speed)) : 480,
+  replaySpeedOverride: null,
+  showSeatTags: saved.showSeatTags ?? true,
+  fourColorDeck: Boolean(saved.fourColorDeck),
+  // Pre-act question types (pre-act-questions.js), each on unless switched off in Settings.
+  questions: Object.fromEntries(QUESTION_TYPES.map((t) => [t.id, saved[t.id] !== false])),
+  // Questions may be prepared during replay. The player opens them once the table reaches their turn.
+  preAct: null,
+  hand: null,
+  view: null,
+  ticker: '',
+  realSpot: null,
+  realResult: null,
+  spot: null,
+  result: null,
+  previous: null,
+  deltaReason: '',
+  logOpen: null,
+  rangesOpen: false,
+  mixOpen: false,
+  siteGuideOpen: false,
+  editorOpen: false,
+  scenarioInputTimer: null,
+  renderedBoard: [],
+  siteGuideOs: 'win',
+  profileTab: 'overview',
+  showAllLeaks: false,
+  importOpen: false,
+  whatIf: false,
+  raiseOpen: false,
+  raiseSize: null,
+  sizeHint: false,
+  sizeHintFor: null,
+  graphView: 'learn',
+  learnNodeId: null,
+  activePatternId: null,
+  graphShowAll: false,
+  graphFilters: { players: 'all', potType: 'all', position: 'all' },
+  graphSelected: null,
+  feedback: null,
+  analysisDismissed: false,
+  preActDismissed: false,
+  practice: null,
+  reviewReplay: null,
+  reviewOpen: false,
+  openSeat: null,
+  playing: false,
+  decisionBeat: false,
+  playbackPosition: null,
+  frames: [],
+  timer: null,
+  onPlaybackDone: null,
+  session: { decisions: 0, matched: 0, evLoss: 0, streak: 0, history: [] },
+  bestStreak: Number(readStoredJson('rangelab.bestStreak', 0)) || 0,
+  tablePrev: null,
+  hudStreak: 0,
+  solver: null,
+  solverName: '',
+  coachEndpoint: typeof saved.coachEndpoint === 'string' ? saved.coachEndpoint : '',
+  coach: null,
+  coachStatus: 'idle',
+  coachRequest: 0,
+  settingsOpen: false,
+  settingsNote: '',
+  // Player Profile room (hand-history leak finder, built by the Antigravity workstream).
+  profileHands: storedHands.filter((hand) => !isSampleHand(hand)),
+  sampleHands: oldSampleHands,
+  trainingHands: readStoredJson(STORAGE_TRAINING_HANDS_KEY, []),
+  profileFiles: readStoredJson(STORAGE_FILES_KEY, []).filter((file) => file.source !== 'sample'
+    && !(oldSampleHands.length && file.name === 'sample-6max-session.txt')),
+  drillHistory: readStoredJson(STORAGE_DRILLS_KEY, []),
+  activeSiteGuide: 'pokerstars',
+  heroFilter: '',
+  copiedPath: '',
+  uploadNotice: null,
+  importing: false,
+  profilePracticeLoading: false,
+  profilePracticeNotice: '',
+  profileAiSaved: readStoredJson(STORAGE_PROFILE_AI, null),
+  profileAiTask: null,
+  profileAiNotice: null,
+};
+if (S.coachEndpoint) { try { S.coach = createCoachingProvider(S.coachEndpoint); } catch { S.coach = null; } }
+
+const root = () => document.getElementById('app-root');
+
+// ---------- real solver: b-inary/postflop-solver (AGPL-3.0) as WebAssembly in a worker ----------
+// Heads-up turn and river decisions are solved live; everything else uses the built-in engine.
+// An imported solver dataset (S.solver) still wins where it matches.
+export const SOURCE_CODE_URL = './rangelab-source.tar.gz';
+const REAL = typeof Worker === 'function' && typeof WebAssembly === 'object'
+  ? createRealSolver({ runAsync: workerRunner(new URL('./solver-worker.js', import.meta.url)) })
+  : null;
+const activeSolver = () => S.solver ?? REAL?.provider ?? undefined;
+const isMixedPractice = (spot) => S.practice?.mode === 'mix' && S.practice.round.spot === spot;
+const solverForSpot = (spot) => isMixedPractice(spot) ? S.practice.mix.provider : activeSolver();
+function solveLive(spot) {
+  if (!REAL || S.solver || isMixedPractice(spot) || REAL.status(spot).state !== 'idle') return;
+  REAL.solve(spot).then((record) => {
+    if (!record) return;
+    if (S.realSpot === spot) {
+      const fresh = calculateStrategy(spot, activeSolver());
+      if (S.result === S.realResult) S.result = fresh;
+      S.realResult = fresh;
+      S.sizeHintFor = null;
+    } else if (S.spot === spot) {
+      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped });
+      S.sizeHintFor = null;
+      if (S.whatIf && !S.practice) requestCoaching();
+    } else {
+      return;
+    }
+    render({ animate: false });
+  });
+}
+
+function solveStudy(details) {
+  if (!details.open || !REAL || S.solver) return;
+  const id = details.dataset.studySpot;
+  const pattern = id.startsWith('kg-') && getGraphNode(id.slice(3));
+  const spot = pattern ? buildSpotFromGraphNode(pattern.id, S.stackDepth) : createSpot(id);
+  if (!['idle', 'solving'].includes(REAL.status(spot).state)) return;
+  const body = details.querySelector('.strategy-study-body');
+  body.insertAdjacentHTML('afterbegin', '<p class="study-solving" role="status">Solving this spot…</p>');
+  REAL.solve(spot).then((result) => {
+    if (!details.isConnected) return;
+    if (result) body.innerHTML = strategyStudyContent(spot, activeSolver());
+    else body.querySelector('.study-solving')?.remove();
+  });
+}
+/** True (and re-runs `retry` when done) if the active decision is still being solved; waits at most 8 s. */
+function waitForSolve(retry, spot = S.practice && !S.practice.feedback ? S.spot : S.realSpot) {
+  if (!REAL || S.solver || !spot || isMixedPractice(spot) || S.awaitingSolve || REAL.status(spot).state !== 'solving') return false;
+  S.awaitingSolve = true;
+  S.ticker = 'Solving…';
+  render({ animate: false });
+  REAL.solve(spot, { timeoutMs: 8000 }).then(() => {
+    S.awaitingSolve = false;
+    if (S.realSpot === spot) {
+      const fresh = calculateStrategy(spot, activeSolver());
+      if (S.result === S.realResult) S.result = fresh;
+      S.realResult = fresh;
+    } else if (S.spot === spot) {
+      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped });
+    }
+    retry();
+  });
+  return true;
+}
+
+// ---------- strategy ----------
+function compute(spot, reason = '', { asWhatIf = false, group, comparisonModel } = {}) {
+  const previous = S.result;
+  const result = calculateStrategy(spot, comparisonModel ? comparisonModel.provider : solverForSpot(spot), { group });
+  S.spot = spot;
+  S.result = result;
+  S.previous = previous?.actions.length && result.actions.length ? previous : null;
+  S.deltaReason = S.previous ? reason : '';
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  if (!asWhatIf) { S.realSpot = spot; S.realResult = result; }
+  if (!comparisonModel) solveLive(spot);
+  S.coachStatus = 'idle';
+  if (asWhatIf && !S.practice) requestCoaching();
+}
+
+function visibleReview() {
+  if (S.practice) return S.practice.feedback;
+  return (S.reviewReplay || S.hand?.complete) ? S.feedback : null;
+}
+
+function revealedStrategy() {
+  if (S.whatIf && !S.practice && S.result) {
+    return { spot: S.spot, result: S.result, previous: S.previous, deltaReason: S.deltaReason };
+  }
+  return visibleReview();
+}
+
+// The slider moves over snap stops (sizing-stops.js): its value is a stop index, so the scale is
+// non-linear and every position is a rounded size. Without stops it falls back to the old curve.
+function sizeToSliderPos(size, bounds) {
+  if (bounds?.stops) return nearestStop(bounds.stops, size);
+  if (!bounds || bounds.maxSize <= bounds.minSize) return 0;
+  const ratio = Math.max(0, Math.min(1, (size - bounds.minSize) / (bounds.maxSize - bounds.minSize)));
+  return Math.round(Math.pow(ratio, 1 / 2.1) * 100);
+}
+
+function sliderPosToSize(pos, bounds) {
+  if (bounds?.stops) return bounds.stops[Math.max(0, Math.min(bounds.stops.length - 1, Math.round(Number(pos))))];
+  if (!bounds) return 0;
+  const t = Math.max(0, Math.min(1, Number(pos) / 100));
+  if (t === 0) return bounds.minSize;
+  if (t >= 0.995) return bounds.maxSize;
+  const raw = bounds.minSize + (bounds.maxSize - bounds.minSize) * Math.pow(t, 2.1);
+  const step = raw < 10 ? 0.25 : raw < 30 ? 0.5 : 1;
+  return Math.max(bounds.minSize, Math.min(bounds.maxSize, Math.round(raw / step) * step));
+}
+
+function activeRaiseBounds() {
+  const practice = S.practice && !S.practice.feedback;
+  if (S.playing || (!practice && (S.reviewReplay || S.whatIf || !S.hand || S.hand.complete || !heroToAct(S.hand)))) return null;
+  const spot = practice ? S.spot : S.realSpot;
+  const result = practice ? S.result : S.realResult;
+  if (!result?.actions.some(({ id }) => ['raise', 'bet-small', 'bet-large'].includes(id))) return null;
+  return sliderBounds(spot);
+}
+
+/** Bet/raise bounds plus the slider's snap stops, for the form, the Hint and the verdict ruler. */
+function sliderBounds(spot) {
+  const bounds = spot && betSizeBounds(spot);
+  if (!bounds || bounds.minSize >= bounds.maxSize) return null;
+  return { ...bounds, committed: spot.heroCommitted ?? 0, pot: spot.pot, stops: sizingStops(bounds, spot) };
+}
+
+/** The action buttons: with a bet slider available, the fixed bet sizes become one "Bet" button that opens it. */
+function buttonActions(actions, bounds) {
+  if (!bounds || bounds.isRaise) return actions;
+  const bets = actions.filter((a) => a.id === 'bet-small' || a.id === 'bet-large');
+  if (!bets.length) return actions;
+  const merged = { id: 'bet-small', play: 'raise', label: 'Bet', frequency: Math.round(bets.reduce((t, a) => t + (a.frequency ?? 0), 0) * 10) / 10 };
+  const out = [];
+  for (const a of actions) {
+    if (a.id === 'bet-small' || a.id === 'bet-large') { if (!out.includes(merged)) out.push(merged); } else out.push(a);
+  }
+  return out;
+}
+
+function toggleRaise(open) {
+  const bounds = activeRaiseBounds();
+  if (open && !bounds) return;
+  S.raiseOpen = open;
+  if (open) {
+    const def = bounds.presets?.[0]?.size ?? bounds.minSize;
+    const stopIdx = sizeToSliderPos(def, bounds);
+    S.raiseSize = sliderPosToSize(stopIdx, bounds);
+  } else {
+    S.raiseSize = null;
+  }
+  render({ animate: false });
+  // preventScroll: the sizer is a popup over the table, so focusing it must not jump the page.
+  document.querySelector(open ? '[data-raise-slider]' : '[data-play="raise"]')?.focus({ preventScroll: true });
+}
+
+function applySizePreset(size) {
+  const bounds = activeRaiseBounds();
+  if (!S.raiseOpen || !bounds || !Number.isFinite(size)) return;
+  const clamped = Math.max(bounds.minSize, Math.min(bounds.maxSize, size));
+  const stopIdx = sizeToSliderPos(clamped, bounds);
+  S.raiseSize = sliderPosToSize(stopIdx, bounds);
+  render({ animate: false });
+  document.querySelector('[data-raise-slider]')?.focus({ preventScroll: true });
+}
+
+function updateRaiseSize(field) {
+  const bounds = activeRaiseBounds();
+  const form = field.closest('[data-raise-form]');
+  if (!S.raiseOpen || !bounds || !form) return;
+  const slider = form.querySelector('[data-raise-slider]');
+  const amount = form.querySelector('[data-raise-amount]');
+  const fromSlider = field === slider;
+  const size = fromSlider
+    ? sliderPosToSize(slider.valueAsNumber, bounds)
+    : amount.value && amount.validity.valid ? round2(amount.valueAsNumber - bounds.committed) : null;
+  S.raiseSize = size;
+  if (fromSlider && amount) amount.value = size === null ? '' : String(round2(size + bounds.committed));
+  if (!fromSlider && slider && size !== null) slider.value = String(sizeToSliderPos(size, bounds));
+  const total = size === null ? null : round2(size + bounds.committed);
+  const pct = form.querySelector('[data-raise-pct]');
+  if (pct) pct.textContent = size === null ? '' : `${Math.round((size / Math.max(0.1, bounds.pot)) * 100)}% pot`;
+  if (slider) {
+    slider.classList.toggle('is-unset', size === null);
+    slider.setAttribute('aria-valuetext', size === null ? 'No raise size selected' : `${total} big blinds`);
+  }
+  const submit = form.querySelector('[type="submit"]');
+  if (submit) {
+    submit.disabled = size === null;
+    const verb = bounds.isRaise ? 'Raise' : 'Bet';
+    submit.textContent = total === null ? verb : `${verb} ${total} BB`;
+  }
+  form.querySelectorAll('[data-size-preset]').forEach((chip) => {
+    const pSize = Number(chip.dataset.sizePreset);
+    chip.classList.toggle('is-active', size !== null && Math.abs(pSize - size) < 0.15);
+  });
+}
+
+async function requestCoaching() {
+  const revealed = revealedStrategy();
+  if (!S.coach || !revealed?.result.actions.length) { S.coachStatus = 'idle'; return; }
+  const ticket = ++S.coachRequest;
+  const base = revealed.result;
+  S.coachStatus = 'loading';
+  try {
+    const reply = await S.coach(revealed.spot, base);
+    if (ticket !== S.coachRequest || revealedStrategy()?.result !== base) return;
+    const notes = new Map(reply.actions.map((a) => [a.id, a]));
+    const coached = { ...base, summary: reply.summary, pivot: reply.pivot, actions: base.actions.map((a) => (notes.has(a.id) ? { ...a, ...notes.get(a.id) } : a)) };
+    if (S.result === base) S.result = coached;
+    if (S.realResult === base) S.realResult = coached;
+    if (revealed.action) {
+      revealed.result = coached;
+      revealed.best = leadingAction(coached.actions);
+    }
+    S.coachStatus = notes.has(leadingAction(base.actions)?.id) ? 'ready' : 'idle';
+  } catch {
+    if (ticket !== S.coachRequest || revealedStrategy()?.result !== base) return;
+    S.coachStatus = 'error';
+  }
+  if (!S.playing && !S.raiseOpen) render({ animate: false });
+}
+
+// ---------- dealing ----------
+function describe(entries) {
+  const parts = [];
+  for (const e of entries) {
+    if (e.type === 'deal') parts.push(`${e.label} ${e.cards.slice(e.label === 'Flop' ? 0 : -1).map(cardText).join(' ')}`);
+    else if (!e.isHero && (e.type === 'bet' || e.type === 'raise')) parts.push(`${e.position} ${e.label.toLowerCase()}`);
+    else if (!e.isHero && e.type === 'call') parts.push(e.label === 'Limp' ? `${e.position} limps` : `${e.position} calls${e.amount > 0 ? ` ${round2(e.amount)} BB` : ''}`);
+    else if (!e.isHero && e.type === 'check') parts.push(`${e.position} checks`);
+    else if (!e.isHero && e.type === 'fold') parts.push(`${e.position} folds`);
+  }
+  return parts.join(' · ');
+}
+
+function profileFor(position) {
+  return PROFILE_IDS.includes(S.profiles[position]) ? S.profiles[position] : 'gto';
+}
+
+/** Plays a throwaway copy of the deal with the hero taking the leading action each time; true if it sees a flop. */
+function reachesFlop(options) {
+  const probe = newHand(options);
+  let guard = 0;
+  advanceFrames(probe);
+  while (!probe.complete && probe.street === 'preflop' && guard++ < 10) {
+    if (!heroToAct(probe)) return false;
+    const result = calculateStrategy(toSpot(probe, 'hand'));
+    const best = result.actions.reduce((a, b) => (b.frequency > a.frequency ? b : a));
+    if (best.id === 'fold') return false;
+    applyHeroAction(probe, best);
+    advanceFrames(probe);
+  }
+  return probe.street !== 'preflop' || probe.board.length > 0;
+}
+
+function dealFor(room) {
+  const profiles = Object.fromEntries(positionsFor(S.players).map((p) => [p, profileFor(p)]));
+  const base = { players: S.players, stackDepth: S.stackDepth, profiles };
+  // Postflop needs a hand that reaches the flop with you in it, which can take many deals
+  // (short-handed or against tight players). Deal until one fits, with a time cap; if the table
+  // is so tight that nothing reaches the flop, let the opponents call more often preflop.
+  const started = performance.now();
+  const looseProfiles = Object.fromEntries(Object.keys(profiles).map((p) => [p, 'station']));
+  const wantFlop = room === 'hand' && Math.random() < 5 / 6;
+  for (let attempt = 0; attempt < 4000; attempt += 1) {
+    const late = performance.now() - started > 300;
+    if (late && room === 'preflop') break;
+    if (late && performance.now() - started > 700) break;
+    const seed = Math.floor(Math.random() * 2 ** 32);
+    // Full-hand room: with correct play most deals end preflop (you fold, or everyone folds to
+    // your raise), which feels like the preflop drill. Five deals in six are ones where playing
+    // the leading action reaches the flop; the sixth is any deal, so preflop folds still come up.
+    if (wantFlop && !late && !reachesFlop({ ...base, seed })) continue;
+    const hand = newHand({ ...base, seed, profiles: late ? looseProfiles : profiles, stopAfter: room === 'preflop' ? 'preflop' : null });
+    if (late) for (const seat of hand.seats) if (!seat.isHero) seat.profile = profiles[seat.position] ?? 'gto';
+    const frames = advanceFrames(hand);
+    if (room !== 'postflop') {
+      if (heroToAct(hand)) return { hand, frames };
+      continue;
+    }
+    // Postflop room: hero plays preflop optimally (the leading action) until the flop.
+    if (chenScore(heroSeat(hand).cards) < 5 && attempt < 200) continue;
+    let ok = true;
+    let guard = 0;
+    while (!hand.complete && hand.street === 'preflop' && guard++ < 8) {
+      if (!heroToAct(hand)) break;
+      const spot = toSpot(hand, 'postflop');
+      const result = calculateStrategy(spot, activeSolver());
+      const best = result.actions.reduce((a, b) => (b.frequency > a.frequency ? b : a));
+      if (best.id === 'fold') { ok = false; break; }
+      const heroFrames = applyHeroActionFrames(hand, best);
+      for (const frame of heroFrames) for (const entry of frame.entries) {
+        if (entry.isHero) entry.auto = true;
+      }
+      frames.push(...heroFrames);
+      frames.push(...advanceFrames(hand));
+    }
+    if (ok && !hand.complete && hand.street !== 'preflop' && heroToAct(hand)) return { hand, frames };
+  }
+  return null;
+}
+
+function startHand() {
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  S.reviewReplay = null;
+  stopPlayback();
+  const room = S.room;
+  const dealt = dealFor(room);
+  if (!dealt) { S.ticker = 'Could not deal a playable hand. Try again.'; render(); return; }
+  S.hand = dealt.hand;
+  S.preAct = null;
+  S.preActDismissed = false;
+  S.feedback = null;
+  S.analysisDismissed = false;
+  S.practice = null;
+  S.reviewOpen = false;
+  S.whatIf = false;
+  S.editorOpen = false;
+  S.renderedBoard = [];
+  S.openSeat = null;
+  S.realSpot = null;
+  S.realResult = null;
+  S.spot = null;
+  S.result = null;
+  S.previous = null;
+  // Show the table before any action, then play the opponents' actions back.
+  const startSnap = dealt.frames.length ? { ...dealt.frames[0].snap } : snapshot(S.hand);
+  S.view = initialView(startSnap);
+  S.ticker = 'Dealing…';
+  queuePreAct(S.hand, 60);
+  playFrames(dealt.frames, () => toDecision(describe(dealt.frames.flatMap((f) => f.entries))), { dealing: true });
+}
+
+// The opening frame without any voluntary actions, so the playback starts from the blinds.
+function initialView(snap) {
+  const seats = snap.seats.map((s) => {
+    const blind = s.position === 'SB' || s.position === 'BB' || (snap.players === 2 && s.position === 'BTN');
+    const amount = s.position === 'BB' ? 1 : blind ? 0.5 : 0;
+    return { ...s, folded: false, allIn: false, committed: amount, stack: S.stackDepth - amount, lastAction: null };
+  });
+  return { ...snap, street: 'preflop', board: [], potTotal: 1.5, seats, toAct: null, complete: false, winners: [], showdown: null };
+}
+
+// Heads-up, the opponent's range comes from the simulator's own replay of their line (the same
+// range the range question, the hand read and the recap use), so the strategy, the "Opponent
+// range" grid and the question's correct answer all agree. Every one of the 169 hand classes is
+// set (0 when the line rules it out), so no preset weight leaks through.
+function withLineRange(hand, spot) {
+  try {
+    const line = opponentLine(hand);
+    if (!line || line.villain.position !== spot.opponentPosition || !line.range.length) return spot;
+    const weights = classWeights(line.range);
+    return { ...spot, opponentRangeLabel: 'Their line so far', opponentRangeWeights: Object.fromEntries(RANGE_HANDS.map((h) => [h, round2(weights.get(h) ?? 0)])) };
+  } catch (error) {
+    console.error(error);
+    return spot;
+  }
+}
+
+function toDecision(reason) {
+  const hand = S.hand;
+  S.view = snapshot(hand);
+  if (hand.complete) {
+    if (!hand._profileRecorded) {
+      hand._profileRecorded = true;
+      const rec = handToProfileRecord(hand);
+      if (rec) {
+        S.trainingHands = [...S.trainingHands.slice(-499), rec];
+        writeStoredJson(STORAGE_TRAINING_HANDS_KEY, S.trainingHands);
+      }
+    }
+    S.ticker = hand.result;
+    // Keep the last graded decision's distribution on screen for review.
+    S.previous = null;
+    S.deltaReason = '';
+    render();
+    return;
+  }
+  const spot = withLineRange(hand, toSpot(hand, S.room));
+  compute(spot, reason || `${spot.street[0].toUpperCase()}${spot.street.slice(1)} decision`);
+  const checkedToHero = hand.log.some((entry) => entry.street === hand.street && !entry.isHero && entry.type === 'check');
+  const prompt = hand.street === 'preflop' && hand.raises === 0 && !hand.limpers
+    ? 'Unopened pot'
+    : spot.toCall > 0 ? `${round2(spot.toCall)} BB to call`
+      : checkedToHero ? 'Checked to you' : hand.street === 'preflop' ? 'Big blind option' : 'First to act';
+  S.ticker = reason ? `${reason} — ${prompt}` : prompt;
+  S.lastDecisionShownAt = performance.now();
+  queuePreAct(hand);
+  render();
+}
+
+// ---------- pre-act questions (pre-act-questions.js): answered before acting, graded after ----------
+// Build the next question during replay, after the current decision's review is closed.
+// The after-action read (hand-read.js): the hero's hand against the heads-up opponent's range at
+// this decision. Built in the background like the questions, handed to the verdict on acting.
+function queueRead(hand, delay) {
+  if (S.read && S.read.hand === hand && S.read.logIndex === hand.log.length) return;
+  S.read = null;
+  if (!headsUpOpponent(hand)) return;
+  const pending = { hand, logIndex: hand.log.length, data: null };
+  S.read = pending;
+  setTimeout(() => {
+    if (S.read !== pending) return;
+    try {
+      const line = opponentLine(hand);
+      const read = line && rangeRead(line.hero.cards, hand.board ?? [], line.range);
+      // How the opponent sees the hero's own line (hand-read.js rangeSummary), when there is one.
+      const seen = read && perceivedRange(hand);
+      pending.data = read && { ...read, position: line.villain.position, perceived: seen ? rangeSummary(seen, hand.board ?? []) : null };
+    } catch (error) { console.error(error); }
+  }, delay + 40);
+}
+
+function takeRead() {
+  const r = S.read;
+  S.read = null;
+  return r && r.hand === S.hand && r.logIndex === S.hand?.log.length ? r.data : null;
+}
+
+function queuePreAct(hand, delay = 30) {
+  if (!hand || hand.complete || !heroToAct(hand)) return;
+  queueRead(hand, delay);
+  if (S.preAct && S.preAct.hand === hand && S.preAct.logIndex === hand.log.length) return;
+  S.preAct = null;
+  S.preActDismissed = true;
+  if (!Object.values(S.questions).some(Boolean) || !headsUpOpponent(hand)) return;
+  const pending = { hand, logIndex: hand.log.length, status: 'loading', list: [] };
+  S.preAct = pending;
+  // Rebuilding the opponent's range can take a few tenths of a second: draw the table first.
+  setTimeout(() => {
+    if (S.preAct !== pending) return;
+    try { pending.list = buildPreActQuestions(hand, S.questions); } catch (error) { console.error(error); pending.list = []; }
+    pending.status = 'ready';
+    const atDecision = preActAtTable() === pending;
+    if (!pending.list.length) S.preAct = null;
+    if (atDecision) render({ animate: false });
+  }, delay);
+}
+
+const preActCurrent = () => (S.preAct && S.preAct.hand === S.hand && S.preAct.logIndex === S.hand?.log.length ? S.preAct : null);
+
+function preActAtTable() {
+  if (!ROOMS.includes(S.mode) || S.practice || S.whatIf || S.playing || S.reviewReplay || !S.hand || !heroToAct(S.hand)) return null;
+  return preActCurrent();
+}
+
+function preActReady() {
+  if (S.decisionBeat) return null;
+  const pending = preActAtTable();
+  return pending?.status === 'ready' ? pending : null;
+}
+
+/** True while the hero still owes an answer (or the questions are being built). */
+function preActBlocking() {
+  const p = preActAtTable();
+  return Boolean(p && (p.status === 'loading' || !allAnswered(p.list)));
+}
+
+/** Hands the answered questions to the verdict, and clears them for the next decision. */
+function takePreAct() {
+  const p = preActCurrent();
+  S.preAct = null;
+  return p?.status === 'ready' && p.list.length ? p.list : null;
+}
+
+// The panel is beside the table on wide screens and below it otherwise.
+const visiblePreAct = (selector) => [...document.querySelectorAll(selector)].find((el) => el.getClientRects().length);
+
+function nudgePreAct() {
+  if (!preActReady()) return;
+  if (S.preActDismissed) {
+    S.preActDismissed = false;
+    render({ animate: false });
+  }
+  const el = visiblePreAct('.pq-question:not(.is-answered)') ?? visiblePreAct('.pq-panel');
+  if (!el) return;
+  el.classList.remove('is-nudged');
+  void el.offsetWidth;
+  el.classList.add('is-nudged');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function answerPreAct(value) {
+  const p = preActReady();
+  if (!p || S.preActDismissed || !answerQuestion(p.list, value)) return;
+  S.preActDismissed = false;
+  pauseAtTable(() => {
+    render({ animate: false });
+    if (S.settingsOpen) return;
+    const next = allAnswered(p.list)
+      ? document.querySelector('.decision-buttons .act')
+      : visiblePreAct('.pq-question:not(.is-answered) [data-preact-answer]');
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function peekButton(command = 'dismiss-preact') {
+  return `<button type="button" class="peek-btn" data-command="${command}" title="Hide popup to view the table" aria-label="View table"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>View table</span></button>`;
+}
+
+const PEEK_LAYERS = '.preact-modal-backdrop, .analysis-overlay';
+function setPeek(on) {
+  document.querySelectorAll(PEEK_LAYERS).forEach((el) => el.classList.toggle('is-peeking', on));
+}
+function bindPeek(container) {
+  container.addEventListener('pointerdown', (event) => {
+    const t = event.target instanceof Element ? event.target : null;
+    if (!t) return;
+    if (t.matches('.preact-modal-backdrop')) {
+      event.preventDefault();
+      S.preActDismissed = true;
+      render({ animate: false });
+      return;
+    }
+    if (t.matches('.analysis-overlay')) {
+      event.preventDefault();
+      S.analysisDismissed = true;
+      render({ animate: false });
+    }
+  });
+}
+
+function preActPanel() {
+  if (S.preActDismissed) return '';
+  const p = preActReady();
+  if (!p || allAnswered(p.list)) return '';
+  const strip = renderLineStrip(S.hand, p.list[0]?.position);
+  return `<div class="pq-panel">
+    <div class="pq-panel-top">${strip}${peekButton('dismiss-preact')}</div>
+    ${renderPreActAsk(p.list)}
+  </div>`;
+}
+
+// ---------- playback ----------
+function stopPlayback() {
+  if (S.timer) clearTimeout(S.timer);
+  S.timer = null;
+  S.playing = false;
+  S.decisionBeat = false;
+  S.playbackPosition = null;
+  S.frames = [];
+}
+
+const replaySpeed = () => S.replaySpeedOverride ?? S.speed;
+const tableBeat = () => Math.max(500, replaySpeed());
+
+function pauseAtTable(done) {
+  S.decisionBeat = true;
+  render({ animate: false });
+  S.timer = setTimeout(() => {
+    S.timer = null;
+    S.decisionBeat = false;
+    done();
+  }, tableBeat());
+}
+
+function frameDelay(frame) {
+  const base = replaySpeed();
+  const [entry] = frame.entries;
+  if (entry.type === 'deal') {
+    // The flop staggers three cards by 110 ms. Leave a beat after the final card lands.
+    const animation = entry.street === 'flop' ? 720 : 500;
+    return animation + tableBeat();
+  }
+  if (entry.type === 'result') return Math.max(740, Math.round(base * 1.95));
+  if (entry.type === 'call' || entry.type === 'bet' || entry.type === 'raise') {
+    return entry.isHero ? Math.max(850, base) : Math.max(1100, Math.round(base * 4));
+  }
+  if (entry.isHero) return tableBeat();
+  if (entry.type === 'check') return Math.max(520, Math.round(base * 1.65));
+  return Math.max(500, Math.round(base * 1.25));
+}
+
+function playFrames(frames, done, { dealing = false } = {}) {
+  stopPlayback();
+  S.frames = [...frames];
+  S.onPlaybackDone = done;
+  if ((!S.frames.length && !dealing) || replaySpeed() === 0) { S.frames = []; done(); return; }
+  S.playing = true;
+  render({ animate: false });
+  const step = () => {
+    const frame = S.frames.shift();
+    if (!frame || replaySpeed() === 0) { stopPlayback(); done(); return; }
+    S.view = frame.snap;
+    const [entry] = frame.entries;
+    S.playbackPosition = !entry.isHero ? entry.position ?? null : null;
+    const words = frame.entries.filter((e) => e.type !== 'result').map((e) => {
+      if (e.type === 'deal') return `${e.label}: ${e.cards.slice(e.label === 'Flop' ? 0 : -1).map(cardText).join(' ')}`;
+      const actor = e.isHero ? 'You' : e.position;
+      const detail = e.type === 'call' && e.amount > 0 && e.label === 'Call' ? `Call ${round2(e.amount)} BB` : e.label;
+      return `${actor}: ${detail}${e.auto ? ' (optimal)' : ''}`;
+    });
+    if (words.length) S.ticker = words.join(' · ');
+    renderTableOnly();
+    S.timer = setTimeout(step, frameDelay(frame));
+  };
+  const leadIn = Math.round(Math.max(180, replaySpeed()) * 0.55);
+  // The fresh table deals two cards per seat, staggered by 55 ms.
+  const dealTime = dealing ? S.view.seats.length * 110 + 365 + tableBeat() : 0;
+  S.timer = setTimeout(step, Math.max(leadIn, dealTime));
+}
+
+function skipPlayback() {
+  if (!S.playing) return;
+  const done = S.onPlaybackDone;
+  stopPlayback();
+  done?.();
+}
+
+// ---------- hero actions ----------
+function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = null) {
+  const { tone, loss, best } = actionTone(action, result.actions, evBenchmark);
+  const verdict = VERDICT_WORD[tone];
+  S.session.decisions += 1;
+  if (tone !== 'miss') S.session.matched += 1;
+  const lostStreak = tone === 'miss' ? S.session.streak : 0;
+  S.session.streak = tone === 'miss' ? 0 : S.session.streak + 1;
+  S.session.history = [...(S.session.history ?? []).slice(-23), tone];
+  const newBest = S.session.streak > S.bestStreak;
+  if (newBest) { S.bestStreak = S.session.streak; writeStoredJson('rangelab.bestStreak', S.bestStreak); }
+  S.session.evLoss = round2(S.session.evLoss + loss);
+  const livePlayersInPot = spot?.playersInPot ?? (S.hand ? S.hand.seats.filter((s) => !s.folded).length : 2);
+  const graphNodeId = spot?.graphNodeId || classifyDrillToGraphNode({
+    street: spot?.street ?? S.hand?.street ?? 'preflop',
+    spotType: spot?.spotType ?? '',
+    position: spot?.heroPosition ?? '',
+    opponentPosition: spot?.opponentPosition ?? '',
+    toCall: spot?.toCall ?? 0,
+    pot: spot?.pot ?? 0,
+    texture: spot?.texture ?? '',
+    playersInPot: livePlayersInPot,
+  });
+  S.drillHistory = [...S.drillHistory.slice(-499), {
+    mode: S.room,
+    spotId: spot?.spotType ?? 'random',
+    graphNodeId,
+    playersInPot: livePlayersInPot,
+    tablePlayers: spot?.players,
+    stackDepth: spot?.stackDepth,
+    reference: result.exact && !/illustrative/i.test(result.source ?? '') ? 'solver' : 'estimate',
+    pot: spot?.pot ?? 0,
+    texture: spot?.texture ?? '',
+    street: spot?.street ?? S.hand?.street ?? 'preflop',
+    spotType: spot?.spotType ?? '',
+    position: spot?.heroPosition ?? '',
+    opponentPosition: spot?.opponentPosition ?? '',
+    toCall: spot?.toCall ?? 0,
+    domain: classifyDrillDomain(spot || { street: S.hand?.street }),
+    actionId: action.id,
+    bestActionId: best.id,
+    profileDrill: S.practice?.mode === 'mix' ? S.practice.profileDrill : undefined,
+    practiceKey: S.practice?.mode === 'mix' && S.practice.profileDrill ? practiceSpotKey(spot) : undefined,
+    actionFreq: action.frequency,
+    grade: action.frequency >= 25 ? 'strong' : action.frequency > 0 ? 'mixed' : 'off',
+    evLoss: -loss,
+    ts: Date.now(),
+  }];
+  writeStoredJson(STORAGE_DRILLS_KEY, S.drillHistory);
+  return { tone, verdict, streak: S.session.streak, lostStreak, newBest, loss, spot, result, action, best, previous: S.previous, deltaReason: S.deltaReason };
+}
+
+function reviewAfterAction(action) {
+  const { tone, best, sizeTone, bestSize } = S.feedback;
+  let alternative = null;
+  if (S.room === 'hand') {
+    if (tone === 'miss') alternative = best;
+    else if (sizeTone === 'miss') alternative = { id: 'raise', size: bestSize };
+  }
+  // Every live action is reviewed before the simulator moves, including actions that end the hand.
+  pauseAtTable(() => {
+    S.reviewReplay = { action, alternative };
+    showBurst(S.feedback);
+    requestCoaching();
+    render();
+  });
+}
+
+function continueHand(choice) {
+  const review = S.reviewReplay;
+  if (!review || S.practice || S.whatIf || S.playing) return;
+  if (review.alternative && choice !== 'own' && choice !== 'recommended') return;
+  const action = choice === 'recommended' && review.alternative ? review.alternative : review.action;
+  S.reviewReplay = null;
+  S.editorOpen = false;
+  S.analysisDismissed = true;
+  document.querySelectorAll('.verdict-burst-layer').forEach((layer) => layer.remove());
+  const frames = [...applyHeroActionFrames(S.hand, action), ...advanceFrames(S.hand)];
+  queuePreAct(S.hand, 350);
+  playFrames(frames, () => toDecision(describe(frames.flatMap((frame) => frame.entries))));
+  if (S.playing) document.getElementById('table-host')?.scrollIntoView({ block: 'nearest' });
+}
+
+// Adds the size grade to an action grade: its EV cost counts toward the session's EV lost.
+// Raising was wrong ("Poor choice"): only the action is graded, there is no size grade.
+function withSizeGrade(feedback, raw) {
+  if (feedback.tone === 'miss') return { ...feedback, sizeGraded: false, sizeLoss: 0 };
+  const graded = sizeGrade(raw.sizingMeta, raw.sizingGuide);
+  const sizeLoss = graded?.loss ?? 0;
+  if (sizeLoss > 0) S.session.evLoss = round2(S.session.evLoss + sizeLoss);
+  return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize };
+}
+
+function submitRaise() {
+  if (S.decisionBeat) return;
+  const bounds = activeRaiseBounds();
+  const size = S.raiseSize;
+  if (!S.raiseOpen || !bounds || size === null || size < bounds.minSize || size > bounds.maxSize) return;
+  if (preActBlocking()) return nudgePreAct();
+  const practice = S.practice && !S.practice.feedback;
+  const spot = practice ? S.spot : S.realSpot;
+  if (waitForSolve(submitRaise, spot)) return;
+  const raw = evaluateCustomSizing(spot, size, solverForSpot(spot));
+  if (!raw.sizingMeta) return;
+  // Two grades: the action is judged with the raise at its best size (was raising right?), and the
+  // size gets its own grade in the ruler (Best / Fine / Too big / Too small). A wild size no longer
+  // turns a correct raise into a "Poor choice"; its cost shows on the size grade instead.
+  const evaluated = { ...raw, ...raw.actionLevel, sizedActions: raw.actions };
+  evaluated.sizingGuide = sizingGuide(spot, solverForSpot(spot));
+  const action = raw.actions.at(-1); // the chips actually put in
+  const graded = evaluated.actions.at(-1); // best evaluated "Raise" / "Bet"
+  S.raiseOpen = false;
+  S.raiseSize = null;
+
+  if (practice) {
+    S.result = evaluated;
+    S.practice.feedback = withSizeGrade(grade(graded, evaluated, spot), evaluated);
+    S.analysisDismissed = false;
+    S.reviewOpen = false;
+    requestCoaching();
+    return render({ animate: false });
+  }
+
+  S.feedback = { ...withSizeGrade(grade(graded, evaluated, spot), evaluated), street: S.hand.street, questions: takePreAct(), read: takeRead() };
+  if (S.feedback.questions) (S.hand._answers ??= []).push({ street: S.hand.street, questions: S.feedback.questions });
+  S.analysisDismissed = false;
+  S.reviewOpen = false;
+  S.whatIf = false;
+  S.spot = spot;
+  S.result = evaluated;
+  S.realResult = evaluated;
+  // A sized raise must commit the entered amount even if it covers the main opponent.
+  reviewAfterAction({ ...action, id: 'raise' });
+}
+
+function play(id) {
+  if (S.decisionBeat) return;
+  if (preActBlocking()) return nudgePreAct();
+  if (id === 'raise') return toggleRaise(!S.raiseOpen);
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  if (S.practice && !S.practice.feedback) {
+    if (S.awaitingSolve || waitForSolve(() => play(id), S.spot)) return;
+    const action = S.result.actions.find((entry) => entry.id === id);
+    if (!action) return;
+    S.practice.feedback = grade(action, S.result, S.spot);
+    S.analysisDismissed = false;
+    showBurst(S.practice.feedback);
+    S.reviewOpen = false;
+    requestCoaching();
+    return render({ animate: false });
+  }
+  if (S.playing || S.reviewReplay || S.whatIf || !S.hand || S.hand.complete || !heroToAct(S.hand)) return;
+  // A double-click (or a held key) should not also answer the next decision that appears under it.
+  if (performance.now() - (S.lastDecisionShownAt ?? 0) < 350) return;
+  if (S.awaitingSolve || waitForSolve(() => play(id))) return;
+  const action = S.realResult.actions.find((a) => a.id === id);
+  if (!action) return;
+  S.feedback = { ...grade(action), street: S.hand.street, questions: takePreAct(), read: takeRead() };
+  if (S.feedback.questions) (S.hand._answers ??= []).push({ street: S.hand.street, questions: S.feedback.questions });
+  S.analysisDismissed = false;
+  S.reviewOpen = false;
+  S.whatIf = false;
+  S.spot = S.realSpot;
+  S.result = S.realResult;
+  reviewAfterAction(action);
+}
+
+// ---------- what-if edits ----------
+function whatIf(patch, reason) {
+  const revealed = revealedStrategy();
+  if (S.playing || !revealed) return;
+  const next = updateSpot(revealed.spot, patch);
+  S.result = revealed.result;
+  S.practice = null;
+  S.whatIf = true;
+  const group = S.result?.grouped ? (next.street === 'preflop' || next.toCall > 0 ? 'raise' : 'bet') : undefined;
+  compute(next, reason, { asWhatIf: true, group });
+  render();
+}
+
+function backToHand() {
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  S.whatIf = false;
+  S.practice = null;
+  S.editorOpen = false;
+  S.previous = S.result;
+  S.spot = S.realSpot;
+  S.result = S.realResult;
+  S.deltaReason = 'Back to the real hand';
+  render();
+}
+
+function compareDecision() {
+  const feedback = visibleReview();
+  if (S.playing || !feedback) return;
+  const { result } = feedback;
+  const pivot = result.pivotChange;
+  if (!pivot) return;
+  const comparisonModel = S.practice?.mode === 'mix' ? S.practice.mix : null;
+  S.editorOpen = false;
+  S.whatIf = true;
+  S.reviewOpen = false;
+  S.result = result;
+  S.practice = null;
+  compute(pivot.state, pivot.description, { asWhatIf: true, group: result.grouped, comparisonModel });
+  render();
+  document.querySelector('.table-shell')?.scrollIntoView({ block: 'nearest' });
+}
+
+async function practiceAnother(mode) {
+  const feedback = visibleReview();
+  if (S.playing || !feedback || feedback.preparingPractice) return;
+  const anchor = S.practice?.anchor ?? feedback.spot;
+  const pivot = S.practice?.anchor ? S.practice.pivot : feedback.result.pivotChange;
+  const profileDrill = S.practice?.profileDrill;
+  let mix = S.practice?.mix;
+  if (mode === 'mix' && !mix) {
+    const room = S.mode;
+    feedback.preparingPractice = true;
+    render({ animate: false });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    feedback.preparingPractice = false;
+    if (S.mode !== room || visibleReview() !== feedback) return;
+    mix = createPracticeMix(anchor, pivot, S.solver);
+    if (!mix) {
+      feedback.practiceNotice = 'No close lookalike found for this spot.';
+      return render({ animate: false });
+    }
+  }
+  const round = mode === 'mix'
+    ? nextMixedSpot(mix, feedback.spot, Math.random, seenProfileSpots(profileDrill))
+    : { spot: repeatSpot(anchor, feedback.spot), kind: 'same' };
+  S.practice = { feedback: null, anchor, pivot, mode, mix, round, profileDrill };
+  S.editorOpen = false;
+  S.reviewOpen = false;
+  S.whatIf = true;
+  S.result = null;
+  S.ticker = '';
+  compute(round.spot, '', { asWhatIf: true });
+  render();
+  document.querySelector('.table-shell')?.scrollIntoView({ block: 'nearest' });
+  document.querySelector('.decision-buttons [data-play]')?.focus({ preventScroll: true });
+}
+
+// ---------- rendering ----------
+function sessionStats() {
+  const { decisions, matched, evLoss } = S.session;
+  if (!decisions) return '';
+  return `<span class="session-stats" title="${decisions} decisions this session, ${evLoss} BB EV lost">${matched}/${decisions} in strategy${evLoss > 0 ? ` · −${evLoss} BB EV` : ''}</span>`;
+}
+
+// Where a size sits on the raise slider, in percent of its width (same curve as the thumb).
+// Percent across the track. On the live slider, value -1 ("no size yet") takes the first slot, so shift by one.
+const sizePct = (size, range) => {
+  if (!range?.stops) return sizeToSliderPos(size, range);
+  const p = stopPercent(range.stops, size);
+  if (!range.unsetSlot) return p;
+  const n = range.stops.length;
+  return ((p / 100) * (n - 1) + 1) / n * 100;
+};
+
+function zoneMarks(guide, range) {
+  const left = (x) => sizePct(x, range);
+  const span = (z, cls) => `<span class="sz-zone ${cls}" style="--p:${left(z.min)};--w:${Math.max(1.5, left(z.max) - left(z.min))}"></span>`;
+  return `${span(guide.fine, 'sz-fine')}${span(guide.best, 'sz-best')}
+    ${guide.solved.map((p) => `<span class="sz-solved" style="--p:${left(p.size)}" title="Solved size ${round2(guide.committed + p.size)} BB · ${p.frequency}%"></span>`).join('')}
+    <span class="sz-star" style="--p:${left(guide.bestSize)}">★</span>`;
+}
+
+function raiseSizingForm(bounds) {
+  const { committed, minSize, maxSize, presets = [] } = bounds;
+  const minimum = round2(committed + minSize);
+  const maximum = round2(committed + maxSize);
+  const defaultSize = presets[0]?.size ?? minSize;
+  const activeSize = S.raiseSize !== null ? S.raiseSize : sliderPosToSize(sizeToSliderPos(defaultSize, bounds), bounds);
+  S.raiseSize = activeSize;
+  const total = round2(committed + activeSize);
+  const verb = bounds.isRaise ? 'Raise' : 'Bet';
+  const last = bounds.stops ? bounds.stops.length - 1 : 100;
+  const pct = `${Math.round((activeSize / Math.max(0.1, bounds.pot ?? 1)) * 100)}% pot`;
+  const chips = presets.map((p) => {
+    const active = Math.abs(p.size - activeSize) < 0.15;
+    return `<button type="button" class="sizing-chip ${active ? 'is-active' : ''}" data-size-preset="${round2(p.size)}">${safe(p.label)}</button>`;
+  }).join('');
+  return `<form class="sizing-control" id="raise-sizing" data-raise-form aria-label="${verb} sizing">
+    <div class="sizing-top-bar">
+      <div class="sizing-presets" role="group" aria-label="Quick sizes">${chips}</div>
+      <label class="sizing-amount"><input type="number" data-raise-amount inputmode="decimal" min="${minimum}" max="${maximum}" step="0.01" required value="${total}" aria-label="${verb} amount in BB"><span class="sizing-unit">BB</span><output class="sizing-pct" data-raise-pct>${pct}</output></label>
+    </div>
+    <div class="sizing-scale">
+      <input type="range" class="sizing-slider" data-raise-slider min="0" max="${last}" step="1" value="${sizeToSliderPos(activeSize, bounds)}" aria-label="Choose a ${verb.toLowerCase()} size" aria-valuetext="${total} big blinds">
+    </div>
+    <div class="sizing-actions">
+      <button type="button" class="btn btn-ghost" data-command="cancel-raise">Cancel</button>
+      <button type="submit" class="btn act act-raise" data-command="submit-raise">${verb} ${total} BB</button>
+    </div>
+  </form>`;
+}
+
+// The bet/raise sizer opens over the bottom of the table, just above the action buttons, so the
+// page never has to scroll down to it (and the table never moves).
+function raisePopup() {
+  if (S.playing || !S.raiseOpen) return '';
+  const practice = S.practice && !S.practice.feedback;
+  if (!practice && (S.whatIf || !S.hand || S.hand.complete || S.reviewReplay)) return '';
+  const bounds = activeRaiseBounds();
+  return bounds ? `<div class="raise-popup">${raiseSizingForm(bounds)}</div>` : '';
+}
+
+function continuationButtons() {
+  const { action, alternative } = S.reviewReplay;
+  if (!alternative) return '<button type="button" class="btn btn-primary" data-command="continue-hand">Continue hand →</button>';
+  const spot = S.feedback.spot;
+  const label = (choice) => {
+    if (choice.id === 'all-in') return 'all-in';
+    if (choice.id === 'fold' || choice.id === 'check' || choice.id === 'call') return choice.label?.toLowerCase() || choice.id;
+    const amount = round2((spot.heroCommitted ?? 0) + choice.size);
+    return spot.street === 'preflop' || spot.toCall > 0 ? `raise to ${amount} BB` : `bet ${amount} BB`;
+  };
+  return `<div class="line-choices" role="group" aria-label="Continue hand">
+    <button type="button" class="btn btn-ghost" data-command="continue-hand" data-line="own">Keep ${safe(label(action))}</button>
+    <button type="button" class="btn btn-primary" data-command="continue-hand" data-line="recommended">Play ${safe(label(alternative))}</button>
+  </div>`;
+}
+
+function decisionBar() {
+  const hand = S.hand;
+  if (S.playing) {
+    return '<div class="decision-bar"><button type="button" class="btn btn-ghost" data-command="skip">Skip replay</button></div>';
+  }
+  const revealed = revealedStrategy();
+  const reopenAnalysisBtn = revealed && S.analysisDismissed
+    ? `<button type="button" class="btn btn-ghost reopen-bar-btn" data-command="open-analysis">Show hand analysis${revealed.verdict ? ` (${safe(revealed.verdict)})` : ''}</button>`
+    : '';
+  const practice = S.practice && !S.practice.feedback;
+  if (!practice && (S.whatIf || !hand)) {
+    if (!hand && S.activePatternId) {
+      return `<div class="decision-bar">
+        ${reopenAnalysisBtn}
+        <button type="button" class="btn btn-primary" data-command="next-pattern">Next pattern →</button>
+        <button type="button" class="btn btn-ghost" data-command="back-to-learn">Decision graph</button>
+        <button type="button" class="btn btn-ghost" data-command="next-spot">Deal random hand</button>
+      </div>`;
+    }
+    return `<div class="decision-bar">${reopenAnalysisBtn}<button type="button" class="btn btn-primary" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? hand.complete ? 'Back to hand review' : 'Resume hand' : 'Deal a hand'}</button></div>`;
+  }
+  if (!practice && hand.complete) {
+    return `<div class="decision-bar">${reopenAnalysisBtn}<button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button></div>`;
+  }
+  if (!practice && S.reviewReplay) {
+    return `<div class="decision-bar">${reopenAnalysisBtn}${continuationButtons()}</div>`;
+  }
+  const question = S.preActDismissed && preActReady()?.list.find((entry) => entry.answerId == null);
+  if (question) {
+    return `<div class="decision-bar"><button type="button" class="btn btn-primary" data-command="open-preact">
+      ${question.type === 'equityQuestions' ? 'Equity question' : 'Range question'} →
+    </button></div>`;
+  }
+  const bounds = activeRaiseBounds();
+  const actions = buttonActions((practice ? S.result : S.realResult)?.actions ?? [], bounds);
+  const raiseOpen = S.raiseOpen && bounds;
+  // Locked buttons stay clickable so a click can point to the unanswered question.
+  const locked = preActBlocking();
+  const settling = S.decisionBeat;
+  return `<div class="decision-bar ${locked || settling ? 'is-locked' : ''}" ${settling ? 'aria-busy="true"' : ''}>
+    <div class="decision-buttons" role="group" aria-label="Your available actions${locked && !settling ? ' (answer the question first)' : ''}">${actions.map((a, i) => {
+      const isRaise = (a.play ?? a.id) === 'raise';
+      return `<button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-play="${safe(a.play ?? a.id)}" ${settling ? 'disabled' : locked ? 'aria-disabled="true"' : ''} title="${safe(a.label)} (key ${i + 1})" ${isRaise ? `aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''}` : ''}><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel(a)}${!isRaise && a.size > 0 ? `<small>${round2(a.size)} BB</small>` : ''}</button>`;
+    }).join('')}</div>
+    ${practice ? `<button type="button" class="btn btn-ghost" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? 'Back to hand' : 'Deal random hand'}</button>` : ''}
+  </div>`;
+}
+
+function raiseSizingReview(spot, meta, guide, actionLoss = 0) {
+  if (!meta) return '';
+  const committed = spot.heroCommitted ?? 0;
+  const bestSize = guide?.bestSize ?? meta.optimalSize;
+  const mine = round2(committed + meta.size);
+  const top = round2(committed + bestSize);
+  const { tone, word, loss: sizeLoss } = sizeGrade(meta, guide);
+  const evGap = sizeLoss >= 0.05 ? `−${round2(sizeLoss)} BB` : '';
+  const benchmark = guide?.source ?? (meta.method === 'constrained-equilibrium' ? 'Training estimate' : 'Imported solver sizes');
+  const range = sliderBounds(spot) ?? { minSize: meta.minSize, maxSize: meta.maxSize };
+  const ruler = guide ? `<div class="sz-track sz-ruler" aria-hidden="true">${zoneMarks(guide, range)}
+      <span class="sz-you sz-you-${tone}" style="--p:${sizePct(meta.size, range)}"></span>
+    </div>` : '';
+  return `<div class="sz-review sz-review-${tone}" aria-label="Raise size: yours ${mine} BB, best ${top} BB" title="${safe(benchmark)}">
+    <div class="sz-review-head"><strong>${word}</strong><span class="sz-legend"><span class="sz-key-you sz-you-${tone}">You ${mine} BB</span><span class="sz-key-best">★ Best ${top} BB</span></span>${evGap ? `<span class="v-ev">${evGap}</span>` : ''}</div>
+    ${ruler}
+  </div>`;
+}
+
+function feedbackBox() {
+  if (S.whatIf && !S.practice) return '';
+  const f = visibleReview();
+  if (!f) return '';
+  const mixed = S.practice?.mode === 'mix';
+  const round = mixed ? S.practice.round : null;
+  const disablePractice = S.playing || f.preparingPractice;
+  const sizeBlock = f.sizeGraded === false ? '' : raiseSizingReview(f.spot, f.result.sizingMeta, f.result.sizingGuide, f.loss ?? 0);
+  // The pre-act answers are reviewed after the action's explanation (see analysisModal).
+  const review = `${sizeBlock}<div class="decision-review-bar">
+      ${round ? `<div class="review-context"><span class="practice-reveal">${round.kind === 'same' ? 'Same spot' : `Lookalike · ${safe(round.change)}`}</span></div>` : ''}
+      <div class="review-actions" role="group" aria-label="Practice again">
+        <button type="button" class="btn ${mixed ? 'btn-ghost' : 'btn-primary'}" data-command="practice-related" ${disablePractice ? 'disabled' : ''}>Same spot</button>
+        <button type="button" class="btn ${mixed ? 'btn-primary' : 'btn-ghost'}" data-command="practice-mix" title="Half the same spot, half close lookalikes" ${disablePractice ? 'disabled' : ''}>${f.preparingPractice ? 'Finding…' : '50/50 mix'}</button>
+        ${f.result.pivotChange ? `<button type="button" class="btn btn-ghost" data-command="compare-decision" ${S.playing ? 'disabled' : ''}>Compare change</button>` : ''}
+      </div>
+      ${f.practiceNotice ? `<p class="practice-notice" role="status">${safe(f.practiceNotice)}</p>` : ''}
+    </div>`;
+  return verdictCard(f, { history: S.session.history, review });
+}
+
+// ---------- after-hand range recap ----------
+const GRID_RANKS = 'AKQJT98765432';
+
+function recapSlot() {
+  const hand = S.hand;
+  if (!hand?.complete || S.whatIf || S.practice || S.playing) return '';
+  if (hand._recap !== undefined) return hand._recap ? `<div id="hand-recap">${recapHtml(hand._recap)}</div>` : '';
+  // Working the range out takes a moment, so it fills in after the showdown animation has started.
+  if (!hand._recapQueued) {
+    hand._recapQueued = true;
+    setTimeout(() => {
+      const recap = handRecap(hand);
+      const slot = document.getElementById('hand-recap');
+      if (!slot || S.hand !== hand) return;
+      if (recap) slot.innerHTML = recapHtml(recap);
+      else slot.remove();
+    }, 650);
+  }
+  return '<div id="hand-recap"><section class="hand-recap is-loading" aria-busy="true"><p class="recap-loading">Working out the opponent’s range…</p></section></div>';
+}
+
+function recapGrid(weights, actualKey) {
+  const cells = [];
+  for (let i = 0; i < 13; i += 1) {
+    for (let j = 0; j < 13; j += 1) {
+      const a = GRID_RANKS[i];
+      const b = GRID_RANKS[j];
+      const key = i === j ? a + b : i < j ? `${a}${b}s` : `${b}${a}o`;
+      const w = weights.get(key) ?? 0;
+      cells.push(`<span class="rg-cell ${w > 0 ? 'is-in' : ''} ${key === actualKey ? 'is-actual' : ''}" style="--w:${w.toFixed(2)}" title="${key}: ${Math.round(w * 100)}%">${key}</span>`);
+    }
+  }
+  return `<div class="recap-grid" role="img" aria-label="13 by 13 grid of the opponent's range">${cells.join('')}</div>`;
+}
+
+function recapHtml(r) {
+  const canonical = (cards) => {
+    const [x, y] = cards;
+    if (x[0] === y[0]) return x[0] + y[0];
+    const [hi, lo] = GRID_RANKS.indexOf(x[0]) < GRID_RANKS.indexOf(y[0]) ? [x, y] : [y, x];
+    return `${hi[0]}${lo[0]}${x[1] === y[1] ? 's' : 'o'}`;
+  };
+  const profile = r.profile && r.profile !== 'gto' ? ` <small>(${safe(PROFILES[r.profile]?.label ?? r.profile)})</small>` : '';
+  const line = r.line.map((st) => `<li><b>${safe(st.name)}</b> ${st.moves.map(safe).join(' · ')}</li>`).join('');
+  const makeup = r.makeup.length ? `<div class="recap-makeup">${r.makeup.map((m) => `<div class="rm-row"><span>${safe(m.label)}</span><i style="--s:${(m.share * 100).toFixed(1)}%"></i><b>${Math.round(m.share * 100)}%</b></div>`).join('')}</div>` : '';
+  const actual = r.actual ? `<p class="recap-actual">Showdown: ${r.actual.cards.map((c) => cardHtml(c, { size: 'xs' })).join('')}${r.actual.hand ? ` <span>${safe(r.actual.hand)}</span>` : ''}</p>` : '';
+  const d = r.decision;
+  const decision = d ? `<div class="recap-decision">
+      <div class="rd-head">${safe(titleCase(d.street))}: ${safe(d.action)}${d.toCall > 0 ? ` (${round2(d.toCall)} BB)` : ''}</div>
+      <div class="rd-stats"><span><small>Equity</small><strong>${d.equity}%</strong></span>${d.needed != null ? `<span><small>Pot odds</small><strong>${d.needed}%</strong></span>` : ''}</div>
+      ${d.note ? `<p>${safe(d.note)}</p>` : ''}
+    </div>` : '';
+  return `<section class="hand-recap" aria-label="Opponent range recap">
+    <header class="recap-head"><h3>${safe(r.position)} range${profile}</h3><span class="recap-combos">≈${r.combos} combos</span></header>
+    <ol class="recap-line">${line}</ol>
+    ${decision}
+    <div class="recap-body">
+      ${recapGrid(r.weights, r.actual ? canonical(r.actual.cards) : null)}
+      <div class="recap-side">${actual}${makeup}</div>
+    </div>
+  </section>`;
+}
+
+function tableCaption() {
+  const v = S.whatIf ? S.spot : S.view;
+  if (!v) return '';
+  if (v.complete && S.hand?.complete) return '';
+  return v.street === 'preflop' ? 'Blinds 0.5 / 1' : `${v.street[0].toUpperCase()}${v.street.slice(1)}`;
+}
+
+function tableMarkup() {
+  const preview = S.whatIf && S.spot;
+  const view = preview ? spotView(S.spot) : S.view;
+  // Live frames are drawn against the last frame shown, so only what changed animates (deal, chips, pot, muck).
+  const prev = preview ? view : S.tablePrev;
+  const markup = renderTable(view, { openSeat: preview ? null : S.openSeat, caption: tableCaption(), showSeatTags: !preview && S.showSeatTags, preview, prev, hud: preview ? '' : hudHtml(), startStack: S.stackDepth, playbackPosition: S.playbackPosition });
+  S.renderedBoard = view.board;
+  if (!preview) {
+    if (prev !== view) tableSounds(prev, view);
+    const hero = view.seats.find((s) => s.isHero);
+    if (hero && view.complete && prev && prev.id === view.id && !prev.complete && view.winners.includes(hero.position)) requestAnimationFrame(showWinSparks);
+    S.tablePrev = view;
+  }
+  return markup;
+}
+
+function tableSounds(prev, view) {
+  if (!view) return;
+  if (!prev || prev.id !== view.id) { sfx('deal'); return; }
+  const newCards = view.board.filter((c) => !prev.board.includes(c)).length;
+  for (let i = 0; i < newCards; i += 1) sfx('card', i);
+  const bet = view.seats.some((s) => s.committed > (prev.seats.find((p) => p.position === s.position)?.committed ?? 0) + 1e-9);
+  if (bet) sfx('chip');
+  else if (view.seats.some((s) => s.lastAction?.type === 'check' && prev.seats.find((p) => p.position === s.position)?.lastAction?.type !== 'check')) sfx('check');
+  const hero = view.seats.find((x) => x.isHero)?.position;
+  if (view.complete && !prev.complete && view.winners.includes(hero)) setTimeout(() => sfx('win'), 420);
+}
+
+// Streak, best streak and session accuracy in the table's corner.
+function hudHtml() {
+  const { decisions, matched, streak } = S.session;
+  const up = streak > S.hudStreak;
+  S.hudStreak = streak;
+  const flame = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 3.5-1.5 5.2-1.5 8 0 1.4 1 2.5 2.3 2.5 1.5 0 2.4-1.2 2.2-3 2.2 1.6 3.5 4.1 3.5 6.6A6.5 6.5 0 0 1 12 22.6 6.5 6.5 0 0 1 5.5 16c0-5.2 5.2-7.4 6.5-14Z"/></svg>';
+  const accuracy = decisions ? Math.round((matched / decisions) * 100) : null;
+  const pill = streak > 0 ? `<span class="hud-streak ${streak >= 3 ? 'is-hot' : ''} ${streak >= 5 ? 'is-blazing' : ''} ${streak >= 10 ? 'is-legend' : ''} ${up ? 'is-up' : ''}" title="Streak: decisions in a row that were part of the strategy (best ${S.bestStreak})">${flame}<strong>${streak}</strong><span class="hud-best">best ${S.bestStreak}</span></span>` : '';
+  return `${pill}${accuracy == null ? '' : `<span class="hud-ring" style="--p:${accuracy}" title="${matched} of ${decisions} decisions in strategy this session">${accuracy}</span>`}`;
+}
+
+// The verdict pops over the felt during review.
+function showBurst(feedback) {
+  if (!feedback) return;
+  if (feedback.tone === 'miss') sfx(feedback.lostStreak > 1 ? 'broken' : 'miss');
+  else if (feedback.newBest && feedback.streak >= 3) sfx('best');
+  else sfx(feedback.tone === 'good' ? 'good' : 'mixed', feedback.streak);
+  requestAnimationFrame(() => {
+    if (!S.playing && visibleReview() === feedback) placeBurst(feedback);
+  });
+}
+
+function placeBurst(feedback) {
+  const table = document.querySelector('.poker-table');
+  if (!table) return;
+  const rect = table.getBoundingClientRect();
+  const wrap = document.createElement('div');
+  wrap.className = 'burst-layer verdict-burst-layer';
+  wrap.style.cssText = `position:absolute;left:${rect.left + window.scrollX}px;top:${rect.top + window.scrollY}px;width:${rect.width}px;height:${rect.height}px;pointer-events:none;z-index:60`;
+  wrap.innerHTML = verdictBurst(feedback);
+  document.body.append(wrap);
+  const shell = table.closest('.table-shell');
+  if (shell) {
+    shell.classList.remove('flash-good', 'flash-mixed', 'flash-miss');
+    void shell.offsetWidth;
+    shell.classList.add(`flash-${feedback.tone}`);
+  }
+  setTimeout(() => { wrap.remove(); shell?.classList.remove('flash-good', 'flash-mixed', 'flash-miss'); }, 1900);
+}
+
+function showWinSparks() {
+  const plate = document.querySelector('.poker-table .seat.is-hero .seat-plate');
+  if (!plate) return;
+  const rect = plate.getBoundingClientRect();
+  const wrap = document.createElement('div');
+  wrap.className = 'burst-layer';
+  wrap.style.cssText = `position:absolute;left:${rect.left + window.scrollX + rect.width / 2}px;top:${rect.top + window.scrollY}px;width:0;height:0;pointer-events:none;z-index:60`;
+  wrap.innerHTML = winSparks();
+  document.body.append(wrap);
+  setTimeout(() => wrap.remove(), 2200);
+}
+
+function soundToggle() {
+  return `<button type="button" class="button button-muted icon-only sound-toggle" data-command="toggle-sound" aria-pressed="${soundOn()}" title="${soundOn() ? 'Table sounds on (click to mute)' : 'Table sounds off (click to unmute)'}" aria-label="Table sounds"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z"/>${soundOn() ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="m17 9 5 6m0-6-5 6"/>'}</svg></button>`;
+}
+
+function popupRestoreFloatingPill() {
+  if (S.playing) return '';
+  const revealed = revealedStrategy();
+  if (revealed && S.analysisDismissed) {
+    const tone = revealed.tone ? ` tone-${safe(revealed.tone)}` : '';
+    const verdict = revealed.verdict ? `<span class="restore-verdict${tone}">${safe(revealed.verdict)}</span>` : '';
+    return `<div class="popup-restore-float">
+      <button type="button" class="popup-restore-pill is-analysis" data-command="open-analysis">
+        ${verdict}
+        <strong>Show hand analysis</strong>
+      </button>
+    </div>`;
+  }
+  return '';
+}
+
+// The hand so far as tiles (pre-act-questions.js renderActionTrail), up to the frame on screen, with
+// the price or situation (the part of the ticker after the dash) as a pill at the end.
+function actionTrailHtml() {
+  if (!S.hand) return '';
+  const log = S.hand.log;
+  const shown = S.playing ? log.length - S.frames.reduce((n, f) => n + f.entries.length, 0) : (S.reviewReplay?.logLength ?? log.length);
+  const status = S.playing || S.hand.complete ? '' : S.ticker.includes(' — ') ? S.ticker.split(' — ').at(-1) : S.ticker;
+  return renderActionTrail(log.slice(0, Math.max(0, shown)), status);
+}
+
+function tablePanelHtml() {
+  if (!S.view) return '<section class="panel table-shell"><p class="log-empty">Dealing…</p></section>';
+  const spot = S.whatIf ? S.spot : S.realSpot;
+  const live = spot && (!S.hand?.complete || S.whatIf) && !S.playing;
+  const hints = { SPR: 'Stack-to-pot ratio: effective stack divided by the pot', 'Pot odds': 'Equity needed to break even on a call' };
+  const stat = (label, value) => `<span title="${hints[label] ?? ''}"><small>${label}</small> ${value}</span>`;
+  const postflop = (spot?.board?.length ?? 0) > 0;
+  const startPot = Math.max(0.5, (spot?.pot ?? 1) - (spot?.toCall ?? 0));
+  const displaySpr = spot ? round2((spot.effectiveStack ?? 0) / startPot) : 0;
+  const metrics = live && postflop
+    ? `<div class="metrics">${stat('SPR', displaySpr)}${spot.toCall > 0 && S.result?.potOdds != null ? stat('Pot odds', `${round2(S.result.potOdds)}%`) : ''}</div>` : '';
+  const players = spot?.players ?? S.view.players;
+  const questions = preActPanel();
+  const status = S.practice?.mode === 'mix'
+    ? 'Your turn'
+    : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : S.ticker;
+  const trail = S.whatIf || S.practice ? '' : actionTrailHtml();
+  return `<section class="panel table-shell ${questions ? 'has-preact-modal' : ''}" aria-label="${players}-handed table">
+    <div id="table-host">${tableMarkup()}${questions ? `<div class="preact-modal-backdrop">${questions}</div>` : ''}${raisePopup()}</div>
+    <div class="table-status ${trail ? 'has-trail' : ''}">${trail}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
+    ${decisionBar()}
+    ${sessionStats()}
+  </section>`;
+}
+
+function logPanel() {
+  const log = S.hand?.log ?? [];
+  const logLength = S.playing ? log.length - S.frames.reduce((n, frame) => n + frame.entries.length, 0) : log.length;
+  return `<details class="panel log-panel" ${S.logOpen ? 'open' : ''}><summary>Hand log</summary>
+    <div class="log-body">${S.hand ? renderHandLog(log.slice(0, Math.max(0, logLength))) : ''}</div></details>`;
+}
+
+function solverBadgeBar(result) {
+  const meta = result?.solverMeta;
+  if (!meta) return '';
+  if (result.exact) {
+    const detail = meta.exploitabilityPct != null
+      ? `${meta.exploitabilityPct}% exploitability · ${meta.iterations} iters`
+      : result.grouped ? 'Matched node · sizes grouped' : 'Matched solver node';
+    return `<div class="solver-badge-bar" title="Solved via ${safe(result.source)}: ${safe(detail)}">
+      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>${safe(result.source)}</span>
+    </div>`;
+  }
+  if (meta.algorithm === 'DCFR') {
+    return `<div class="solver-badge-bar" title="Discounted CFR with sampled ranges and a limited action tree: ${meta.exploitabilityPct}% in-tree exploitability">
+      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>Postflop estimate</span>
+    </div>`;
+  }
+  if (meta.algorithm === 'GTO-169-Chart') {
+    return `<div class="solver-badge-bar" title="Built-in 169-hand preflop chart with estimated frequencies and EVs">
+      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>169-hand chart</span>
+    </div>`;
+  }
+  return '';
+}
+
+// Answers to the pre-act questions: this decision's while the hand is live; at the end of the hand,
+// every decision's answers from the hand, by street (so none from an earlier decision go missing).
+function answersReviewHtml() {
+  const f = visibleReview();
+  if (S.practice || !S.hand?.complete) return renderPreActReview(f?.questions);
+  const all = S.hand._answers ?? [];
+  if (all.length <= 1) return renderPreActReview(all[0]?.questions ?? f?.questions);
+  return all.map(({ street, questions }, i) => {
+    const label = street[0].toUpperCase() + street.slice(1);
+    const repeat = all.slice(0, i).filter((x) => x.street === street).length;
+    return `<div class="pq-review-street">${safe(label)}${repeat ? ` · decision ${repeat + 1}` : ''}</div>${renderPreActReview(questions, { compact: true })}`;
+  }).join('');
+}
+
+// The explanation under the verdict (hand-read.js explanationNeed): a full one when the strategy
+// mixes, when the right play is counterintuitive, or when it hinges on the opponent's range; none in
+// an obvious spot played right; just the range read in an obvious spot played wrong.
+function explanationHtml(result) {
+  const f = S.whatIf && !S.practice ? null : visibleReview();
+  const spot = f?.spot ?? S.spot;
+  const need = explanationNeed({ actions: result?.actions, factors: result?.factors, heroCards: spot?.heroCards, board: spot?.board ?? [], read: f?.read ?? null });
+  if (need.show) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor });
+  if (f?.tone === 'good') return '';
+  return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, compact: true });
+}
+
+function analysisModal(revealed) {
+  if (!revealed || S.playing) return '';
+  if (S.analysisDismissed) return '';
+  const { result, previous, deltaReason, spot } = revealed;
+  const isComplete = S.hand?.complete && !S.practice && !S.whatIf;
+  const canContinue = S.reviewReplay && !S.practice && !S.whatIf;
+  const primaryAction = canContinue
+    ? continuationButtons()
+    : isComplete
+      ? `<button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button>`
+      : S.whatIf && S.hand
+        ? `<button type="button" class="btn btn-primary" data-command="back-to-hand">${S.hand.complete ? 'Back to hand' : 'Resume hand'}</button>`
+        : '<button type="button" class="btn btn-primary" data-command="dismiss-analysis">Back to table</button>';
+  return `<div class="analysis-overlay" role="dialog" aria-modal="true" aria-label="Decision analysis">
+    <div class="analysis-modal">
+      <header class="analysis-modal-head">
+        <div class="analysis-modal-title">
+          <strong>Hand Analysis</strong>
+          ${solverBadgeBar(result)}
+        </div>
+        <div class="analysis-modal-actions">
+          <button type="button" class="btn btn-ghost" data-command="dismiss-analysis">View table</button>
+          ${primaryAction}
+        </div>
+      </header>
+      ${(() => {
+        // The layout follows the content: a column for the verdict and the folded numbers, plus a
+        // column for the explanation and one for your answers, only when there is one. On phones
+        // they stack: verdict, explanation, answers, then the numbers.
+        const explain = explanationHtml(result);
+        const answers = `${S.whatIf && !S.practice ? '' : answersReviewHtml()}${recapSlot()}`;
+        const columns = 1 + (explain ? 1 : 0) + (answers.trim() ? 1 : 0);
+        return `<div class="analysis-modal-grid layout-${columns}">
+        <div class="analysis-stack">
+          ${feedbackBox()}
+          <details class="panel mix-collapsible" ${S.mixOpen || S.editorOpen ? 'open' : ''}><summary>Action mix &amp; EV</summary>${distributionPanel(result, previous, deltaReason, { editorOpen: S.editorOpen, canEdit: !S.playing })}</details>
+          ${S.editorOpen && !S.playing ? renderScenarioEditor(spot) : ''}
+          <details class="panel ranges-collapsible" ${S.rangesOpen ? 'open' : ''}><summary>Ranges</summary><div class="ranges-collapsible-body">${renderRanges(spot)}</div></details>
+        </div>
+        ${explain ? `<div class="analysis-explain">${explain}</div>` : ''}
+        ${answers.trim() ? `<div class="analysis-modal-mid">${answers}</div>` : ''}
+      </div>`;
+      })()}
+    </div>
+  </div>`;
+}
+
+function workspace() {
+  if (S.mode === 'graph') {
+    const personal = buildPersonalGraph(S.drillHistory, [...S.profileHands, ...S.trainingHands]);
+    const tabs = `<div class="kg-view-switch" role="tablist" aria-label="Decision graph views">
+      <button type="button" role="tab" class="kg-view-tab${S.graphView === 'learn' ? ' is-active' : ''}" data-graph-view="learn" aria-selected="${S.graphView === 'learn'}">Study</button>
+      <button type="button" role="tab" class="kg-view-tab${S.graphView === 'my' ? ' is-active' : ''}" data-graph-view="my" aria-selected="${S.graphView === 'my'}">My play</button>
+      <button type="button" role="tab" class="kg-view-tab${S.graphView === 'map' ? ' is-active' : ''}" data-graph-view="map" aria-selected="${S.graphView === 'map'}">Map</button>
+    </div>`;
+    let body = '';
+    if (S.graphView === 'learn') {
+      body = renderPatternLesson({ personal, nodeId: S.learnNodeId, stackDepth: S.stackDepth, solver: activeSolver() });
+    } else if (S.graphView === 'my') {
+      body = renderKnowledgeGraph(S.spot ?? createSpot(getSpots()[0].id), getSpots(), {
+        filters: S.graphFilters,
+        selectedId: S.graphSelected,
+        personal,
+        showAll: S.graphShowAll,
+        stackDepth: S.stackDepth,
+        solver: activeSolver(),
+      });
+    } else {
+      body = renderGraph(null, null, { players: S.players, solver: activeSolver() });
+    }
+    return `${tabs}${body}`;
+  }
+  if (S.mode === 'profile') {
+    const sampleLoaded = !S.profileHands.length && S.sampleHands.length > 0;
+    const combinedHands = sampleLoaded ? S.sampleHands : [...S.profileHands, ...S.trainingHands];
+    const summary = profileSummaryEvidence();
+    const summaryKey = JSON.stringify(summary);
+    return renderProfile(analyzeProfile(combinedHands, S.drillHistory), {
+      activeSiteGuide: S.activeSiteGuide,
+      uploadedFiles: S.profileFiles,
+      uploadedCount: S.profileHands.length,
+      olderImports: S.profileHands.some(hand =>
+        (hand.importVersion ?? 0) < HAND_HISTORY_IMPORT_VERSION
+        && ['ACR / WPN', 'Ignition / Bovada', '888poker', 'PartyPoker', 'PokerNow'].includes(hand.site)),
+      heroFilter: S.heroFilter,
+      copiedPath: S.copiedPath,
+      uploadNotice: S.uploadNotice,
+      importing: S.importing,
+      sampleLoaded,
+      recommendation: nextProfileDrill(S.profileHands, S.drillHistory),
+      practiceLoading: S.profilePracticeLoading,
+      practiceNotice: S.profilePracticeNotice,
+      siteGuideOs: S.siteGuideOs,
+      siteGuideOpen: S.siteGuideOpen,
+      profileTab: S.profileTab,
+      showAllLeaks: S.showAllLeaks,
+      importOpen: S.importOpen,
+      summary,
+      summaryAi: {
+        provider: profileAiSource(),
+        saved: S.profileAiSaved?.key === summaryKey ? S.profileAiSaved : null,
+        task: S.profileAiTask?.key === summaryKey ? S.profileAiTask : null,
+        notice: S.profileAiNotice?.key === summaryKey ? S.profileAiNotice.text : '',
+      },
+    });
+  }
+  const revealed = revealedStrategy();
+  const reopenBtn = revealed && !S.playing && S.analysisDismissed
+    ? '<button type="button" class="button button-muted" data-command="open-analysis">Analysis</button>'
+    : '';
+  return `${roomHeader(S.mode, `${reopenBtn}${soundToggle()}`)}
+    <div class="training-grid is-solo">
+      <div class="training-primary">${tablePanelHtml()}${logPanel()}</div>
+    </div>
+    ${analysisModal(revealed)}`;
+}
+
+function settingsDialog() {
+  const seatPositions = positionsFor(S.players);
+  const allSame = new Set(seatPositions.map(profileFor)).size === 1 ? profileFor(seatPositions[0]) : 'mixed';
+  const depths = [...new Set([40, 100, 200, S.stackDepth])].sort((x, y) => x - y);
+  return `<dialog class="explorer-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <header class="explorer-dialog-header">
+      <h2 id="settings-title">Settings</h2>
+      <button class="explorer-close" type="button" data-command="close-settings" aria-label="Close settings">×</button>
+    </header>
+    <div class="explorer-dialog-content">
+      <fieldset class="explorer-fields"><legend>Table</legend>
+        <div class="explorer-field-grid settings-table-grid">
+          <label class="explorer-field"><span>Seats</span><select data-setting="players">${Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i).map((n) => `<option value="${n}" ${n === S.players ? 'selected' : ''}>${n === 2 ? 'Heads-up (2)' : n === 6 ? '6-max' : n === 9 ? '9-handed' : `${n}-handed`}</option>`).join('')}</select></label>
+          <label class="explorer-field"><span>Stack</span><select data-setting="stackDepth">${depths.map((v) => `<option value="${v}" ${v === S.stackDepth ? 'selected' : ''}>${v} BB</option>`).join('')}</select></label>
+          <label class="explorer-field"><span>Opponents</span><select data-setting="profiles">
+            ${PROFILE_IDS.map((id) => `<option value="${id}" ${allSame === id ? 'selected' : ''}>${id === 'gto' ? 'Balanced (GTO)' : `All ${safe(PROFILES[id].label)}`}</option>`).join('')}
+            <option value="random" ${allSame === 'mixed' ? 'selected' : ''}>${allSame === 'mixed' ? 'Mixed table' : 'Random mix'}</option>
+          </select></label>
+          <label class="explorer-field"><span>Speed</span><select data-setting="speed">
+            ${[[800, 'Slow'], [480, 'Normal'], [240, 'Fast'], [0, 'Instant']].map(([v, l]) => `<option value="${v}" ${replaySpeed() === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select></label>
+        </div>
+        <label class="settings-checkbox"><input type="checkbox" data-setting="fourColorDeck" ${S.fourColorDeck ? 'checked' : ''}><span>4-color deck (blue ♦, green ♣)</span></label>
+      </fieldset>
+      <fieldset class="explorer-fields"><legend>Mid-hand prompts</legend>
+        ${QUESTION_TYPES.map((t) => `<label class="settings-checkbox"><input type="checkbox" data-question-setting="${safe(t.id)}" ${S.questions[t.id] ? 'checked' : ''}><span>${safe(t.label)}</span></label>`).join('')}
+      </fieldset>
+      <details class="settings-advanced">
+        <summary>Advanced &amp; solver</summary>
+        <div class="settings-advanced-body">
+          <fieldset class="explorer-fields"><legend>Solver dataset</legend>
+            <p class="settings-copy">${S.solver ? `${safe(S.solverName)} (active)` : `${SOLVER_SOURCE} (turn/river HU) · DCFR (flop/multiway) · 169-hand preflop`}</p>
+            <div class="settings-row">
+              <label class="btn btn-ghost">${icon('plus', 14)} Import JSON<input type="file" accept=".json,application/json" data-solver-file hidden></label>
+              <button type="button" class="btn btn-ghost" data-command="load-example">Load example</button>
+              ${S.solver ? '<button type="button" class="btn btn-ghost" data-command="clear-solver">Reset</button>' : ''}
+            </div>
+          </fieldset>
+          <fieldset class="explorer-fields"><legend>Coaching endpoint</legend>
+            <div class="settings-row"><label class="explorer-field settings-grow"><input type="url" placeholder="https://your-server.example/coach" value="${safe(S.coachEndpoint)}" data-coach-endpoint aria-label="Coaching endpoint URL"></label><button type="button" class="btn btn-ghost" data-command="save-coach">Save</button></div>
+          </fieldset>
+          <p class="settings-copy">GNU AGPL v3 · Built on <a href="https://github.com/b-inary/postflop-solver" target="_blank" rel="noopener">postflop-solver</a> · <a href="${SOURCE_CODE_URL}" download>Source</a></p>
+        </div>
+      </details>
+      ${S.settingsNote ? `<p class="explorer-editor-message" role="status">${safe(S.settingsNote)}</p>` : ''}
+    </div>
+    <footer class="explorer-dialog-footer"><button class="explorer-done" type="button" data-command="close-settings">Done</button></footer>
+  </dialog>`;
+}
+
+// The analysis popup's buttons (Continue, Next hand, View table) sit exactly where the action
+// buttons are under it, so the mouse hardly moves between acting and continuing (desktop layout;
+// polish.css "Analysis popup placement" uses --act-cx / --act-top).
+function placePopupActions() {
+  const overlay = document.querySelector('.analysis-overlay');
+  const bar = document.querySelector('.table-shell .decision-bar');
+  if (!overlay || !bar) return;
+  const r = bar.getBoundingClientRect();
+  if (!r.width || window.innerWidth < 921 || window.innerHeight < 561) { overlay.classList.remove('has-docked-actions'); return; }
+  overlay.style.setProperty('--act-cx', `${Math.round(r.left + r.width / 2)}px`);
+  overlay.style.setProperty('--act-top', `${Math.round(r.top)}px`);
+  overlay.classList.add('has-docked-actions');
+}
+
+function render({ animate = true } = {}) {
+  const el = root();
+  if (!el) return;
+  const y = window.scrollY;
+  const active = document.activeElement;
+  const field = active?.closest('#scenario-editor') ? active.dataset.field : null;
+  const rangeHand = active?.dataset.rangeHand;
+  const rangeSide = active?.dataset.rangeSide;
+  const closedGroups = [...el.querySelectorAll('#scenario-editor details:not([open])')].map((group) => group.dataset.editorGroup);
+  const openGroups = [...el.querySelectorAll('#scenario-editor details[open]')].map((group) => group.dataset.editorGroup);
+  const editorScroll = el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTop;
+  el.innerHTML = `<div class="app-shell${S.fourColorDeck ? ' four-color-deck' : ''}">
+    ${sidebar(S.mode, S.players)}
+    <div class="app-main">
+      <main id="workspace" class="workspace" tabindex="-1">${workspace()}</main>
+    </div>
+  </div>
+  ${settingsDialog()}`;
+  window.scrollTo(0, y);
+  if (S.settingsOpen) el.querySelector('#settings-dialog')?.showModal();
+  for (const group of closedGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.removeAttribute('open');
+  for (const group of openGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.setAttribute('open', '');
+  if (editorScroll) el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTo(0, editorScroll);
+  if (field) el.querySelector(`#scenario-editor [data-field="${CSS.escape(field)}"]`)?.focus({ preventScroll: true });
+  if (rangeHand && rangeSide) el.querySelector(`[data-range-hand="${CSS.escape(rangeHand)}"][data-range-side="${CSS.escape(rangeSide)}"]`)?.focus({ preventScroll: true });
+  el.querySelector('#settings-dialog')?.addEventListener('close', () => { S.settingsOpen = false; });
+  el.querySelector('[data-study-spot]')?.addEventListener('toggle', (event) => {
+    if (event.currentTarget.open) solveStudy(event.currentTarget);
+  }, { once: true });
+  animateBars(animate);
+  placePopupActions();
+  if (S.mode === 'graph' && S.graphView === 'my') requestAnimationFrame(() => drawGraphEdges(el));
+}
+
+function renderTableOnly() {
+  const host = document.getElementById('table-host');
+  if (!host) return render({ animate: false });
+  host.innerHTML = tableMarkup();
+  const ticker = document.querySelector('.ticker');
+  if (ticker) ticker.textContent = S.ticker;
+  const trail = document.querySelector('.table-status .action-trail');
+  if (trail) trail.outerHTML = actionTrailHtml() || '<div class="action-trail"></div>';
+  const log = document.querySelector('.log-body');
+  if (log && S.hand) {
+    const length = S.hand.log.length - S.frames.reduce((n, f) => n + f.entries.length, 0);
+    log.innerHTML = renderHandLog(S.hand.log.slice(0, Math.max(0, length)));
+  }
+}
+
+function animateBars(animate) {
+  const segments = document.querySelectorAll('#app-root .meter-segment[data-width]');
+  const settle = () => segments.forEach((s) => { s.style.width = `${s.dataset.width}%`; });
+  if (animate) requestAnimationFrame(() => requestAnimationFrame(settle)); else settle();
+  document.querySelectorAll('#app-root [data-distribution-action]').forEach((row) => {
+    const { frequency: now, priorFrequency: was } = row.dataset;
+    row.style.setProperty('--freq', `${animate ? was : now}%`);
+    if (animate) requestAnimationFrame(() => requestAnimationFrame(() => row.style.setProperty('--freq', `${now}%`)));
+  });
+}
+
+// ---------- settings ----------
+function useSolver(dataset) {
+  try {
+    S.solver = createDatasetProvider(dataset);
+    S.solverName = dataset.name ?? 'Imported solver';
+    S.settingsNote = `Loaded ${S.solverName}. It applies wherever a record matches the exact node.`;
+    if (S.realSpot) compute(S.realSpot, `Solver dataset loaded: ${S.solverName}`);
+  } catch (error) {
+    S.settingsNote = error.message;
+  }
+  render();
+}
+
+function setRoom(mode, { initial = false } = {}) {
+  stopPlayback();
+  if (!initial && S.mode !== mode) S.replaySpeedOverride = null;
+  S.mode = mode;
+  S.reviewReplay = null;
+  S.editorOpen = false;
+  S.practice = null;
+  S.rangesOpen = false;
+  if (ROOMS.includes(mode)) {
+    S.room = mode;
+    syncUrl();
+    startHand();
+    return;
+  }
+  syncUrl();
+  render({ animate: false });
+}
+
+function syncUrl() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', S.mode);
+    if (S.replaySpeedOverride === null) url.searchParams.delete('speed');
+    window.history.replaceState(null, '', url);
+  } catch { /* ignore */ }
+}
+
+function setAllProfiles(value) {
+  const seats = positionsFor(MAX_PLAYERS);
+  S.profiles = Object.fromEntries(seats.map((p) => [p, value === 'random' ? PROFILE_IDS[Math.floor(Math.random() * PROFILE_IDS.length)] : value]));
+  saveSettings();
+  if (S.hand) for (const seat of S.hand.seats) if (!seat.isHero) seat.profile = profileFor(seat.position);
+  if (S.view) for (const seat of S.view.seats) if (!seat.isHero) seat.profile = profileFor(seat.position);
+}
+
+// A table picture for a fixed study spot (from the Decision Graph): active seats live, others folded.
+function spotView(spot) {
+  const seatsOrder = positionsFor(spot.players);
+  const heroIdx = seatsOrder.indexOf(spot.heroPosition);
+  const oppIdx = seatsOrder.indexOf(spot.opponentPosition);
+  const activeSet = new Set(spot.activePositions?.length ? spot.activePositions : [spot.heroPosition, spot.opponentPosition]);
+  const firstIn = spot.street === 'preflop' && spot.spotType === 'rfi';
+  const heroCommitted = spot.heroCommitted ?? preflopCommitted(spot);
+  const facingWager = !firstIn && spot.toCall > 0;
+  const opponentCommitted = facingWager ? heroCommitted + spot.toCall : 0;
+  const streetStack = spot.effectiveStack + heroCommitted;
+  return {
+    players: spot.players, street: spot.street, board: [...spot.board], pot: spot.pot, potTotal: spot.pot,
+    toAct: spot.heroPosition, complete: false, winners: [], showdown: null,
+    seats: seatsOrder.map((position, idx) => {
+      const isHero = position === spot.heroPosition;
+      const yetToActPreflop = spot.street === 'preflop' && idx > heroIdx && (firstIn || (oppIdx >= 0 && oppIdx < heroIdx));
+      const live = isHero || activeSet.has(position) || yetToActPreflop;
+      const blindAmount = position === 'BB' ? 1 : (position === 'SB' || (spot.players === 2 && position === 'BTN')) ? 0.5 : 0;
+      const blindCommitted = spot.street === 'preflop' ? blindAmount : 0;
+      const committed = isHero ? heroCommitted : position === spot.opponentPosition && facingWager ? opponentCommitted : live ? blindCommitted : 0;
+      return {
+        position, isHero, profile: isHero ? null : profileFor(position),
+        stack: live ? Math.max(0, round2(streetStack - committed)) : round2(spot.stackDepth - blindAmount),
+        committed, folded: !live, allIn: live && streetStack <= committed,
+        lastAction: !live ? { type: 'fold', label: 'Fold', amount: 0 } : position === spot.opponentPosition && facingWager ? { type: 'bet', label: `${spot.street === 'preflop' ? 'Raise' : 'Bet'} ${round2(opponentCommitted)}`, amount: opponentCommitted } : null,
+        cards: isHero ? [...spot.heroCards] : ['As', 'Ks'],
+      };
+    }),
+  };
+}
+
+// ---------- events ----------
+function launchGraphPractice(spot, patternId = null, practice = { feedback: null }) {
+  stopPlayback();
+  S.activePatternId = patternId;
+  if (patternId) {
+    S.learnNodeId = patternId;
+    S.graphSelected = patternId;
+  }
+  S.mode = spot.mode;
+  S.room = spot.mode;
+  S.hand = null;
+  S.feedback = null;
+  S.reviewReplay = null;
+  S.practice = practice;
+  S.ticker = practice.mode === 'mix' ? '' : spot.title;
+  S.result = null;
+  compute(spot);
+  S.view = spotView(spot);
+  S.whatIf = true;
+  syncUrl();
+  render();
+}
+
+function seenProfileSpots(id) {
+  if (!id) return new Set();
+  return new Set(S.drillHistory.filter((attempt) => attempt.profileDrill === id).map((attempt) => attempt.practiceKey));
+}
+
+async function launchProfilePractice(id) {
+  if (S.profilePracticeLoading || nextProfileDrill(S.profileHands, S.drillHistory)?.id !== id) return;
+  S.profilePracticeLoading = true;
+  S.profilePracticeNotice = '';
+  render({ animate: false });
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  try {
+    if (S.mode !== 'profile') return;
+    let provider = S.solver;
+    if (id === 'river-bet') {
+      const response = await fetch('./data/solver-drills/river-100bb.json');
+      if (!response.ok) throw new Error('River dataset unavailable');
+      provider = createDatasetProvider(await response.json());
+    }
+    if (S.mode !== 'profile' || nextProfileDrill(S.profileHands, S.drillHistory)?.id !== id) return;
+    const anchor = profileDrillSpot(id);
+    const mix = createPracticeMix(anchor, null, provider);
+    if (!mix || (id === 'river-bet' && !mix.provider)) throw new Error('Mixed deck unavailable');
+    const round = nextMixedSpot(mix, anchor, Math.random, seenProfileSpots(id));
+    launchGraphPractice(round.spot, null, { feedback: null, anchor, pivot: null, mode: 'mix', mix, round, profileDrill: id });
+    document.querySelector('.decision-buttons [data-play]')?.focus({ preventScroll: true });
+  } catch {
+    S.profilePracticeNotice = 'Could not load this drill. Try again.';
+  } finally {
+    S.profilePracticeLoading = false;
+    if (S.mode === 'profile') render({ animate: false });
+  }
+}
+
+function onClick(event) {
+  const t = event.target instanceof Element ? event.target : null;
+  if (!t) return;
+  const el = (sel) => t.closest(sel);
+
+  if (el('[data-mode]')) {
+    const mode = el('[data-mode]').dataset.mode;
+    if (ROOMS.includes(mode) && !S.profileHands.length) writeStoredJson(STORAGE_PRACTICE_FIRST, true);
+    return setRoom(mode);
+  }
+  if (el('[data-profile-drill]')) return launchProfilePractice(el('[data-profile-drill]').dataset.profileDrill);
+  if (el('[data-preact-answer]')) return answerPreAct(el('[data-preact-answer]').dataset.preactAnswer);
+  if (el('[data-size-preset]')) return applySizePreset(Number(el('[data-size-preset]').dataset.sizePreset));
+  if (el('[data-play]')) return play(el('[data-play]').dataset.play);
+  if (el('[data-set-profile]')) {
+    const b = el('[data-set-profile]');
+    S.profiles = { ...S.profiles, [b.dataset.setProfile]: b.dataset.profile };
+    saveSettings();
+    if (S.hand) for (const seat of S.hand.seats) if (seat.position === b.dataset.setProfile && !seat.isHero) seat.profile = b.dataset.profile;
+    if (S.view) for (const seat of S.view.seats) if (seat.position === b.dataset.setProfile && !seat.isHero) seat.profile = b.dataset.profile;
+    S.openSeat = null;
+    S.ticker = `${b.dataset.setProfile} now plays as ${PROFILES[b.dataset.profile].label}. It takes effect from its next action.`;
+    return render({ animate: false });
+  }
+  if (el('[data-seat-menu]')) {
+    const pos = el('[data-seat-menu]').dataset.seatMenu;
+    S.openSeat = S.openSeat === pos ? null : pos;
+    if (S.openSeat) { S.raiseOpen = false; S.raiseSize = null; }
+    return S.playing ? renderTableOnly() : render({ animate: false });
+  }
+  if (S.openSeat && !el('.profile-pop')) { S.openSeat = null; render({ animate: false }); }
+  if (el('.log-panel > summary')) { S.logOpen = !el('.log-panel').open; return; }
+  if (el('.ranges-collapsible > summary')) { S.rangesOpen = !el('.ranges-collapsible').open; return; }
+  if (el('.mix-collapsible > summary')) { S.mixOpen = !el('.mix-collapsible').open; return; }
+  if (el('.guide-disclosure > summary')) { S.siteGuideOpen = !el('.guide-disclosure').open; return; }
+  if (el('.decision-review > summary')) { S.reviewOpen = !el('.decision-review').open; return; }
+  if (el('[data-profile-os]')) { S.siteGuideOs = el('[data-profile-os]').dataset.profileOs; S.copiedPath = ''; return render({ animate: false }); }
+  if (el('[data-profile-tab]')) { S.profileTab = el('[data-profile-tab]').dataset.profileTab; return render({ animate: false }); }
+  if (el('[data-close-editor]')) {
+    S.editorOpen = false;
+    render({ animate: false });
+    document.querySelector('.scenario-trigger')?.focus({ preventScroll: true });
+    return;
+  }
+  if (el('[data-range-hand]')) {
+    const spot = revealedStrategy()?.spot;
+    if (!spot) return;
+    const b = el('[data-range-hand]');
+    const side = b.dataset.rangeSide;
+    const key = `${side}RangeWeights`;
+    const band = Number(b.dataset.weight ?? 0);
+    const steps = [0, 0.25, 0.5, 0.75, 1];
+    const next = steps[(Math.min(band, 4) + 1) % steps.length];
+    return whatIf({ [key]: { ...(spot[key] ?? {}), [b.dataset.rangeHand]: next } }, `${side === 'hero' ? 'Hero' : 'Opponent'} range: ${b.dataset.rangeHand} set to ${next * 100}%`);
+  }
+  if (el('[data-range-reset]')) return whatIf({ [`${el('[data-range-reset]').dataset.rangeReset}RangeWeights`]: {} }, 'Range reset');
+  if (el('[data-profile-site]')) { S.activeSiteGuide = el('[data-profile-site]').dataset.profileSite; S.copiedPath = ''; return render({ animate: false }); }
+  if (el('[data-copy-path]')) {
+    const path = el('[data-copy-path]').dataset.copyPath;
+    navigator.clipboard?.writeText?.(path).catch(() => {});
+    S.copiedPath = path;
+    return render({ animate: false });
+  }
+  if (el('[data-replay-hand]')) return replayHandInTrainer(el('[data-replay-hand]').dataset.replayHand);
+  if (el('[data-graph-view]')) {
+    S.graphView = el('[data-graph-view]').dataset.graphView;
+    return render({ animate: false });
+  }
+  if (el('[data-learn-chapter]')) {
+    const ch = el('[data-learn-chapter]').dataset.learnChapter;
+    const personal = buildPersonalGraph(S.drillHistory, [...S.profileHands, ...S.trainingHands]);
+    const chNodes = GRAPH_NODES.filter((n) => n.chapter === ch);
+    const nextNode = chNodes.find((n) => personal.nodeStats[n.id]?.status === 'leak')
+      ?? chNodes.find((n) => personal.nodeStats[n.id]?.status === 'unseen')
+      ?? chNodes[0];
+    if (nextNode) S.learnNodeId = nextNode.id;
+    return render({ animate: false });
+  }
+  if (el('[data-graph-toggle-all]')) {
+    S.graphShowAll = !S.graphShowAll;
+    return render({ animate: false });
+  }
+  if (S.mode === 'graph' && S.graphView === 'map' && graphClick(event.target)) return render({ animate: false });
+  if (el('[data-graph-filter]')) {
+    const b = el('[data-graph-filter]');
+    S.graphFilters = { ...S.graphFilters, [b.dataset.graphFilter]: b.dataset.graphValue };
+    const filtered = filterGraph(S.graphFilters);
+    if (!filtered.visibleIds.has(S.graphSelected)) S.graphSelected = filtered.nodes[0]?.id ?? '';
+    return render({ animate: false });
+  }
+  if (el('[data-graph-reset]')) {
+    S.graphFilters = { players: 'all', potType: 'all', position: 'all' };
+    if (!S.graphSelected) S.graphSelected = 'pf-rfi';
+    return render({ animate: false });
+  }
+  if (el('[data-graph-select]')) {
+    const btn = el('[data-graph-select]');
+    const nextId = btn.dataset.graphSelect;
+    S.graphSelected = nextId;
+    if ((btn.classList.contains('kg-jump') || btn.classList.contains('kg-delta-chip')) && !filterGraph(S.graphFilters).visibleIds.has(nextId)) {
+      S.graphFilters = { players: 'all', potType: 'all', position: 'all' };
+    }
+    render({ animate: false });
+    document.querySelector('.kg-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  if (el('[data-graph-launch]')) {
+    const nodeId = el('[data-graph-launch]').dataset.graphLaunch;
+    return launchGraphPractice(buildSpotFromGraphNode(nodeId, S.stackDepth), nodeId);
+  }
+  if (el('[data-map-practice]')) {
+    const spotId = el('[data-map-practice]').dataset.mapPractice;
+    return launchGraphPractice(updateSpot(createSpot(spotId), { players: S.players }));
+  }
+  if (el('[data-spot]') && (S.mode === 'graph' || S.mode === 'profile')) {
+    const spot = getSpots().find((s) => s.id === el('[data-spot]').dataset.spot);
+    if (!spot) return;
+    return launchGraphPractice(updateSpot(createSpot(spot.id), { players: S.players }));
+  }
+
+  const cmd = el('[data-command]')?.dataset.command;
+  switch (cmd) {
+    case 'next-spot': S.activePatternId = null; startHand(); break;
+    case 'next-pattern':
+      S.learnNodeId = getNextPatternId(S.activePatternId || S.learnNodeId || 'pf-rfi');
+      S.activePatternId = null;
+      S.mode = 'graph';
+      S.graphView = 'learn';
+      syncUrl();
+      render({ animate: false });
+      break;
+    case 'back-to-learn':
+      S.mode = 'graph';
+      S.graphView = 'learn';
+      syncUrl();
+      render({ animate: false });
+      break;
+    case 'skip': skipPlayback(); break;
+    case 'continue-hand': continueHand(el('[data-command]').dataset.line); break;
+    case 'scenario':
+      if (revealedStrategy() && !S.playing) {
+        S.editorOpen = !S.editorOpen;
+        render({ animate: false });
+        if (S.editorOpen) document.getElementById('scenario-editor')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        document.querySelector(S.editorOpen ? '#scenario-editor-title' : '.scenario-trigger')?.focus({ preventScroll: true });
+      }
+      break;
+    case 'practice-related': S.analysisDismissed = false; practiceAnother('same'); break;
+    case 'practice-mix': S.analysisDismissed = false; practiceAnother('mix'); break;
+    case 'compare-decision': S.analysisDismissed = false; compareDecision(); break;
+    case 'back-to-hand': S.analysisDismissed = false; backToHand(); break;
+    case 'cancel-raise': toggleRaise(false); break;
+    case 'submit-raise': event.preventDefault(); submitRaise(); break;
+    case 'dismiss-analysis': S.analysisDismissed = true; render({ animate: false }); break;
+    case 'open-analysis': S.analysisDismissed = false; render({ animate: false }); break;
+    case 'dismiss-preact': S.preActDismissed = true; render({ animate: false }); break;
+    case 'open-preact': S.preActDismissed = false; render({ animate: false }); break;
+    case 'settings': S.settingsOpen = true; S.settingsNote = ''; render({ animate: false }); break;
+    case 'close-settings': S.settingsOpen = false; document.getElementById('settings-dialog')?.close(); break;
+    case 'load-sample-hands':
+      fetch('./data/sample-hands/sample-6max-session.txt').then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+        .then((text) => {
+          if (S.profileHands.length) return;
+          S.sampleHands = parseHandHistory(text).hands;
+          try { sessionStorage.setItem('rangelab.sampleLoaded', '1'); } catch { /* ignore */ }
+          S.uploadNotice = null;
+          render({ animate: false });
+        })
+        .catch((e) => { S.uploadNotice = { type: 'error', text: `Could not load sample session: ${e.message}` }; render({ animate: false }); });
+      break;
+    case 'clear-profile-hands':
+      S.profileHands = []; S.profileFiles = []; S.sampleHands = [];
+      try { sessionStorage.removeItem('rangelab.sampleLoaded'); } catch { /* ignore */ }
+      clearProfileAi();
+      S.uploadNotice = { type: 'ok', text: 'Cleared imported hand history files.' };
+      writeStoredJson(STORAGE_HANDS_KEY, []); writeStoredJson(STORAGE_FILES_KEY, []);
+      render({ animate: false });
+      break;
+    case 'toggle-sound':
+      setSound(!soundOn());
+      if (soundOn()) sfx('chip');
+      render({ animate: false });
+      break;
+    case 'toggle-all-leaks':
+      S.showAllLeaks = !S.showAllLeaks;
+      render({ animate: false });
+      break;
+    case 'clear-drill-stats':
+      S.drillHistory = []; S.trainingHands = [];
+      clearProfileAi();
+      writeStoredJson(STORAGE_DRILLS_KEY, []); writeStoredJson(STORAGE_TRAINING_HANDS_KEY, []);
+      render({ animate: false });
+      break;
+    case 'generate-profile-ai': requestProfileAi(); break;
+    case 'profile-ai-settings': {
+      S.settingsOpen = true;
+      S.settingsNote = '';
+      render({ animate: false });
+      const endpoint = document.querySelector('[data-coach-endpoint]');
+      const advanced = endpoint?.closest('details');
+      if (advanced) advanced.open = true;
+      endpoint?.focus();
+      break;
+    }
+    case 'cancel-profile-ai':
+      S.profileAiTask?.controller.abort();
+      S.profileAiTask = null;
+      render({ animate: false });
+      break;
+    case 'load-example':
+      fetch('./data/solver-examples/example-dataset.json').then((r) => r.json()).then(useSolver).catch((e) => { S.settingsNote = e.message; render(); });
+      break;
+    case 'clear-solver':
+      S.solver = null; S.solverName = ''; S.settingsNote = 'Back to the training estimate.';
+      if (S.realSpot) compute(S.realSpot, 'Switched to the training estimate');
+      render();
+      break;
+    case 'save-coach': {
+      const url = document.querySelector('[data-coach-endpoint]')?.value.trim() ?? '';
+      try {
+        S.coach = url ? createCoachingProvider(url) : null;
+        S.coachEndpoint = url;
+        S.settingsNote = url ? 'Coaching endpoint saved.' : 'Coaching endpoint removed.';
+        saveSettings();
+        requestCoaching();
+      } catch (error) { S.settingsNote = error.message; }
+      render({ animate: false });
+      break;
+    }
+    default: break;
+  }
+}
+
+function onChange(event) {
+  const t = event.target;
+  if (!(t instanceof HTMLElement)) return;
+  if (t.matches('[data-learn-spot]')) {
+    S.learnNodeId = t.value;
+    render({ animate: false });
+    document.querySelector('[data-learn-spot]')?.focus({ preventScroll: true });
+    return;
+  }
+  if (t.matches('[data-setting]')) {
+    const key = t.dataset.setting;
+    if (key === 'players') { S.players = Number(t.value); saveSettings(); if (ROOMS.includes(S.mode)) startHand(); else render({ animate: false }); }
+    if (key === 'stackDepth') { S.stackDepth = Number(t.value); saveSettings(); if (ROOMS.includes(S.mode)) startHand(); else render({ animate: false }); }
+    if (key === 'profiles') { setAllProfiles(t.value); render({ animate: false }); }
+    if (key === 'speed') {
+      S.speed = Number(t.value);
+      S.replaySpeedOverride = null;
+      syncUrl();
+      saveSettings();
+    }
+    if (key === 'showSeatTags' && t instanceof HTMLInputElement) { S.showSeatTags = t.checked; saveSettings(); render({ animate: false }); }
+    if (key === 'fourColorDeck' && t instanceof HTMLInputElement) { S.fourColorDeck = t.checked; saveSettings(); render({ animate: false }); }
+    return;
+  }
+  if (t.matches('[data-question-setting]') && t instanceof HTMLInputElement) {
+    S.questions = { ...S.questions, [t.dataset.questionSetting]: t.checked };
+    saveSettings();
+    // Switching a question type off takes effect at once; switching it on applies from the next decision.
+    const p = preActCurrent();
+    if (p) {
+      p.list = p.list.filter((q) => S.questions[q.type]);
+      if (!p.list.length && p.status === 'ready') S.preAct = null;
+      if (!Object.values(S.questions).some(Boolean)) S.preAct = null;
+    }
+    render({ animate: false });
+    return;
+  }
+  if (t.matches('[data-seat-profile-select]')) {
+    const pos = t.dataset.seatProfileSelect;
+    S.profiles = { ...S.profiles, [pos]: t.value };
+    saveSettings();
+    if (S.hand) for (const seat of S.hand.seats) if (seat.position === pos && !seat.isHero) seat.profile = t.value;
+    if (S.view) for (const seat of S.view.seats) if (seat.position === pos && !seat.isHero) seat.profile = t.value;
+    render({ animate: false });
+    return;
+  }
+  if (t.id === 'hand-history-input' && t instanceof HTMLInputElement) {
+    handleFileListUpload(t.files);
+    t.value = '';
+    return;
+  }
+  if (t.matches('[data-solver-file]')) {
+    t.files?.[0]?.text().then((text) => useSolver(JSON.parse(text))).catch((e) => { S.settingsNote = `Could not read that file: ${e.message}`; render(); });
+    return;
+  }
+  const field = t.dataset.field;
+  if (!field) return;
+  const inEditor = Boolean(t.closest('#scenario-editor'));
+  if (inEditor && t instanceof HTMLInputElement) {
+    clearTimeout(S.scenarioInputTimer);
+    if (!t.value || !t.validity.valid) return;
+  }
+  if (!inEditor && field === 'stackDepth') { S.stackDepth = Number(t.value); saveSettings(); startHand(); return; }
+  if (!inEditor && field === 'players') { S.players = Number(t.value); saveSettings(); startHand(); return; }
+  const spot = revealedStrategy()?.spot;
+  if (!inEditor || !S.editorOpen || !spot) return;
+  const [base, index] = field.split('.');
+  let patch;
+  if (index !== undefined) {
+    const list = [...spot[base]];
+    list[Number(index)] = base === 'betSizes' ? Number(t.value) : t.value;
+    patch = { [base]: list };
+  } else if (['heroPosition', 'opponentPosition', 'texture', 'heroRange', 'opponentRange'].includes(field)) {
+    if (t.value === 'custom') return;
+    patch = { [field]: t.value };
+  } else {
+    const value = Number(t.value);
+    if (!Number.isFinite(value)) return;
+    patch = { [field]: value };
+  }
+  const label = field.startsWith('heroCards') ? `Hero card set to ${cardText(t.value)}` : field.startsWith('board') ? `Board card set to ${cardText(t.value)}` : `${field.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())} set to ${t.value}`;
+  whatIf(patch, label);
+}
+
+// ---------- Player Profile room ----------
+function profileSummaryEvidence() {
+  return buildProfileSummary({ imported: S.profileHands, simulated: S.trainingHands, drills: S.drillHistory });
+}
+
+function profileAiSource() {
+  if (S.coachEndpoint) return 'endpoint';
+  return typeof globalThis.LanguageModel?.create === 'function' ? 'on-device' : null;
+}
+
+function clearProfileAi() {
+  S.profileAiTask?.controller.abort();
+  S.profileAiTask = null;
+  S.profileAiSaved = null;
+  S.profileAiNotice = null;
+  writeStoredJson(STORAGE_PROFILE_AI, null);
+}
+
+async function requestProfileAi() {
+  if (S.mode !== 'profile') return;
+  const evidence = profileSummaryEvidence();
+  const provider = profileAiSource();
+  if (!evidence || !provider) return;
+  const key = JSON.stringify(evidence);
+  if (S.profileAiTask?.key === key) return;
+  S.profileAiTask?.controller.abort();
+  const controller = new AbortController();
+  const task = { key, controller, download: null };
+  S.profileAiTask = task;
+  S.profileAiNotice = null;
+  const refresh = () => { if (S.mode === 'profile') render({ animate: false }); };
+  const timeout = provider === 'endpoint' ? setTimeout(() => controller.abort(new Error('The coaching endpoint timed out.')), 20000) : null;
+  refresh();
+  try {
+    const text = await generateProfileSummary(evidence, {
+      endpoint: S.coachEndpoint,
+      signal: controller.signal,
+      onDownload(loaded) {
+        const percent = Math.round(loaded * 100);
+        if (S.profileAiTask !== task || task.download === percent) return;
+        task.download = percent;
+        refresh();
+      },
+    });
+    if (S.profileAiTask !== task || key !== JSON.stringify(profileSummaryEvidence())) return;
+    S.profileAiSaved = { key, text, provider };
+    writeStoredJson(STORAGE_PROFILE_AI, S.profileAiSaved);
+  } catch (error) {
+    if (S.profileAiTask === task) {
+      if (provider === 'endpoint') S.profileAiNotice = { key, text: 'The coaching endpoint could not generate a summary.' };
+      else S.profileAiNotice = { key, text: 'On-device AI could not generate a summary. You can connect a coaching endpoint in Settings.' };
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (S.profileAiTask === task) {
+      S.profileAiTask = null;
+      refresh();
+    }
+  }
+}
+
+function ingestHandHistoryFiles(entries) {
+  const positions = new Map(S.profileHands.map((hand, index) => [hand.site + ':' + hand.id, index]));
+  const files = new Map(S.profileFiles.map(file => [file.name, file]));
+  const issues = [];
+  let added = 0;
+  let updated = 0;
+  let recognizedFiles = 0;
+  let needsHero = false;
+  for (const { name, text, readError } of entries) {
+    if (readError) {
+      issues.push({ name, text: 'Could not read this file.' });
+      continue;
+    }
+    const parsed = parseHandHistory(text, { heroName: S.heroFilter || undefined });
+    const recognized = new Set();
+    for (const { legacyId, ...hand } of parsed.hands) {
+      if (isSampleHand(hand)) continue;
+      const key = hand.site + ':' + hand.id;
+      if (recognized.has(key)) continue;
+      recognized.add(key);
+      let index = positions.get(key);
+      if (index === undefined && legacyId) {
+        const legacyKey = hand.site + ':' + legacyId;
+        const legacyIndex = positions.get(legacyKey);
+        const older = S.profileHands[legacyIndex];
+        if (older?.heroName === hand.heroName && older.heroCards?.join(' ') === hand.heroCards.join(' ')
+          && older.board?.join(' ') === hand.board.join(' ')) {
+          index = legacyIndex;
+          positions.delete(legacyKey);
+          positions.set(key, index);
+        }
+      }
+      const record = { ...hand, source: 'import', importVersion: HAND_HISTORY_IMPORT_VERSION };
+      if (index === undefined) {
+        positions.set(key, S.profileHands.length);
+        S.profileHands.push(record);
+        added += 1;
+      } else if (S.profileHands[index].importVersion !== HAND_HISTORY_IMPORT_VERSION
+        || S.profileHands[index].heroName !== hand.heroName) {
+        S.profileHands[index] = record;
+        updated += 1;
+      }
+    }
+    if (recognized.size) {
+      files.set(name, { name, count: recognized.size, site: parsed.site });
+      recognizedFiles += 1;
+    }
+    if (parsed.needsHero) {
+      needsHero = true;
+      issues.push({ name, text: 'Enter your PokerNow display name and try this file again.' });
+    } else if (!recognized.size) {
+      issues.push({ name, text: 'No playable hands found.' });
+    } else if (parsed.skipped) {
+      issues.push({ name, text: parsed.skipped + (parsed.skipped === 1 ? ' hand skipped.' : ' hands skipped.') });
+    }
+  }
+  if (!recognizedFiles) {
+    S.uploadNotice = { type: 'error', text: 'No hands imported.', issues };
+    return false;
+  }
+
+  S.profileFiles = [...files.values()];
+  const saved = writeStoredJson(STORAGE_HANDS_KEY, S.profileHands) && writeStoredJson(STORAGE_FILES_KEY, S.profileFiles);
+  S.sampleHands = [];
+  S.profilePracticeNotice = '';
+  S.importOpen = needsHero;
+  S.profileTab = 'overview';
+  if (!saved) {
+    S.uploadNotice = { type: 'warning', text: 'Browser storage is full or unavailable. Some import changes may be limited to this visit.', issues };
+  } else if (issues.length) {
+    S.uploadNotice = { type: 'warning', text: 'Some files or hands were skipped.', issues };
+  } else if (!added) {
+    S.uploadNotice = { type: 'ok', text: updated ? 'Imported hands updated.' : 'These hands are already imported.' };
+  }
+  return true;
+}
+
+async function handleFileListUpload(fileList) {
+  const files = [...(fileList || [])];
+  if (!files.length || S.importing) return;
+  S.importing = true;
+  S.uploadNotice = null;
+  render({ animate: false });
+  let imported = false;
+  try {
+    const reads = await Promise.allSettled(files.map(async file => decodeHandHistory(await file.arrayBuffer())));
+    const entries = reads.map((result, index) => ({
+      name: files[index].name,
+      text: result.value,
+      readError: result.status === 'rejected',
+    }));
+    imported = ingestHandHistoryFiles(entries);
+  } catch {
+    S.uploadNotice = { type: 'error', text: 'Could not complete this upload.' };
+  } finally {
+    S.importing = false;
+    render({ animate: false });
+    if (imported && S.mode === 'profile') {
+      document.getElementById('profile-drill-heading')?.focus();
+    }
+  }
+}
+
+// Opens an imported hand's key decision as a study spot in the matching room.
+function replayHandInTrainer(handId) {
+  const hand = [...S.profileHands, ...S.trainingHands, ...S.sampleHands].find((h) => String(h.id) === String(handId));
+  if (!hand) return;
+  const hasBoard = hand.board.length >= 3;
+  const street = hand.board.length >= 5 ? 'river' : hand.board.length === 4 ? 'turn' : hasBoard ? 'flop' : 'preflop';
+  const baseId = !hasBoard ? (hand.heroPosition === 'BB' ? 'preflop-bb-defense' : 'preflop-co-open')
+    : street === 'river' ? 'river-bluff-catch' : street === 'turn' ? 'turn-overcard-barrel' : 'flop-dry-cbet';
+  const base = createSpot(baseId);
+  const stackDepth = Math.max(40, Math.min(200, Math.round(hand.effectiveStackBB || 100)));
+  const players = Math.max(2, Math.min(10, hand.players || 6));
+  const spot = updateSpot(base, {
+    players, street, heroPosition: hand.heroPosition, opponentPosition: hand.opponentPosition,
+    heroCards: hand.heroCards.length === 2 ? hand.heroCards : base.heroCards,
+    board: hasBoard ? hand.board.slice(0, street === 'flop' ? 3 : street === 'turn' ? 4 : 5) : [],
+    stackDepth, effectiveStack: Math.max(1, Math.min(stackDepth, Math.round((hand.effectiveStackBB || 100) * 10) / 10)),
+    pot: Math.max(1.5, Math.min(500, hand.potBB || base.pot)), toCall: 0,
+  });
+  stopPlayback();
+  S.mode = hasBoard ? 'postflop' : 'preflop';
+  S.room = S.mode;
+  S.hand = null;
+  S.practice = null;
+  S.feedback = null;
+  S.reviewReplay = null;
+  S.result = null;
+  compute(spot);
+  S.whatIf = true;
+  requestCoaching();
+  S.view = spotView(spot);
+  S.ticker = `${hand.site} #${hand.id} · ${hand.heroPosition} vs ${hand.opponentPosition}`;
+  syncUrl();
+  render();
+}
+
+function onKey(event) {
+  if (event.key === 'Escape' && S.openSeat) { S.openSeat = null; render({ animate: false }); }
+  if (event.key === 'Escape' && S.editorOpen && !S.settingsOpen) {
+    S.editorOpen = false;
+    render({ animate: false });
+    document.querySelector('.scenario-trigger')?.focus({ preventScroll: true });
+    return;
+  }
+  if (event.key === 'Escape' && preActReady() && preActBlocking() && !S.preActDismissed && !S.settingsOpen) {
+    S.preActDismissed = true;
+    render({ animate: false });
+    return;
+  }
+  if (event.key === 'Escape' && revealedStrategy() && !S.analysisDismissed && !S.settingsOpen) {
+    S.analysisDismissed = true;
+    render({ animate: false });
+    return;
+  }
+  if (event.key === 'Escape' && S.raiseOpen && !S.settingsOpen) return toggleRaise(false);
+  if (!ROOMS.includes(S.mode) || S.settingsOpen || S.editorOpen || event.altKey || event.ctrlKey || event.metaKey || event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) return;
+  if (event.key === 'Enter' && S.reviewReplay && !event.target?.closest?.('button, summary')) return continueHand();
+  if (event.key === 'n' || event.key === 'N' || (event.key === 'Enter' && S.hand?.complete && !S.playing && ROOMS.includes(S.mode) && !(event.target instanceof HTMLButtonElement))) startHand();
+  // A–D answer the first open pre-act question (A–C on a three-option one).
+  if (/^[a-dA-D]$/.test(event.key) && !S.preActDismissed) {
+    const q = preActReady()?.list.find((x) => x.answerId == null);
+    if (q && !event.repeat) {
+      event.preventDefault();
+      answerPreAct(`${q.type}:${event.key.toUpperCase()}`);
+    }
+    return;
+  }
+  if (/^[1-9]$/.test(event.key) && (S.hand || S.practice) && !S.playing && !S.editorOpen) {
+    const action = buttonActions((S.practice && !S.practice.feedback ? S.result : S.realResult)?.actions ?? [], activeRaiseBounds())[Number(event.key) - 1];
+    if (action) play(action.play ?? action.id);
+  }
+  if (event.key === ' ' && S.playing && !event.target?.closest?.('button, summary')) { event.preventDefault(); skipPlayback(); }
+}
+
+function init() {
+  const container = document.getElementById('app');
+  if (!container) return;
+  container.innerHTML = '<div id="app-root"></div>';
+  container.addEventListener('click', onClick);
+  bindPeek(container);
+  container.addEventListener('change', onChange);
+  container.addEventListener('submit', (event) => {
+    if (!event.target.matches('[data-raise-form]')) return;
+    event.preventDefault();
+    submitRaise();
+  });
+  container.addEventListener('input', (event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement)) return;
+    if (field.matches('[data-raise-slider], [data-raise-amount]')) {
+      updateRaiseSize(field);
+      return;
+    }
+    if (field.matches('[data-profile-hero-filter]')) S.heroFilter = field.value;
+    if (field.matches('#scenario-editor input[type="number"][data-field]')) {
+      clearTimeout(S.scenarioInputTimer);
+      S.scenarioInputTimer = setTimeout(() => { if (field.isConnected) onChange(event); }, 240);
+    }
+  });
+  container.addEventListener('dragover', (event) => {
+    const zone = event.target instanceof Element ? event.target.closest('[data-dropzone]') : null;
+    if (!zone) return;
+    event.preventDefault();
+    zone.classList.add('is-dragover');
+  });
+  container.addEventListener('dragleave', (event) => {
+    (event.target instanceof Element ? event.target.closest('[data-dropzone]') : null)?.classList.remove('is-dragover');
+  });
+  container.addEventListener('toggle', (event) => {
+    if (event.target instanceof HTMLDetailsElement && event.target.classList.contains('import-drawer')) {
+      S.importOpen = event.target.open;
+    }
+  }, true);
+  container.addEventListener('drop', (event) => {
+    const zone = event.target instanceof Element ? event.target.closest('[data-dropzone]') : null;
+    if (!zone) return;
+    event.preventDefault();
+    zone.classList.remove('is-dragover');
+    if (event.dataTransfer?.files?.length) handleFileListUpload(event.dataTransfer.files);
+  });
+  document.addEventListener('keydown', onKey);
+  let graphResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (S.mode !== 'graph' || S.graphView !== 'my') return;
+    clearTimeout(graphResizeTimer);
+    graphResizeTimer = setTimeout(() => drawGraphEdges(root()), 80);
+  });
+  const room = new URLSearchParams(window.location.search).get('room');
+  const view = new URLSearchParams(window.location.search).get('view');
+  if (view === 'learn' || view === 'my' || view === 'map') S.graphView = view;
+  else if (view === 'guide') S.graphView = 'my';
+  const speed = new URLSearchParams(window.location.search).get('speed');
+  if (speed !== null && speed !== '' && Number.isFinite(Number(speed))) S.replaySpeedOverride = Math.max(0, Math.min(3000, Number(speed)));
+  const onboard = !room && !S.profileHands.length && !readStoredJson(STORAGE_PRACTICE_FIRST, false);
+  let wantsSample = false;
+  try { wantsSample = !S.profileHands.length && !S.sampleHands.length && sessionStorage.getItem('rangelab.sampleLoaded') === '1'; } catch { /* ignore */ }
+  if (wantsSample) {
+    fetch('./data/sample-hands/sample-6max-session.txt').then((r) => (r.ok ? r.text() : '')).then((text) => {
+      if (text && !S.profileHands.length) { S.sampleHands = parseHandHistory(text).hands; if (S.mode === 'profile') render({ animate: false }); }
+    }).catch(() => {});
+  }
+  if (room === 'graph' || room === 'profile' || onboard) {
+    S.mode = onboard ? 'profile' : room;
+    S.room = 'preflop';
+    compute(createSpot(getSpots()[0].id));
+    render({ animate: false });
+    return;
+  }
+  setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
+}
+
+// Exposed for tests and the browser console.
+export const __app = { state: S, startHand, play, registerSpot, legalActions };
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+else init();

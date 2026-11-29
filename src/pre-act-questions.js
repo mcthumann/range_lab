@@ -1,0 +1,613 @@
+// Questions asked before the hero may act ("pre-act questions"), graded only after the action,
+// together with the verdict.
+//
+// Each question type is one entry in QUESTION_TYPES:
+//   id            stable id, also the key of its on/off setting
+//   label         name in Settings
+//   build(hand, ctx)  a question for the hero's current decision, or null when it doesn't apply.
+//                 ctx shares work between types (ctx.villain(), ctx.range() are computed once).
+//                 A question is { type, prompt, options: [{ id, ... }], correctId, answerId: null }.
+//   renderAsk(q)  HTML for the options (each option is a button with data-preact-answer)
+//   review(q)     { correct, title, text, html } shown with the verdict once the hero has acted
+// To add a question type, write those four and append it to QUESTION_TYPES.
+import { DECK } from './game.js';
+import { chenScore, heroDecisionPrice, postflopStrength, PROFILES } from './simulation.js';
+import { classWeights, equityVsRange, lineRange } from './range-recap.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const LETTERS = ['A', 'B', 'C', 'D'];
+const GRID_RANKS = 'AKQJT98765432';
+
+// ---------- range question ----------
+
+const keyOf = (cards) => cards.join('');
+
+/**
+ * lineRange for `position` played as `profile` (its real profile when null), extended from the
+ * range cached at the hero's previous decision, so each decision only replays the new actions.
+ */
+function cachedLine(hand, position, profile, dead) {
+  const decisions = (hand.decisions ?? []).filter((d) => d.position === position);
+  const src = profile ? { decisions: hand.decisions.map((d) => (d.position === position ? { ...d, profile } : d)) } : hand;
+  const cache = (hand._pqLines ??= {});
+  const key = `${position}|${profile ?? ''}`;
+  const prev = cache[key];
+  const range = prev && prev.n <= decisions.length
+    ? lineRange(src, position, { dead, prior: prev.range, skip: prev.n })
+    : lineRange(src, position, { dead });
+  cache[key] = { n: decisions.length, range };
+  return range;
+}
+const total = (range) => range.reduce((n, x) => n + x.weight, 0);
+
+/** 1 − overlap of two ranges as distributions over combos: 0 identical, 1 disjoint. */
+export function rangeDistance(a, b) {
+  const ta = total(a);
+  const tb = total(b);
+  if (!ta || !tb) return 1;
+  const pb = new Map(b.map((x) => [keyOf(x.cards), x.weight / tb]));
+  let overlap = 0;
+  for (const x of a) overlap += Math.min(x.weight / ta, pb.get(keyOf(x.cards)) ?? 0);
+  return 1 - overlap;
+}
+
+function strengthFn(board) {
+  // Chen breaks ties between hands with the same postflop strength (and ranks hands preflop).
+  return board.length >= 3
+    ? (cards) => postflopStrength(cards, board).strength + chenScore(cards) / 2000
+    : (cards) => chenScore(cards) / 20;
+}
+
+function universe(dead, strength) {
+  const live = DECK.filter((c) => !dead.has(c));
+  const out = [];
+  for (let i = 0; i < live.length; i += 1) for (let j = i + 1; j < live.length; j += 1) {
+    const cards = [live[i], live[j]];
+    out.push({ cards, s: strength(cards) });
+  }
+  return out.sort((x, y) => y.s - x.s);
+}
+
+/** The strongest `share` of the range's weight. */
+function tighten(range, strength, share) {
+  const sorted = range.map((x) => ({ ...x, s: strength(x.cards) })).sort((a, b) => b.s - a.s);
+  let left = total(range) * share;
+  const out = [];
+  for (const x of sorted) {
+    if (left <= 0) break;
+    const w = Math.min(x.weight, left);
+    out.push({ cards: x.cards, weight: w });
+    left -= w;
+  }
+  return out;
+}
+
+/** The range plus as much weight again, from the hands just weaker than its middle. */
+function loosen(range, all, factor) {
+  const w = new Map(range.map((x) => [keyOf(x.cards), x.weight]));
+  const strengthOf = new Map(all.map((u) => [keyOf(u.cards), u.s]));
+  const sorted = range.map((x) => strengthOf.get(keyOf(x.cards)) ?? 0).sort((a, b) => b - a);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 1;
+  let left = total(range) * (factor - 1);
+  const fill = (u) => {
+    if (left <= 0) return;
+    const k = keyOf(u.cards);
+    const add = Math.min(1 - (w.get(k) ?? 0), left);
+    if (add > 0) { w.set(k, (w.get(k) ?? 0) + add); left -= add; }
+  };
+  all.filter((u) => u.s <= median).forEach(fill);
+  all.forEach(fill);
+  return all.filter((u) => (w.get(keyOf(u.cards)) ?? 0) > 0).map((u) => ({ cards: u.cards, weight: w.get(keyOf(u.cards)) }));
+}
+
+/** Same size, other shape: no strong hands (capped) for a strong range, nuts plus air (polarized) otherwise. */
+function reshape(range, all) {
+  const W = total(range);
+  const topCut = all[Math.floor(all.length * 0.2)]?.s ?? 0;
+  const strengthOf = new Map(all.map((u) => [keyOf(u.cards), u.s]));
+  const topShare = range.reduce((n, x) => n + ((strengthOf.get(keyOf(x.cards)) ?? 0) >= topCut ? x.weight : 0), 0) / (W || 1);
+  const take = (list, amount) => {
+    const out = [];
+    let left = amount;
+    for (const u of list) { if (left <= 0) break; const w = Math.min(1, left); out.push({ cards: u.cards, weight: w }); left -= w; }
+    return out;
+  };
+  if (topShare >= 0.35) {
+    // Drop the range's strongest 30% and fill from the hands just below them: slightly narrower, no nuts.
+    const ranked = range.map((x) => ({ w: x.weight, s: strengthOf.get(keyOf(x.cards)) ?? 0 })).sort((a, b) => b.s - a.s);
+    let acc = 0;
+    let cut = ranked[0]?.s ?? 0;
+    for (const x of ranked) { acc += x.w; cut = x.s; if (acc >= W * 0.3) break; }
+    return { kind: 'capped', range: take(all.filter((u) => u.s < cut), W * 0.88) };
+  }
+  // Bluffs from the weaker-than-average but playable-looking hands (not the very worst trash),
+  // weakest of those first.
+  const bluffs = all.slice(0, Math.floor(all.length * 0.6)).reverse();
+  return { kind: 'polar', range: [...take(all, W * 0.56), ...take(bluffs, W * 0.56)] };
+}
+
+const KIND_TEXT = {
+  tight: 'This range leaves out hands the simulator takes along this line.',
+  loose: 'This range includes more hands than the simulator takes along this line.',
+  capped: 'This range gives too little weight to stronger hands in the model.',
+  polar: 'This range puts too much weight on the extremes for this line.',
+};
+const KIND_LABEL = { correct: 'Best match', tight: 'Narrower', loose: 'Wider', capped: 'Capped', polar: 'Polarized' };
+
+/** The hero's only live opponent, when exactly one is left and they have made a decision. */
+/** The heads-up opponent and their range for the line so far (shared cache with the questions). */
+export function opponentLine(hand) {
+  const villain = headsUpOpponent(hand);
+  if (!villain) return null;
+  const hero = hand.seats.find((s) => s.isHero);
+  return { villain, hero, range: cachedLine(hand, villain.position, null, [...hero.cards, ...(hand.board ?? [])]) };
+}
+
+export function headsUpOpponent(hand) {
+  const live = hand.seats.filter((s) => !s.isHero && !s.folded);
+  if (live.length !== 1) return null;
+  return (hand.decisions ?? []).some((d) => d.position === live[0].position) ? live[0] : null;
+}
+
+/**
+ * The correct range for the opponent's line so far plus three distractors, or null when three
+ * clearly different distractors can't be made (e.g. a line that hardly narrows the range).
+ */
+export function rangeOptions(hand, position, { rng = Math.random, correct } = {}) {
+  const hero = hand.seats.find((s) => s.isHero);
+  const board = hand.board ?? [];
+  const deadList = [...hero.cards, ...board];
+  correct ??= cachedLine(hand, position, null, deadList);
+  const W = total(correct);
+  if (!correct.length || W < 1) return null;
+  const strength = strengthFn(board);
+  const all = universe(new Set(deadList), strength);
+  const villainProfile = hand.decisions.find((d) => d.position === position)?.profile ?? 'gto';
+  const asProfile = (profile) => cachedLine(hand, position, profile, deadList);
+  const shaped = reshape(correct, all);
+
+  // Candidates per slot, best first. Engine ranges (how a tighter or looser player takes the same
+  // line) are the most believable; the reshaped ranges are the fallback.
+  const slots = [
+    { kind: 'tight', fits: (r) => total(r) <= W * 0.8, make: [
+      ...(villainProfile !== 'nit' ? [() => ({ range: asProfile('nit'), as: 'nit' })] : []),
+      () => ({ range: tighten(correct, strength, 0.45) }),
+      () => ({ range: tighten(correct, strength, 0.3) }),
+    ] },
+    { kind: 'loose', fits: (r) => total(r) >= W * 1.25, make: [
+      ...['lag', 'maniac'].filter((p) => p !== villainProfile).map((p) => () => ({ range: asProfile(p), as: p })),
+      () => ({ range: loosen(correct, all, 2.2) }),
+    ] },
+    { kind: shaped.kind, fits: () => true, make: [() => ({ range: shaped.range })] },
+  ];
+  const chosen = [{ kind: 'correct', range: correct }];
+  for (const slot of slots) {
+    for (const make of slot.make) {
+      const c = make();
+      if (!c.range.length || !slot.fits(c.range)) continue;
+      if (chosen.some((x) => rangeDistance(x.range, c.range) < 0.22)) continue;
+      chosen.push({ kind: slot.kind, ...c });
+      break;
+    }
+  }
+  if (chosen.length < 4) return null;
+  // Shuffle so the correct answer's letter tells nothing.
+  for (let i = chosen.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
+  }
+  const options = chosen.map((c, i) => ({
+    id: LETTERS[i], kind: c.kind, as: c.as ?? null, combos: Number(total(c.range).toPrecision(3)),
+    weights: Object.fromEntries(classWeights(c.range, deadList)),
+  }));
+  return options.map((option) => {
+    const examples = Object.entries(option.weights).map(([key, weight]) => {
+      const otherWeight = Math.max(...options.filter((other) => other !== option).map((other) => other.weights[key] ?? 0));
+      return { key, difference: weight - otherWeight, weight };
+    }).sort((a, b) => b.difference - a.difference || b.weight - a.weight).slice(0, 3).map(({ key }) => key);
+    return { ...option, examples };
+  });
+}
+
+function miniGrid(weights, { labels = true } = {}) {
+  // Shades are relative to the range's most likely hand class, so thin late-street ranges stay readable.
+  const top = Math.max(0.0001, ...Object.values(weights));
+  // The standard 13×13 chart with the hand written in every square (AKs above the diagonal, AKo
+  // below), like the analysis tab's range grid. `labels: false` draws a plain thumbnail.
+  let cells = '';
+  for (let i = 0; i < 13; i += 1) {
+    for (let j = 0; j < 13; j += 1) {
+      const a = GRID_RANKS[i];
+      const b = GRID_RANKS[j];
+      const key = i === j ? a + b : i < j ? `${a}${b}s` : `${b}${a}o`;
+      const w = (weights[key] ?? 0) / top;
+      cells += `<i class="${w > 0.01 ? 'is-in' : ''}" style="--w:${w.toFixed(2)}" title="${key}">${labels ? key : ''}</i>`;
+    }
+  }
+  return `<span class="pq-grid ${labels ? 'is-labeled' : 'is-thumb'}" aria-hidden="true">${cells}</span>`;
+}
+
+const rangeQuestion = {
+  id: 'rangeQuestions',
+  label: 'Read the opponent’s range',
+  build(hand, ctx) {
+    const villain = ctx.villain();
+    if (!villain) return null;
+    const latest = hand.decisions.findLast((decision) => decision.position === villain.position);
+    if (!latest || !['raise', 'call'].includes(latest.kind)) return null;
+    // Not again while their range is about what it was the last time it was asked this hand.
+    const change = changeSince(hand, 'rangeQuestions', ctx.range());
+    if (change < RANGE_CHANGE) return null;
+    const options = rangeOptions(hand, villain.position, { correct: ctx.range() });
+    if (!options) return null;
+    return {
+      type: 'rangeQuestions',
+      change,
+      range: ctx.range(),
+      position: villain.position,
+      prompt: `Which range fits ${villain.position}’s line so far?`,
+      options,
+      correctId: options.find((o) => o.kind === 'correct').id,
+      answerId: null,
+    };
+  },
+  renderAsk(q) {
+    return `<div class="pq-options pq-ranges" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
+      <button type="button" class="pq-option ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="Range ${o.id} (key ${o.id}: ${esc(o.examples.join(', '))})">
+        ${miniGrid(o.weights)}
+        <span class="pq-caption"><b>${o.id}</b> ≈${o.combos} combos</span>
+      </button>`).join('')}</div>`;
+  },
+  review(q) {
+    const picked = q.options.find((o) => o.id === q.answerId);
+    const right = q.options.find((o) => o.id === q.correctId);
+    const correct = q.answerId === q.correctId;
+    const asText = (o) => (o.as ? ` This distractor reflects how a ${PROFILES[o.as]?.label ?? o.as} opponent would play the line.` : '');
+    const text = correct
+      ? `Your choice, ${right.id}, matches the simulator’s estimate of about ${right.combos} weighted combos.`
+      : picked
+        ? `You chose ${picked.id}. ${KIND_TEXT[picked.kind]}${asText(picked)} ${right.id} best matches the simulator’s estimate.`
+        : `${right.id} best matches the simulator’s estimate.`;
+    const shown = [right, ...(picked && !correct ? [picked] : [])];
+    const pair = `<div class="pq-pair">${shown.map((o) => `
+      <figure class="pq-pair-item is-${o.kind === 'correct' ? 'right' : 'wrong'}">
+        ${miniGrid(o.weights, { labels: o.kind === 'correct' })}
+        <figcaption><b>${o.id}</b> ${o.kind === 'correct' ? (correct ? 'Correct · yours' : 'Correct') : `Yours · ${KIND_LABEL[o.kind]}`}<span>≈${o.combos} combos</span></figcaption>
+      </figure>`).join('')}</div>`;
+    const html = `${pair}<details class="pq-compare"><summary>All four ranges</summary><div class="pq-options pq-ranges is-review">${q.options.map((o) => `
+      <div class="pq-option is-${o.kind === 'correct' ? 'right' : o.id === q.answerId ? 'wrong' : 'other'} ${o.id === q.answerId ? 'is-picked' : ''}">
+        ${miniGrid(o.weights, { labels: false })}
+        <span class="pq-caption"><b>${o.id}</b> ${KIND_LABEL[o.kind]}${o.id === q.answerId ? ' · yours' : ''}</span>
+        <span class="pq-examples">${esc(o.examples.join(' · '))}</span>
+      </div>`).join('')}</div></details>`;
+    return { correct, title: `${q.position}’s range`, text, html };
+  },
+};
+
+// ---------- perceived range: which range the opponent should put the hero on ----------
+
+/**
+ * The hero's line seen from the opponent's chair: the hero's decisions replayed as a balanced
+ * player, with only the board as dead cards (the opponent can't see the hero's hand).
+ */
+function heroView(hand) {
+  return {
+    decisions: hand.heroLine ?? [],
+    seats: hand.seats.map((s) => (s.isHero ? { ...s, cards: [] } : s)),
+    board: hand.board ?? [],
+    _pqLines: (hand._pqPerceived ??= {}),
+  };
+}
+
+export function perceivedRange(hand) {
+  const hero = hand.seats.find((s) => s.isHero);
+  if (!hand.heroLine?.length) return null;
+  return cachedLine(heroView(hand), hero.position, null, [...(hand.board ?? [])]);
+}
+
+// How far a range has moved (rangeDistance, 0–1) since the same question was last asked in this
+// hand; 1 when it hasn't been asked yet. Below RANGE_CHANGE the answer would just repeat.
+const RANGE_CHANGE = 0.25;
+function changeSince(hand, type, range) {
+  const prev = hand._asked?.[type];
+  return prev ? rangeDistance(prev, range) : 1;
+}
+
+const perceivedQuestion = {
+  id: 'perceivedQuestions',
+  label: 'Now and then, read your own range as the opponent sees it',
+  build(hand, ctx) {
+    const villain = ctx.villain();
+    const hero = hand.seats.find((s) => s.isHero);
+    // A teaching moment: after the flop, once the hero has bet or raised (which tells the opponent
+    // the most), when that last action reshaped what the hero can have, and the hero's range has
+    // moved on since it was last asked about in this hand.
+    if (!villain || !hand.heroLine?.length || (hand.board ?? []).length < 3) return null;
+    if (equityPrice(hand, hero, villain)) return null;
+    const line = hand.heroLine;
+    if (line.at(-1).kind !== 'raise' && !line.some((d) => d.street !== 'preflop' && d.kind === 'raise')) return null;
+    const correct = perceivedRange(hand);
+    if (!correct?.length) return null;
+    const before = line.length > 1 ? lineRange({ decisions: line.slice(0, -1) }, hero.position, { dead: hand.board ?? [] }) : null;
+    const reshaped = before?.length ? rangeDistance(before, correct) : 1;
+    const change = Math.min(reshaped, changeSince(hand, 'perceivedQuestions', correct));
+    if (change < RANGE_CHANGE) return null;
+    const options = rangeOptions(heroView(hand), hero.position, { correct });
+    if (!options) return null;
+    return {
+      type: 'perceivedQuestions',
+      change,
+      range: correct,
+      position: hero.position,
+      villain: villain.position,
+      prompt: `Which range does ${villain.position} put you on, given your line?`,
+      options,
+      correctId: options.find((o) => o.kind === 'correct').id,
+      answerId: null,
+    };
+  },
+  renderAsk(q) { return rangeQuestion.renderAsk(q); },
+  review(q) {
+    const r = rangeQuestion.review(q);
+    return { ...r, title: `How ${q.villain} sees you` };
+  },
+};
+
+// ---------- equity question: facing a bet, is my equity vs their range enough for the price? ----------
+
+/** Percentage points either side of the price that count as "about what the price needs". */
+export const EQUITY_MARGIN = 4;
+
+export function equityBucket(equity, needed) {
+  if (equity < needed - EQUITY_MARGIN) return 'below';
+  if (equity > needed + EQUITY_MARGIN) return 'above';
+  return 'about';
+}
+
+const BUCKETS = [
+  { id: 'below', label: 'Below the price', short: 'below' },
+  { id: 'about', label: 'Near the price', short: 'about' },
+  { id: 'above', label: 'Above the price', short: 'above' },
+];
+
+/** The three answer bands around the price, as text: "under 31%", "31–39%", "over 39%". */
+export function equityBands(needed) {
+  const lo = Math.max(0, Math.round(needed - EQUITY_MARGIN));
+  const hi = Math.min(100, Math.round(needed + EQUITY_MARGIN));
+  return { below: `Under ${lo}%`, about: `${lo}–${hi}%`, above: `Over ${hi}%` };
+}
+
+/** Price of a heads-up call, excluding any uncalled part of the opponent's wager. */
+export function equityPrice(hand, hero, villain) {
+  const { toCall, pot } = heroDecisionPrice(hand, hero);
+  if (toCall <= 0) return null;
+  return {
+    toCall, needed: Math.round((toCall / (pot + toCall)) * 1000) / 10,
+    closesHand: hand.street === 'river' || toCall >= hero.stack || villain.stack === 0,
+  };
+}
+
+const equityQuestion = {
+  id: 'equityQuestions',
+  label: 'Compare equity with pot odds',
+  build(hand, ctx) {
+    const villain = ctx.villain();
+    if (!villain) return null;
+    const hero = hand.seats.find((s) => s.isHero);
+    const price = equityPrice(hand, hero, villain);
+    if (!price) return null;
+    const { toCall, needed, closesHand } = price;
+    if (hand.street === 'preflop' && !closesHand) return null;
+    const range = ctx.range();
+    const raw = range.length ? equityVsRange(hero.cards, hand.board ?? [], range) : null;
+    if (raw == null) return null;
+    const equity = Math.round(raw * 1000) / 10;
+    if (!closesHand && Math.abs(equity - needed) > 10) return null;
+    return {
+      type: 'equityQuestions',
+      position: villain.position,
+      // A fact about the numbers, not "should you call": before the river, implied odds, reverse
+      // implied odds and fold equity can make the best action differ (explained after acting).
+      prompt: `Where is your equity against ${villain.position}’s range?`,
+      closesHand,
+      toCall,
+      options: BUCKETS.map((b, i) => ({ id: LETTERS[i], bucket: b.id, label: b.label, short: b.short })),
+      correctId: LETTERS[BUCKETS.findIndex((b) => b.id === equityBucket(equity, needed))],
+      equity,
+      needed,
+      answerId: null,
+    };
+  },
+  // The price is a known number (it is on the table as pot odds), so the question gives it and asks
+  // only for the equity estimate, as three bands around it.
+  renderAsk(q) {
+    const bands = equityBands(q.needed);
+    return `<p class="pq-price">Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
+      <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
+      <button type="button" class="pq-option pq-band is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
+        <span class="pq-band-range">${bands[o.bucket]}</span>
+        <span class="pq-caption"><b>${o.id}</b> ${esc(o.label)}</span>
+      </button>`).join('')}</div>`;
+  },
+  review(q) {
+    const right = q.options.find((o) => o.id === q.correctId);
+    const picked = q.options.find((o) => o.id === q.answerId);
+    const correct = q.answerId === q.correctId;
+    const bands = equityBands(q.needed);
+    const said = picked ? `You said ${bands[picked.bucket]}. ` : '';
+    const text = `${said}Your showdown equity was ${q.equity}% against ${q.needed}% needed: ${right.label.toLowerCase()}. ${q.closesHand
+      ? 'Calling closes the action. Compare the equity and price to judge whether calling beats folding.'
+      : 'More betting can follow, so implied odds and fold equity also count toward the best action.'}`;
+    const pct = (n) => Math.max(0, Math.min(100, n));
+    return {
+      correct,
+      title: 'Equity vs the price',
+      text,
+      html: `<div class="pq-eq">
+        <div class="pq-eq-stats"><span><small>Your equity</small><strong>${q.equity}%</strong></span><span><small>Needed to call</small><strong>${q.needed}%</strong></span></div>
+        <div class="pq-meter" aria-hidden="true">
+          <i class="pq-meter-band" style="--a:${pct(q.needed - EQUITY_MARGIN)}%;--b:${pct(q.needed + EQUITY_MARGIN)}%"></i>
+          <i class="pq-meter-eq is-${right.bucket}" style="--p:${pct(q.equity)}%"></i>
+          <i class="pq-meter-need" style="--p:${pct(q.needed)}%"></i>
+        </div>
+        <div class="pq-meter-scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
+      </div>`,
+    };
+  },
+};
+
+export const QUESTION_TYPES = [rangeQuestion, perceivedQuestion, equityQuestion];
+
+/** Ask about a meaningful call price first, or about a range-shaping action. */
+export function buildPreActQuestions(hand, enabled = {}) {
+  let villain;
+  let range;
+  const ctx = {
+    villain: () => (villain === undefined ? (villain = headsUpOpponent(hand)) : villain),
+    range: () => {
+      if (range === undefined) {
+        const hero = hand.seats.find((s) => s.isHero);
+        range = cachedLine(hand, ctx.villain().position, null, [...hero.cards, ...(hand.board ?? [])]);
+      }
+      return range;
+    },
+  };
+  // One question per decision, the one that matters most: the price when facing a bet; otherwise
+  // whichever range moved more since it was last asked (the opponent's, or how they see the hero).
+  // Neither when both are about where they were: the answer would just repeat.
+  const on = (type) => enabled[type.id] !== false;
+  if (on(equityQuestion)) {
+    const question = equityQuestion.build(hand, ctx);
+    if (question) return [question];
+  }
+  const candidates = [perceivedQuestion, rangeQuestion].filter(on).map((type) => type.build(hand, ctx)).filter(Boolean);
+  if (!candidates.length) return [];
+  const pick = candidates.reduce((best, q) => (q.change > best.change ? q : best));
+  (hand._asked ??= {})[pick.type] = pick.range;
+  delete pick.range;
+  return [pick];
+}
+
+export const questionType = (q) => QUESTION_TYPES.find((t) => t.id === q.type);
+export const allAnswered = (questions) => (questions ?? []).every((q) => q.answerId != null);
+
+/** Records an answer ("type:optionId"). Returns false when it doesn't match a question. */
+export function answerQuestion(questions, value) {
+  const [type, id] = String(value).split(':');
+  const q = (questions ?? []).find((x) => x.type === type);
+  if (!q || !q.options.some((o) => o.id === id)) return false;
+  q.answerId = id;
+  return true;
+}
+
+/**
+ * One question at a time: answered ones shrink to a row of letters (to change the answer), the
+ * first open one shows its options, later ones wait their turn.
+ */
+export function renderAsk(questions) {
+  const open = questions.findIndex((q) => q.answerId == null);
+  const step = (i) => (questions.length > 1 ? `<span class="pq-step">${i + 1}/${questions.length}</span>` : '');
+  return questions.map((q, i) => {
+    if (open !== -1 && i > open) return '';
+    if (q.answerId != null) {
+      return `<section class="pq-question is-answered" aria-label="Answered question">
+        <div class="pq-done">${step(i)}<span class="pq-done-text">${esc(q.prompt)}</span>
+          <span class="pq-chips" role="radiogroup" aria-label="Change your answer">${q.options.map((o) => `<button type="button" class="pq-chip ${o.id === q.answerId ? 'is-picked' : ''}" role="radio" aria-checked="${o.id === q.answerId}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label ?? `Range ${o.id}`)}">${o.id}</button>`).join('')}</span>
+        </div>
+      </section>`;
+    }
+    return `<section class="pq-question" aria-label="Question before you act">
+      <header class="pq-head">${step(i)}<strong>${esc(q.prompt)}</strong></header>
+      ${questionType(q).renderAsk(q)}
+    </section>`;
+  }).join('');
+}
+
+/**
+ * Review of the answered questions, shown after the action's verdict and explanation, one card per
+ * question in the order they were asked.
+ */
+export function renderReview(questions, { compact = false } = {}) {
+  if (!questions?.length) return '';
+  return questions.map((q) => {
+    const r = questionType(q).review(q);
+    // compact (the end-of-hand list of every decision): one line each, the graphic folded away.
+    if (compact) {
+      return `<details class="panel pq-review-item is-compact ${r.correct ? 'is-correct' : 'is-wrong'}">
+      <summary class="pq-review-head"><strong>${esc(r.title)}</strong><span class="pq-mark">${r.correct ? '✓ Right' : '✗ Missed'}</span></summary>
+      <p>${esc(r.text)}</p>
+      ${r.html}
+    </details>`;
+    }
+    return `<section class="panel pq-review-item ${r.correct ? 'is-correct' : 'is-wrong'}" aria-label="${esc(r.title)}">
+      <header class="pq-review-head"><strong>${esc(r.title)}</strong><span class="pq-mark">${r.correct ? '✓ Right' : '✗ Missed'}</span></header>
+      <p>${esc(r.text)}</p>
+      ${r.html}
+    </section>`;
+  }).join('');
+}
+
+// ---------- the table's action trail (top-left of the table), as tiles ----------
+
+const STREET_SHORT = { Preflop: 'Pre', Flop: 'Flop', Turn: 'Turn', River: 'River' };
+
+/**
+ * Every player's actions so far, one row per street (board cards first), as the same tiles as the
+ * question strip. Runs of folds collapse into one "N ✕" tile. `status` (e.g. "3 BB to call") ends
+ * the trail as a highlighted pill.
+ */
+export function renderActionTrail(log, status = '') {
+  const streets = [];
+  for (const e of log ?? []) {
+    if (e.type === 'deal') { streets.push({ name: e.label, cards: e.cards.slice(e.label === 'Flop' ? 0 : -1), items: [] }); continue; }
+    if (!streets.length) streets.push({ name: 'Preflop', cards: [], items: [] });
+    if (e.type === 'result' || e.type === 'blind' || !e.position) continue;
+    const items = streets.at(-1).items;
+    const kind = MOVE_KIND[e.type] ?? 'check';
+    const last = items.at(-1);
+    if (kind === 'fold' && !e.isHero && last?.folds) { last.folds.push(e.position); continue; }
+    items.push(kind === 'fold' && !e.isHero ? { folds: [e.position] } : { who: e.isHero ? 'YOU' : e.position, hero: e.isHero, kind, label: e.label, amount: e.amount });
+  }
+  if (!streets.length && !status) return '';
+  const tile = (m) => (m.folds
+    ? `<span class="ls-tile is-fold is-others" title="${esc(m.folds.join(', '))} fold${m.folds.length > 1 ? '' : 's'}"><i>${m.folds.length > 1 ? `${m.folds.length}×` : esc(m.folds[0])}</i><b>${MOVE_GLYPH.fold}</b></span>`
+    : `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.hero ? 'You' : m.who)}: ${esc(m.label)}"><i>${esc(m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b></span>`);
+  return `<div class="action-trail">${streets.map((st) => `
+    <div class="at-row"><span class="at-street">${esc(STREET_SHORT[st.name] ?? st.name)}</span>${st.cards.length ? `<span class="at-cards">${st.cards.map(miniCard).join('')}</span>` : ''}<span class="at-tiles">${st.items.map(tile).join('')}</span></div>`).join('')}
+    ${status ? `<div class="at-status">${esc(status)}</div>` : ''}
+  </div>`;
+}
+
+// ---------- the hand so far, as a strip (to read the opponent's line without the text log) ----------
+
+const SUIT_GLYPH = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const miniCard = (c) => `<span class="ls-card ls-${c[1]}">${c[0] === 'T' ? '10' : c[0]}${SUIT_GLYPH[c[1]] ?? ''}</span>`;
+// One symbol per action on each tile: ↑ bet or raise, = call, ✓ check, ✕ fold. Colour repeats it.
+const MOVE_GLYPH = { bet: '↑', call: '=', check: '✓', fold: '✕' };
+const MOVE_KIND = { raise: 'bet', bet: 'bet', call: 'call', check: 'check', fold: 'fold', 'all-in': 'bet' };
+
+/**
+ * One column per street: the board cards that came, then the hero's and the opponent's actions in
+ * order. Other players only appear as a fold count, since they are out of the hand.
+ */
+export function renderLineStrip(hand, villainPosition) {
+  if (!hand?.log?.length) return '';
+  const streets = [];
+  for (const e of hand.log) {
+    if (e.type === 'deal') { streets.push({ name: e.label, cards: e.cards.slice(e.label === 'Flop' ? 0 : -1), moves: [], folds: 0 }); continue; }
+    if (!streets.length) streets.push({ name: 'Preflop', cards: [], moves: [], folds: 0 });
+    if (e.type === 'result' || e.type === 'blind') continue;
+    const st = streets.at(-1);
+    if (e.isHero || e.position === villainPosition) {
+      st.moves.push({ who: e.isHero ? 'You' : e.position, hero: e.isHero, kind: MOVE_KIND[e.type] ?? 'check', label: e.label, amount: e.amount });
+    } else if (e.type === 'fold') st.folds += 1;
+  }
+  // Written newest first and laid out reversed (CSS row-reverse), so when the strip is too wide for
+  // a phone it scrolls from the latest street, and the earlier ones are a swipe away.
+  const legend = '<p class="ls-legend" aria-hidden="true"><span class="is-bet">↑ bet / raise</span><span class="is-call">= call</span><span class="is-check">✓ check</span><span class="is-fold">✕ fold</span></p>';
+  return `<div class="ls-wrap"><ol class="line-strip" reversed aria-label="The hand so far, latest street first">${[...streets].reverse().map((st) => `
+    <li class="ls-street">
+      <div class="ls-head"><b>${esc(st.name)}</b>${st.cards.map(miniCard).join('')}</div>
+      <div class="ls-moves">${st.folds ? `<span class="ls-tile is-fold is-others" title="${st.folds} other player${st.folds > 1 ? 's' : ''} folded"><i>+${st.folds}</i><b>${MOVE_GLYPH.fold}</b></span>` : ''}${st.moves.map((m) => `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.who)}: ${esc(m.label)}"><i>${esc(m.hero ? 'YOU' : m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b></span>`).join('')}${st.moves.length || st.folds ? '' : '<span class="ls-wait">Your move</span>'}</div>
+    </li>`).join('')}</ol>${legend}</div>`;
+}

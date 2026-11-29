@@ -1,0 +1,1597 @@
+{
+  "name": "River solve · no rake",
+  "provenance": {
+    "engine": "b-inary/postflop-solver (DCFR)",
+    "wasmSha256": "fdcc6a130e1b0295f0bb7340cf73bac5ecb1e0cc1ec6f4ede9fbf268c7ef0daa",
+    "rakeRate": 0,
+    "seats": 6,
+    "playersAtNode": 2,
+    "stackDepthBB": 100,
+    "maxExploitabilityPct": 0.25,
+    "rangeSource": "RangeLab position and profile presets",
+    "tree": [
+      "33%,75%,150%",
+      "3x"
+    ],
+    "chipUnitsPerBB": 100
+  },
+  "spots": [
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 80,
+          "ev": 32.24
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 17.7,
+          "ev": 32.01
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 2.3,
+          "ev": 32.06
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 32.01,
+          "frequency": 17.7
+        },
+        {
+          "size": 87,
+          "ev": 32.06,
+          "frequency": 2.3
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 87.9,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "As",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 80.5,
+          "ev": 32.26
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 17.3,
+          "ev": 32.03
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 2.2,
+          "ev": 32.07
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 32.03,
+          "frequency": 17.3
+        },
+        {
+          "size": 87,
+          "ev": 32.07,
+          "frequency": 2.2
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 88,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ad",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 79.9,
+          "ev": 32.25
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 17.8,
+          "ev": 32.02
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 2.3,
+          "ev": 32.07
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 32.02,
+          "frequency": 17.8
+        },
+        {
+          "size": 87,
+          "ev": 32.07,
+          "frequency": 2.3
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 88,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ac",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 81.1,
+          "ev": 32.3
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 17.1,
+          "ev": 32.08
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 1.8,
+          "ev": 32.08
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 32.08,
+          "frequency": 17.1
+        },
+        {
+          "size": 87,
+          "ev": 32.08,
+          "frequency": 1.8
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 88,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Kh",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 100,
+          "ev": 23.13
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 0,
+          "ev": 20.36
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0,
+          "ev": 20.7
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 20.36,
+          "frequency": 0
+        },
+        {
+          "size": 87,
+          "ev": 20.7,
+          "frequency": 0
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 71.7,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Jh",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 100,
+          "ev": 16.12
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 0,
+          "ev": 15.35
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0,
+          "ev": 13.49
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 15.35,
+          "frequency": 0
+        },
+        {
+          "size": 87,
+          "ev": 13.49,
+          "frequency": 0
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 59.1,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3s"
+        ],
+        "texture": "wet",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 100,
+          "ev": 6.7
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 0,
+          "ev": 2.27
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0,
+          "ev": -0.22
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 2.27,
+          "frequency": 0
+        },
+        {
+          "size": 87,
+          "ev": -0.22,
+          "frequency": 0
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 100,
+        "memoryMB": 0,
+        "equity": 42.3,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3h"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 80.2,
+          "ev": 32.16
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 19.6,
+          "ev": 31.75
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0.2,
+          "ev": 31.73
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 31.75,
+          "frequency": 19.6
+        },
+        {
+          "size": 87,
+          "ev": 31.73,
+          "frequency": 0.2
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 120,
+        "memoryMB": 0,
+        "equity": 87.8,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3d"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 78.1,
+          "ev": 32.23
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 21.3,
+          "ev": 31.91
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0.6,
+          "ev": 31.98
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 31.91,
+          "frequency": 21.3
+        },
+        {
+          "size": 87,
+          "ev": 31.98,
+          "frequency": 0.6
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 120,
+        "memoryMB": 0,
+        "equity": 87.9,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "4c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 77.7,
+          "ev": 32.84
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 15,
+          "ev": 33.21
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 7.3,
+          "ev": 32.7
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 33.21,
+          "frequency": 15
+        },
+        {
+          "size": 87,
+          "ev": 32.7,
+          "frequency": 7.3
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 90,
+        "memoryMB": 0,
+        "equity": 89,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "5c"
+        ],
+        "texture": "wet",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 85.8,
+          "ev": 31.02
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 14.2,
+          "ev": 29.62
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0,
+          "ev": 27.9
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 29.62,
+          "frequency": 14.2
+        },
+        {
+          "size": 87,
+          "ev": 27.9,
+          "frequency": 0
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 100,
+        "memoryMB": 0,
+        "equity": 85.7,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "6c"
+        ],
+        "texture": "wet",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 98.2,
+          "ev": 30.71
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 1.7,
+          "ev": 30.04
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0.1,
+          "ev": 29.82
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 30.04,
+          "frequency": 1.7
+        },
+        {
+          "size": 87,
+          "ev": 29.82,
+          "frequency": 0.1
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 100,
+        "memoryMB": 0,
+        "equity": 85.2,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "8c"
+        ],
+        "texture": "wet",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 99.5,
+          "ev": 6.8
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 0.3,
+          "ev": 4.39
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0.2,
+          "ev": 4.27
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 4.39,
+          "frequency": 0.3
+        },
+        {
+          "size": 87,
+          "ev": 4.27,
+          "frequency": 0.2
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.2,
+        "iterations": 100,
+        "memoryMB": 0,
+        "equity": 42.5,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 34.75,
+        "toCall": 12.75,
+        "lastWagerSize": 12.75,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 12.75,
+          "frequency": 46.6,
+          "ev": 28.67
+        },
+        {
+          "id": "raise",
+          "size": 43.63,
+          "frequency": 51.7,
+          "ev": 28.62
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 1.7,
+          "ev": 28.47
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 43.63,
+          "ev": 28.62,
+          "frequency": 51.7
+        },
+        {
+          "size": 87,
+          "ev": 28.47,
+          "frequency": 1.7
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 120,
+        "memoryMB": 0,
+        "equity": 87.2,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 43.25,
+        "toCall": 21.25,
+        "lastWagerSize": 21.25,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 21.25,
+          "frequency": 95.5,
+          "ev": 30.81
+        },
+        {
+          "id": "raise",
+          "size": 63.18,
+          "frequency": 4.4,
+          "ev": 29.62
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0.1,
+          "ev": 28.86
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 63.18,
+          "ev": 29.62,
+          "frequency": 4.4
+        },
+        {
+          "size": 87,
+          "ev": 28.86,
+          "frequency": 0.1
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.18,
+        "iterations": 120,
+        "memoryMB": 0,
+        "equity": 80.7,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 30.5,
+        "toCall": 8.5,
+        "lastWagerSize": 8.5,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 8.5,
+          "frequency": 1.6,
+          "ev": 25.52
+        },
+        {
+          "id": "raise",
+          "size": 33.85,
+          "frequency": 93.2,
+          "ev": 25.52
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 5.2,
+          "ev": 25.41
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 33.85,
+          "ev": 25.52,
+          "frequency": 93.2
+        },
+        {
+          "size": 87,
+          "ev": 25.41,
+          "frequency": 5.2
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.2,
+        "iterations": 100,
+        "memoryMB": 0,
+        "equity": 87.2,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 47.5,
+        "toCall": 25.5,
+        "lastWagerSize": 25.5,
+        "heroCards": [
+          "Ah",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 25.5,
+          "frequency": 96.5,
+          "ev": 12.14
+        },
+        {
+          "id": "raise",
+          "size": 72.95,
+          "frequency": 3,
+          "ev": 13.14
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 0.5,
+          "ev": 9.5
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 72.95,
+          "ev": 13.14,
+          "frequency": 3
+        },
+        {
+          "size": 87,
+          "ev": 9.5,
+          "frequency": 0.5
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.18,
+        "iterations": 120,
+        "memoryMB": 0,
+        "equity": 51.6,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "9h",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 0,
+          "ev": 35.75
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 29.2,
+          "ev": 41.21
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 70.8,
+          "ev": 41.71
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 41.21,
+          "frequency": 29.2
+        },
+        {
+          "size": 87,
+          "ev": 41.71,
+          "frequency": 70.8
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 94.2,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    },
+    {
+      "match": {
+        "street": "river",
+        "spotType": "bluff-catch",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 87,
+        "pot": 39,
+        "toCall": 17,
+        "lastWagerSize": 17,
+        "heroCards": [
+          "7h",
+          "Qh"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c",
+          "9s",
+          "3c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "polarized",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 0,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 17,
+          "frequency": 0,
+          "ev": 35.49
+        },
+        {
+          "id": "raise",
+          "size": 53.4,
+          "frequency": 33.7,
+          "ev": 40.45
+        },
+        {
+          "id": "all-in",
+          "size": 87,
+          "frequency": 66.3,
+          "ev": 41.05
+        }
+      ],
+      "sizeCurve": [
+        {
+          "size": 53.4,
+          "ev": 40.45,
+          "frequency": 33.7
+        },
+        {
+          "size": 87,
+          "ev": 41.05,
+          "frequency": 66.3
+        }
+      ],
+      "source": "River solve · no rake",
+      "solverMeta": {
+        "algorithm": "postflop-solver DCFR",
+        "exploitabilityPct": 0.19,
+        "iterations": 130,
+        "memoryMB": 0,
+        "equity": 93.7,
+        "projectedWagers": false,
+        "street": "river",
+        "precomputed": true
+      }
+    }
+  ]
+}

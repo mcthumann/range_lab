@@ -1,0 +1,180 @@
+{
+  "name": "Example solver dataset (illustrative)",
+  "spots": [
+    {
+      "match": {
+        "street": "flop",
+        "spotType": "continuation-bet",
+        "heroPosition": "CO",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 97.5,
+        "pot": 6.5,
+        "toCall": 0,
+        "lastWagerSize": 0,
+        "heroCards": [
+          "As",
+          "Qs"
+        ],
+        "board": [
+          "Qd",
+          "7s",
+          "2c"
+        ],
+        "texture": "dry",
+        "heroRange": "balanced",
+        "opponentRange": "balanced",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "check",
+          "size": 0,
+          "frequency": 18,
+          "ev": 7.12
+        },
+        {
+          "id": "bet-small",
+          "size": 2.15,
+          "frequency": 74,
+          "ev": 7.390000000000001
+        },
+        {
+          "id": "bet-large",
+          "size": 4.88,
+          "frequency": 8,
+          "ev": 7.31
+        },
+        {
+          "id": "all-in",
+          "size": 97.5,
+          "frequency": 0,
+          "ev": 1.2
+        }
+      ],
+      "summary": "Example record: on a dry Q-high board the opener's range advantage supports a small, high-frequency c-bet.",
+      "pivot": "Example record: swap the board to a connected J-T-9 two-tone flop and the small bet loses most of its share.",
+      "source": "Example (illustrative, not a real solve)"
+    },
+    {
+      "match": {
+        "street": "flop",
+        "spotType": "continuation-bet",
+        "heroPosition": "BTN",
+        "opponentPosition": "BB",
+        "stackDepth": 100,
+        "effectiveStack": 97.5,
+        "pot": 5.5,
+        "toCall": 0,
+        "lastWagerSize": 0,
+        "heroCards": [
+          "As",
+          "Jh"
+        ],
+        "board": [
+          "Jd",
+          "Td",
+          "9c"
+        ],
+        "texture": "wet",
+        "heroRange": "balanced",
+        "opponentRange": "balanced",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "check",
+          "size": 0,
+          "frequency": 46,
+          "ev": 3.05
+        },
+        {
+          "id": "bet-small",
+          "size": 1.82,
+          "frequency": 21.5,
+          "ev": 3.02
+        },
+        {
+          "id": "bet-large",
+          "size": 4.13,
+          "frequency": 32.5,
+          "ev": 3.11
+        },
+        {
+          "id": "all-in",
+          "size": 97.5,
+          "frequency": 0,
+          "ev": 3.02
+        }
+      ],
+      "source": "Example (illustrative, not a real solve)"
+    },
+    {
+      "match": {
+        "street": "preflop",
+        "spotType": "blind-defense",
+        "heroPosition": "BB",
+        "opponentPosition": "BTN",
+        "stackDepth": 100,
+        "effectiveStack": 99,
+        "pot": 4,
+        "toCall": 1.5,
+        "lastWagerSize": 1.5,
+        "heroCards": [
+          "9h",
+          "Jh"
+        ],
+        "board": [],
+        "texture": "",
+        "heroRange": "balanced",
+        "opponentRange": "balanced",
+        "heroRangeWeights": {},
+        "opponentRangeWeights": {},
+        "betSizes": [
+          33,
+          75
+        ],
+        "history": []
+      },
+      "actions": [
+        {
+          "id": "fold",
+          "size": 0,
+          "frequency": 3,
+          "ev": 0
+        },
+        {
+          "id": "call",
+          "size": 1.5,
+          "frequency": 81,
+          "ev": 0.38
+        },
+        {
+          "id": "raise",
+          "size": 9,
+          "frequency": 16,
+          "ev": 0.36
+        },
+        {
+          "id": "all-in",
+          "size": 99,
+          "frequency": 0,
+          "ev": -9.5
+        }
+      ],
+      "source": "Example (illustrative, not a real solve)"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_note": "ILLUSTRATIVE numbers in the shape of a solver node export. Not real PioSolver/GTO+ output. Replace with your own solves.",
+  "datasetName": "Example solver dataset (illustrative)",
+  "spotId": "flop-dry-cbet",
+  "solver": "Example (illustrative, not a real solve)",
+  "bigBlind": 10,
+  "frequencyUnits": "fraction",
+  "actions": [
+    { "name": "CHECK", "freq": 0.18, "ev": 71.2 },
+    { "name": "BET 21.5", "freq": 0.74, "ev": 73.9 },
+    { "name": "BET 48.8", "freq": 0.08, "ev": 73.1 },
+    { "name": "ALLIN 975", "freq": 0.0, "ev": 12.0 }
+  ],
+  "summary": "Example record: on a dry Q-high board the opener's range advantage supports a small, high-frequency c-bet.",
+  "pivot": "Example record: swap the board to a connected J-T-9 two-tone flop and the small bet loses most of its share."
+}
