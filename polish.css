@@ -1913,3 +1913,23 @@ html, body {
   }
   #app .table-status .history-pop::after { display: none; }
 }
+
+/* ---------- Seat count picker (Claude) ----------
+   Players at the table (2–9) on the table header, beside Mistakes / sound / New hand. */
+#app .seat-picker {
+  display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px;
+  color: #d9ccff; background: rgba(168, 140, 255, .12); border: 1px solid rgba(168, 140, 255, .35);
+}
+#app .seat-picker select {
+  appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: #fff; cursor: pointer;
+  font: inherit; font-size: .84rem; font-weight: 700; padding: 4px 22px 4px 2px;
+  background-image: linear-gradient(45deg, transparent 50%, #c4b2ff 50%), linear-gradient(135deg, #c4b2ff 50%, transparent 50%);
+  background-position: calc(100% - 11px) 55%, calc(100% - 6px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+#app .seat-picker select:focus-visible { outline: 2px solid #a88cff; outline-offset: 2px; border-radius: 4px; }
+#app .seat-picker select option { color: #111; }
+#app .seat-picker:hover { background: rgba(168, 140, 255, .2); }
+@media (max-width: 700px) {
+  #app .seat-picker { height: 30px; padding-left: 7px; }
+  #app .seat-picker select { font-size: .78rem; max-width: 92px; }
+}

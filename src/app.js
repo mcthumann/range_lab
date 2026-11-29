@@ -114,7 +114,7 @@ const oldSampleHands = storedHands.filter(isSampleHand);
 const S = {
   mode: 'preflop',
   room: 'preflop',
-  players: Number.isInteger(saved.players) && saved.players >= MIN_PLAYERS && saved.players <= MAX_PLAYERS ? saved.players : 6,
+  players: Number.isInteger(saved.players) && saved.players >= MIN_PLAYERS && saved.players <= 9 ? saved.players : 6,
   stackDepth: [40, 100, 200].includes(saved.stackDepth) ? saved.stackDepth : 100,
   profiles: saved.profiles && typeof saved.profiles === 'object' ? saved.profiles : {},
   speed: Number.isFinite(saved.speed) ? Math.max(0, Math.min(3000, saved.speed)) : 480,
@@ -1537,6 +1537,14 @@ function showWinSparks() {
   setTimeout(() => wrap.remove(), 2200);
 }
 
+// Players at the table, 2 (heads-up) to 9 (full ring), right on the table header. Uses the same
+// [data-setting="players"] change handler as the Settings dialog (saves and deals a new hand).
+const SEAT_CHOICES = [2, 3, 4, 5, 6, 7, 8, 9];
+const seatLabel = (n) => (n === 2 ? 'Heads-up' : n === 6 ? '6-max' : n === 9 ? '9-handed' : `${n}-handed`);
+function seatPicker() {
+  return `<label class="seat-picker" title="Players at the table (2 to 9). Changing it deals a new hand.">${icon('user', 15)}<span class="sr-only">Players</span><select data-setting="players" aria-label="Players at the table">${SEAT_CHOICES.map((n) => `<option value="${n}" ${n === S.players ? 'selected' : ''}>${seatLabel(n)}</option>`).join('')}</select></label>`;
+}
+
 function soundToggle() {
   return `<button type="button" class="button button-muted icon-only sound-toggle" data-command="toggle-sound" aria-pressed="${soundOn()}" title="${soundOn() ? 'Table sounds on (click to mute)' : 'Table sounds off (click to unmute)'}" aria-label="Table sounds"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z"/>${soundOn() ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="m17 9 5 6m0-6-5 6"/>'}</svg></button>`;
 }
@@ -1778,7 +1786,7 @@ function workspace() {
   const mistakesBtn = S.mistakeBank.length
     ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes" title="Drill your saved &amp; missed spots with spaced repetition (3 in a row to clear)">Mistakes (${S.mistakeBank.length})</button>`
     : '';
-  return `${roomHeader(S.mode, `${mistakesBtn}${reopenBtn}${soundToggle()}`)}
+  return `${roomHeader(S.mode, `${seatPicker()}${mistakesBtn}${reopenBtn}${soundToggle()}`)}
     <div class="training-grid is-solo">
       <div class="training-primary">${tablePanelHtml()}${logPanel()}</div>
     </div>
@@ -1797,7 +1805,7 @@ function settingsDialog() {
     <div class="explorer-dialog-content">
       <fieldset class="explorer-fields"><legend>Table</legend>
         <div class="explorer-field-grid settings-table-grid">
-          <label class="explorer-field"><span>Seats</span><select data-setting="players">${Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i).map((n) => `<option value="${n}" ${n === S.players ? 'selected' : ''}>${n === 2 ? 'Heads-up (2)' : n === 6 ? '6-max' : n === 9 ? '9-handed' : `${n}-handed`}</option>`).join('')}</select></label>
+          <label class="explorer-field"><span>Seats</span><select data-setting="players">${SEAT_CHOICES.map((n) => `<option value="${n}" ${n === S.players ? 'selected' : ''}>${seatLabel(n)}</option>`).join('')}</select></label>
           <label class="explorer-field"><span>Stack</span><select data-setting="stackDepth">${depths.map((v) => `<option value="${v}" ${v === S.stackDepth ? 'selected' : ''}>${v} BB</option>`).join('')}</select></label>
           <label class="explorer-field"><span>Opponents</span><select data-setting="profiles">
             ${PROFILE_IDS.map((id) => `<option value="${id}" ${allSame === id ? 'selected' : ''}>${id === 'gto' ? 'Balanced (GTO)' : `All ${safe(PROFILES[id].label)}`}</option>`).join('')}

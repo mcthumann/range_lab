@@ -89,6 +89,10 @@ const RFI_CHARTS = {
   sb: parseRangeSpec(
     '22+, A2s+, K2s+, Q4s+, Q3s:0.5, J6s+, T6s+, 96s+, 86s+, 75s+, 65s, 54s, 43s:0.35, A5o+, A4o:0.5, A3o:0.3, K8o+, Q9o+, J9o+, T9o, 98o:0.6',
   ),
+  // Heads-up button (also the small blind) opening 2.5 BB: about 80% of hands.
+  hu: parseRangeSpec(
+    '22+, A2s+, K2s+, Q2s+, J2s+, T2s+, 92s+, 82s+, 72s+, 62s+, 52s+, 42s+, 32s, A2o+, K2o+, Q2o+, J3o+, T5o+, 95o+, 85o+, 74o+, 64o+, 53o+, 43o:0.5, J2o:0.5, T4o:0.4, 94o:0.3, 84o:0.3',
+  ),
   // SB BvB optional small-frequency limp/complete hands (low rake)
   sbLimp: parseRangeSpec(
     'K4o-K7o:0.35, Q7o-Q8o:0.35, J7o-J8o:0.3, T7o-T8o:0.3, 97o:0.25, 87o:0.35, 76o:0.3, A2o-A4o:0.3, 64s:0.3, 53s:0.3, Q2s-Q3s:0.3',
@@ -150,6 +154,19 @@ const SQUEEZE_CALL = parseRangeSpec(
   'TT:0.5, 99-22, ATs:0.45, A9s-A6s, A5s:0.3, A4s:0.5, A3s-A2s, KJs:0.4, KTs-K8s, QJs:0.55, QTs-Q9s, JTs:0.65, J9s, T9s, T8s:0.55, 98s, 87s, 76s, 65s, 54s, AJo:0.35, KQo:0.3',
 );
 
+// Heads-up big blind facing the button's 2.5 BB open: defends about three hands in four.
+const BB_3BET_VS_HU = parseRangeSpec(
+  '88+, 77:0.6, A9s+, A8s:0.6, A5s-A2s:0.7, KTs+, K9s:0.5, K5s:0.4, QTs+, Q9s:0.4, JTs, J9s:0.4, T9s:0.4, 98s:0.3, 87s:0.3, 76s:0.3, 65s:0.3, ATo+, A9o:0.4, KJo+, KTo:0.3, QJo:0.4',
+);
+const BB_CALL_VS_HU = parseRangeSpec(
+  '77:0.4, 66-22, A8s:0.4, A7s-A6s, A5s-A2s:0.3, K9s:0.5, K8s-K6s, K5s:0.6, K4s-K2s, Q9s:0.6, Q8s-Q2s, J9s:0.6, J8s-J2s, T9s:0.6, T8s-T3s, 98s:0.7, 97s-94s, 87s:0.7, 86s-84s, 76s:0.7, 75s-73s, 65s:0.7, 64s-63s, 54s, 53s, 43s, 42s:0.5, 32s:0.5, A9o:0.6, A8o-A2o, KTo:0.7, K9o-K4o, K3o:0.6, K2o:0.5, QJo:0.6, QTo-Q5o, Q4o:0.5, JTo-J6o, J5o:0.4, T9o-T6o, 98o-96o, 87o-85o, 76o-75o, 65o, 64o:0.5, 54o',
+);
+// Heads-up button facing the big blind's 3-bet: continues much wider than a ring-game opener.
+const FOUR_BET_VS_HU = parseRangeSpec('TT+, 99:0.5, AJs+, A5s:0.6, A4s:0.5, KQs:0.6, AQo+, AJo:0.4, K9s:0.25, Q9s:0.2');
+const CALL_VS_3BET_HU = parseRangeSpec(
+  '99:0.5, 88-22, ATs, A9s-A6s, A5s:0.4, A4s:0.5, A3s-A2s, KQs:0.4, KJs-K5s, QJs-Q7s, Q9s:0.8, JTs-J7s, T9s-T7s, 98s-96s, 87s-85s, 76s-75s, 65s-64s, 54s, 43s:0.5, AJo:0.6, ATo-A5o, A4o:0.6, A3o:0.4, KQo-K9o, QJo-Q9o, JTo-J9o, T9o, 98o:0.6',
+);
+
 // ---------- Exact 100bb Facing 3-Bet (4-Bet / Call / Fold) ----------
 const FOUR_BET_VALUE_BLUFF = parseRangeSpec(
   'KK+, QQ:0.75, JJ:0.25, AKs, AQs:0.45, A5s:0.75, A4s:0.55, KQs:0.3, KJs:0.2, AKo:0.85, AQo:0.35, KQo:0.25',
@@ -179,6 +196,7 @@ function round2(n) {
 }
 
 function rfiChartForSeat(heroPosition, players = 6) {
+  if (players === 2 && heroPosition === 'BTN') return RFI_CHARTS.hu;
   if (heroPosition === 'SB') return RFI_CHARTS.sb;
   if (heroPosition === 'BTN') return RFI_CHARTS.btn;
   if (heroPosition === 'CO') return RFI_CHARTS.co;
@@ -247,7 +265,7 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
   let scenarioTag = 'Preflop GTO';
 
   if (isRfi) {
-    scenarioTag = heroPos === 'SB' ? 'SB vs BB GTO' : `${heroPos} RFI GTO`;
+    scenarioTag = heroPos === 'SB' ? 'SB vs BB GTO' : players === 2 ? 'Heads-up BTN GTO' : `${heroPos} RFI GTO`;
     const openChart = rfiChartForSeat(heroPos, players);
     let openW = openChart.get(hand) ?? 0;
     // Stack-depth nuance: slightly tighter at 40bb with low implied-odds suited connectors, slightly wider at 200bb
@@ -281,8 +299,9 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
     fFold = Math.max(0, 1 - fJam - fPassive);
   } else if (is4BetSpot) {
     scenarioTag = 'Facing 3-Bet GTO';
-    let fourBetW = FOUR_BET_VALUE_BLUFF.get(hand) ?? 0;
-    let callW = CALL_VS_3BET.get(hand) ?? 0;
+    const hu3bet = players === 2;
+    let fourBetW = (hu3bet ? FOUR_BET_VS_HU : FOUR_BET_VALUE_BLUFF).get(hand) ?? 0;
+    let callW = (hu3bet ? CALL_VS_3BET_HU : CALL_VS_3BET).get(hand) ?? 0;
     // Adjust for price & position: IP calls slightly wider vs 3-bet; OOP 4-bets slightly more polarized
     if (inPos) callW = clamp(callW * 1.12, 0, 1 - fourBetW);
     if (toCall > 9) {
@@ -306,6 +325,10 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
       scenarioTag = '3-Way Facing Open + Call GTO';
       r3 = SQUEEZE_3BET.get(hand) ?? 0;
       callW = SQUEEZE_CALL.get(hand) ?? 0;
+    } else if (heroPos === 'BB' && players === 2) {
+      scenarioTag = 'Heads-up BB Defense GTO';
+      r3 = BB_3BET_VS_HU.get(hand) ?? 0;
+      callW = BB_CALL_VS_HU.get(hand) ?? 0;
     } else if (heroPos === 'BB') {
       scenarioTag = `BB Defense vs ${oppPos} GTO`;
       const late = openerLateness(oppPos, players);

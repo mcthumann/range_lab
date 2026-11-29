@@ -464,11 +464,14 @@ export function villainDecision(hand, seat, madeHand = null) {
     const chen = chenScore(seat.cards) - jitter;
     const isBB = seat.position === 'BB';
     const isSB = seat.position === 'SB' || (hand.players === 2 && seat.position === 'BTN');
+    // Heads-up the button opens most hands and the big blind defends most of them (Chen 2+ is
+    // about 80% of hands, 3+ about two thirds), so the thresholds drop well below the ring-game ones.
+    const hu = hand.players === 2;
     if (hand.raises === 0) {
       if (isBB && toCall === 0) {
         return chen >= 11 + p.threeBet * 0.5 && rng() < 0.7 * p.aggression ? { type: 'raise', to: sizeTo(3 + hand.limpers) } : { type: 'check' };
       }
-      const threshold = (isSB ? 7.5 : OPEN_BY_BEHIND[behindCount(hand, seat.position)] ?? 9) + p.open;
+      const threshold = (hu ? 2 : isSB ? 7.5 : OPEN_BY_BEHIND[behindCount(hand, seat.position)] ?? 9) + p.open;
       if (chen >= threshold) return { type: 'raise', to: sizeTo((isSB ? 3 : hand.limpers ? 4 : 2.5) + hand.limpers) };
       if (p.limp && chen >= threshold - 5) return { type: 'call' };
       if (hand.limpers && chen >= threshold - 1.5 && rng() < 0.5) return { type: 'call' };
@@ -477,16 +480,16 @@ export function villainDecision(hand, seat, madeHand = null) {
     const lastRaiseTo = hand.currentBet;
     const inPosition = !isSB && !isBB;
     if (hand.raises === 1) {
-      const threeBetAt = 12 + p.threeBet;
-      const callAt = (isBB ? 6.5 : isSB ? 9.5 : 8.5) + p.call + Math.max(0, (toCall - 2.5) * 0.4);
+      const threeBetAt = (hu ? 9.5 : 12) + p.threeBet;
+      const callAt = (hu ? 3 : isBB ? 6.5 : isSB ? 9.5 : 8.5) + p.call + Math.max(0, (toCall - 2.5) * 0.4);
       const bluff = chen >= 6 && chen < callAt && seat.cards[0][1] === seat.cards[1][1] && rng() < 0.12 * p.bluff;
       if (chen >= threeBetAt || bluff) return { type: 'raise', to: sizeTo(lastRaiseTo * (inPosition ? 3 : 3.8)) };
       if (chen >= callAt) return { type: 'call' };
       return { type: 'fold' };
     }
     if (hand.raises === 2) {
-      if (chen >= 16 + p.threeBet * 0.4) return { type: 'raise', to: sizeTo(lastRaiseTo * 2.3) };
-      if (chen >= 12 + p.call * 0.5) return { type: 'call' };
+      if (chen >= (hu ? 12 : 16) + p.threeBet * 0.4) return { type: 'raise', to: sizeTo(lastRaiseTo * 2.3) };
+      if (chen >= (hu ? 5 : 12) + p.call * 0.5) return { type: 'call' };
       return { type: 'fold' };
     }
     if (chen >= 16 + p.threeBet * 0.3) return { type: 'raise', to: stackTotal };
