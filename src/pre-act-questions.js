@@ -11,7 +11,7 @@
 //   review(q)     { correct, title, text, html } shown with the verdict once the hero has acted
 // To add a question type, write those four and append it to QUESTION_TYPES.
 import { DECK } from './game.js';
-import { chenScore, heroDecisionPrice, postflopStrength, PROFILES } from './simulation.js';
+import { chenScore, heroDecisionPrice, postflopStrength } from './simulation.js';
 import { classWeights, equityVsRange, lineRange } from './range-recap.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -100,10 +100,6 @@ function loosen(range, all, factor) {
   return all.filter((u) => (w.get(keyOf(u.cards)) ?? 0) > 0).map((u) => ({ cards: u.cards, weight: w.get(keyOf(u.cards)) }));
 }
 
-const KIND_TEXT = {
-  tight: 'This range leaves out hands the simulator takes along this line.',
-  loose: 'This range includes more hands than the simulator takes along this line.',
-};
 const KIND_LABEL = { correct: 'Best match', tight: 'Narrower', loose: 'Wider' };
 
 /** The hero's only live opponent, when exactly one is left and they have made a decision. */
@@ -141,22 +137,22 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
   // line) are the most believable; the reshaped ranges are the fallback.
   const slots = [
     { kind: 'tight', fits: (r) => total(r) <= W * 0.8, make: [
-      ...(villainProfile !== 'nit' ? [() => ({ range: asProfile('nit'), as: 'nit' })] : []),
-      () => ({ range: tighten(correct, strength, 0.45) }),
-      () => ({ range: tighten(correct, strength, 0.3) }),
+      ...(villainProfile !== 'nit' ? [() => asProfile('nit')] : []),
+      () => tighten(correct, strength, 0.45),
+      () => tighten(correct, strength, 0.3),
     ] },
     { kind: 'loose', fits: (r) => total(r) >= W * 1.25, make: [
-      ...['lag', 'maniac'].filter((p) => p !== villainProfile).map((p) => () => ({ range: asProfile(p), as: p })),
-      () => ({ range: loosen(correct, all, 2.2) }),
+      ...['lag', 'maniac'].filter((p) => p !== villainProfile).map((p) => () => asProfile(p)),
+      () => loosen(correct, all, 2.2),
     ] },
   ];
   const chosen = [{ kind: 'correct', range: correct }];
   for (const slot of slots) {
     for (const make of slot.make) {
-      const c = make();
-      if (!c.range.length || !slot.fits(c.range)) continue;
-      if (chosen.some((x) => rangeDistance(x.range, c.range) < 0.22)) continue;
-      chosen.push({ kind: slot.kind, ...c });
+      const range = make();
+      if (!range.length || !slot.fits(range)) continue;
+      if (chosen.some((x) => rangeDistance(x.range, range) < 0.22)) continue;
+      chosen.push({ kind: slot.kind, range });
       break;
     }
   }
@@ -167,7 +163,7 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
     [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
   }
   const options = chosen.map((c, i) => ({
-    id: LETTERS[i], kind: c.kind, as: c.as ?? null, combos: Number(total(c.range).toPrecision(3)),
+    id: LETTERS[i], kind: c.kind, combos: Number(total(c.range).toPrecision(3)),
     weights: Object.fromEntries(classWeights(c.range, deadList)),
   }));
   return options.map((option) => {
@@ -197,6 +193,40 @@ function miniGrid(weights, { labels = true } = {}) {
   return `<span class="pq-grid ${labels ? 'is-labeled' : 'is-thumb'}" aria-hidden="true">${cells}</span>`;
 }
 
+function rangeAction(decision) {
+  if (decision.kind === 'raise' && decision.street !== 'preflop' && !decision.currentBet) return 'bet';
+  return decision.kind;
+}
+
+/** Name the hand classes that separate two offered ranges. Weights come from the displayed grids. */
+function extraRangeHands(reference, comparison) {
+  return Object.entries(reference.weights)
+    .map(([hand, weight]) => ({ hand, difference: weight - (comparison.weights[hand] ?? 0) }))
+    .filter(({ difference }) => difference >= 0.01)
+    .sort((a, b) => b.difference - a.difference)
+    .slice(0, 2)
+    .map(({ hand }) => hand)
+    .join(' and ');
+}
+
+function explainRangeAnswer(question, picked, modeled) {
+  const player = question.type === 'perceivedQuestions' ? 'your' : question.position + '’s';
+  const cue = question.street && question.move ? 'After ' + player + ' ' + question.street + ' ' + question.move : 'After this line';
+  if (picked?.kind === 'loose') {
+    const extra = extraRangeHands(picked, modeled);
+    return extra
+      ? cue + ', the simulator discounts hands such as ' + extra + '. The wider choice gives them more weight.'
+      : cue + ', the simulator keeps a narrower range. The wider choice carries more combinations through the line than the model does.';
+  }
+
+  const narrower = picked?.kind === 'tight' ? picked : question.options.find(option => option.kind === 'tight');
+  const kept = narrower && extraRangeHands(modeled, narrower);
+  if (kept) {
+    return cue + ', the modeled range still includes hands such as ' + kept + '. The narrower choice gives those hands less room.';
+  }
+  return cue + ', some less obvious hands still take this line in the simulator. Compare the hand classes that remain across the range grids.';
+}
+
 const rangeQuestion = {
   id: 'rangeQuestions',
   label: 'Read the opponent’s range',
@@ -215,6 +245,8 @@ const rangeQuestion = {
       change,
       range: ctx.range(),
       position: villain.position,
+      street: latest.street,
+      move: rangeAction(latest),
       prompt: `Which range fits ${villain.position}’s line so far?`,
       options,
       correctId: options.find((o) => o.kind === 'correct').id,
@@ -232,12 +264,7 @@ const rangeQuestion = {
     const picked = q.options.find((o) => o.id === q.answerId);
     const right = q.options.find((o) => o.id === q.correctId);
     const correct = q.answerId === q.correctId;
-    const asText = (o) => (o.as ? ` This distractor reflects how a ${PROFILES[o.as]?.label ?? o.as} opponent would play the line.` : '');
-    const text = correct
-      ? `Your choice, ${right.id}, matches the simulator’s estimate of about ${right.combos} weighted combos.`
-      : picked
-        ? `You chose ${picked.id}. ${KIND_TEXT[picked.kind]}${asText(picked)} ${right.id} best matches the simulator’s estimate.`
-        : `${right.id} best matches the simulator’s estimate.`;
+    const text = explainRangeAnswer(q, picked, right);
     const shown = [right, ...(picked && !correct ? [picked] : [])];
     const pair = `<div class="pq-pair">${shown.map((o) => `
       <figure class="pq-pair-item is-${o.kind === 'correct' ? 'right' : 'wrong'}">
@@ -310,6 +337,8 @@ const perceivedQuestion = {
       range: correct,
       position: hero.position,
       villain: villain.position,
+      street: line.at(-1).street,
+      move: rangeAction(line.at(-1)),
       prompt: `Which range does ${villain.position} put you on, given your line?`,
       options,
       correctId: options.find((o) => o.kind === 'correct').id,
@@ -357,6 +386,21 @@ export function equityPrice(hand, hero, villain) {
   };
 }
 
+function explainEquityAnswer(q, bucket) {
+  const relation = bucket === 'about' ? 'close to' : bucket;
+  const modeled = q.position ? `${q.position}’s modeled range` : 'the modeled range';
+  const price = `Against ${modeled}, your estimated showdown equity sits ${relation} the call price.`;
+  if (q.closesHand) {
+    const outcome = bucket === 'about' ? 'A small change to the modeled range could tip the decision.'
+      : bucket === 'below' ? 'At this price, folding saves chips compared with calling.'
+        : 'At this price, calling earns more than folding.';
+    return `${price} The call ends the betting. ${outcome}`;
+  }
+  const future = q.street === 'turn' ? 'A river bet can change how often you get to showdown.'
+    : 'Later bets can change how often you get to showdown.';
+  return `${price} ${future} Improving can also win you an extra bet.`;
+}
+
 const equityQuestion = {
   id: 'equityQuestions',
   label: 'Compare equity with pot odds',
@@ -376,6 +420,7 @@ const equityQuestion = {
     return {
       type: 'equityQuestions',
       position: villain.position,
+      street: hand.street,
       // A fact about the numbers, not "should you call": before the river, implied odds, reverse
       // implied odds and fold equity can make the best action differ (explained after acting).
       prompt: `Where is your equity against ${villain.position}’s range?`,
@@ -412,13 +457,8 @@ const equityQuestion = {
   },
   review(q) {
     const right = q.options.find((o) => o.id === q.correctId);
-    const picked = q.options.find((o) => o.id === q.answerId);
     const correct = q.answerId === q.correctId;
-    const bands = equityBands(q.needed);
-    const said = picked ? `You said ${bands[picked.bucket]}. ` : '';
-    const text = `${said}Your showdown equity was ${q.equity}% against ${q.needed}% needed: ${right.label.toLowerCase()}. ${q.closesHand
-      ? 'Calling closes the action. Compare the equity and price to judge whether calling beats folding.'
-      : 'More betting can follow, so implied odds and fold equity also count toward the best action.'}`;
+    const text = explainEquityAnswer(q, right.bucket);
     const pct = (n) => Math.max(0, Math.min(100, n));
     return {
       correct,

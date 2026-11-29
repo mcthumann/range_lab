@@ -143,6 +143,34 @@ test('asking shows no grading; the review grades every answer', () => {
   assert.doesNotMatch(review, /reverse implied odds|still works here/);
 });
 
+test('range answer review names the action and the hand classes the wider choice overweights', () => {
+  const question = {
+    type: 'rangeQuestions', position: 'BTN', street: 'turn', move: 'call', answerId: 'C', correctId: 'A',
+    options: [
+      { id: 'A', kind: 'correct', combos: 25, weights: { KQs: 0.7, QJs: 0.5, T8o: 0.01 }, examples: ['KQs'] },
+      { id: 'B', kind: 'tight', combos: 12, weights: { KQs: 0.25, QJs: 0 }, examples: ['AA'] },
+      { id: 'C', kind: 'loose', combos: 40, weights: { T8o: 0.65, J9o: 0.4 }, examples: ['T8o'] },
+    ],
+  };
+  const missed = renderReview([question]);
+  assert.match(missed, /After BTN’s turn call, the simulator discounts hands such as T8o and J9o/);
+  const right = renderReview([{ ...question, answerId: 'A' }]);
+  assert.match(right, /the modeled range still includes hands such as QJs and KQs/);
+});
+
+test('equity answer review distinguishes a closing call from a turn call with betting left', () => {
+  const question = {
+    type: 'equityQuestions', position: 'CO', street: 'turn', answerId: 'C', correctId: 'A',
+    equity: 20, needed: 30, closesHand: false,
+    options: [{ id: 'A', bucket: 'below' }, { id: 'B', bucket: 'about' }, { id: 'C', bucket: 'above' }],
+  };
+  const turn = renderReview([question]);
+  assert.match(turn, /estimated showdown equity sits below the call price\. A river bet/);
+  assert.doesNotMatch(turn, /folding saves chips/);
+  const river = renderReview([{ ...question, street: 'river', closesHand: true }]);
+  assert.match(river, /The call ends the betting\. At this price, folding saves chips/);
+});
+
 test('range distance', () => {
   const a = [{ cards: ['As', 'Ah'], weight: 1 }];
   assert.equal(rangeDistance(a, a), 0);
