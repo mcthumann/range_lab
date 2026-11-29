@@ -100,3 +100,25 @@ test('range tiles weight only live combinations of each hand class', () => {
   const weights = classWeights([{ cards: ['Ah', 'As'], weight: 1 }], ['Ac', 'Ad']);
   assert.equal(weights.get('AA'), 1);
 });
+
+test('narrowSpotRanges carries prior-street hero and opponent ranges into postflop spots', async () => {
+  const { narrowSpotRanges } = await import('../src/range-recap.js');
+  let target = null;
+  for (let seed = 1; seed <= 40 && !target; seed += 1) {
+    const hand = newHand({ players: 2, heroPosition: 'BB', seed });
+    advance(hand);
+    while (!hand.complete && hand.street === 'preflop') {
+      if (!heroToAct(hand)) break;
+      const spot = toSpot(hand);
+      applyHeroAction(hand, { id: spot.toCall > 0 ? 'call' : 'check' });
+      advance(hand);
+    }
+    if (!hand.complete && hand.street !== 'preflop' && heroToAct(hand)) {
+      const spot = narrowSpotRanges(toSpot(hand), hand);
+      if (spot.narrowedRanges) target = spot;
+    }
+  }
+  assert.ok(target, 'found a postflop spot with narrowed prior-street ranges');
+  assert.equal(target.narrowedRanges, true);
+  assert.ok(Object.keys(target.opponentRangeWeights).length === 169 || Object.keys(target.heroRangeWeights).length === 169);
+});

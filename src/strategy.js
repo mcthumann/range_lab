@@ -637,7 +637,141 @@ export function decisionBenchmark(state, solverProvider) {
   return { ...solveTrusted(state, data, legal), exact: false };
 }
 
-export function calculateStrategy(state, solverProvider, { group } = {}) {
+const EXPLOIT_META = Object.freeze({
+  nit: { label: 'Nit', trait: 'over-folds to aggression and rarely bluffs without premium holdings' },
+  tag: { label: 'TAG', trait: 'plays tight-aggressive value lines with slightly fewer multi-street bluffs' },
+  lag: { label: 'LAG', trait: 'opens, 3-bets, and barrels wide with high bluff frequency' },
+  station: { label: 'Calling Station', trait: 'calls down far too wide with any pair and rarely bluffs' },
+  maniac: { label: 'Maniac', trait: 'raises and bluffs relentlessly across all streets' },
+});
+
+/**
+ * Computes an exploitative action distribution and EV shift against a specific opponent archetype
+ * (`nit`, `tag`, `lag`, `station`, `maniac`) relative to a baseline/GTO strategy result.
+ */
+export function calculateExploitStrategy(state, baseResult, profileId = state?.opponentProfile) {
+  const meta = profileId && EXPLOIT_META[profileId];
+  if (!meta || !baseResult?.actions?.length) return null;
+
+  const pot = Math.max(0.5, state?.pot ?? 1.5);
+  const toCall = Math.max(0, state?.toCall ?? 0);
+  const facing = toCall > 0;
+  const equity = Number.isFinite(baseResult.equity) ? baseResult.equity : 50;
+  const potOdds = Number.isFinite(baseResult.potOdds) ? baseResult.potOdds : (facing ? (toCall / (pot + toCall)) * 100 : 0);
+  const isWager = (id) => !['fold', 'check', 'call'].includes(id);
+
+  let note = '';
+  const evDeltas = new Map();
+
+  for (const a of baseResult.actions) {
+    let dEv = 0;
+    if (profileId === 'station') {
+      if (facing) {
+        if (a.id === 'call') dEv = equity >= potOdds + 10 ? 0.04 * pot : -0.18 * pot;
+        else if (isWager(a.id)) dEv = equity >= 65 ? 0.22 * pot : -0.26 * pot;
+      } else if (isWager(a.id)) {
+        if (equity >= 58) dEv = (a.id === 'bet-large' || a.id === 'raise' || a.id === 'all-in' ? 0.24 : 0.14) * pot;
+        else if (equity < 44) dEv = -0.25 * pot;
+        else dEv = -0.06 * pot;
+      }
+    } else if (profileId === 'nit') {
+      if (facing) {
+        if (a.id === 'call') dEv = equity >= 68 ? 0.02 * pot : -0.22 * pot;
+        else if (isWager(a.id)) dEv = equity >= 76 ? 0.10 * pot : -0.25 * pot;
+      } else if (isWager(a.id)) {
+        if (equity < 55) dEv = (a.id === 'bet-small' || a.id === 'raise' ? 0.18 : 0.08) * pot;
+        else dEv = (a.id === 'bet-small' ? 0.08 : -0.05) * pot;
+      }
+    } else if (profileId === 'maniac') {
+      if (facing) {
+        if (a.id === 'call') dEv = equity >= Math.max(20, potOdds - 6) ? 0.24 * pot : -0.05 * pot;
+        else if (isWager(a.id)) dEv = equity >= 58 ? 0.26 * pot : -0.14 * pot;
+      } else if (isWager(a.id)) {
+        dEv = equity >= 55 ? 0.18 * pot : -0.15 * pot;
+      }
+    } else if (profileId === 'lag') {
+      if (facing) {
+        if (a.id === 'call') dEv = equity >= Math.max(22, potOdds - 3) ? 0.14 * pot : -0.04 * pot;
+        else if (isWager(a.id)) dEv = equity >= 56 ? 0.16 * pot : -0.06 * pot;
+      } else if (isWager(a.id)) {
+        dEv = equity >= 52 ? 0.10 * pot : 0.04 * pot;
+      }
+    } else if (profileId === 'tag') {
+      if (facing) {
+        if (a.id === 'call') dEv = equity >= potOdds + 5 ? 0.03 * pot : -0.08 * pot;
+        else if (isWager(a.id)) dEv = equity >= 64 ? 0.08 * pot : -0.10 * pot;
+      } else if (isWager(a.id)) {
+        dEv = a.id === 'bet-small' || a.id === 'raise' ? 0.06 * pot : -0.02 * pot;
+      }
+    }
+    evDeltas.set(a.id, dEv);
+  }
+
+  if (profileId === 'station') {
+    note = facing
+      ? 'Calling Stations rarely bluff; fold marginal bluff-catchers and raise only strong value.'
+      : equity >= 58
+        ? 'Calling Stations call down too wide with weak pairs — size up and bet relentlessly for value.'
+        : 'Calling Stations almost never fold a pair — cut pure bluffs and check back low-equity hands.';
+  } else if (profileId === 'nit') {
+    note = facing
+      ? 'Nits bet and raise an under-bluffed, top-heavy range — over-fold medium hands.'
+      : 'Nits over-fold without a strong hand — steal and c-bet small at high frequency.';
+  } else if (profileId === 'maniac') {
+    note = facing
+      ? 'Maniacs barrel and raise with far too much air — bluff-catch wider and trap/reraise strong value.'
+      : 'Maniacs rarely fold to bluffs but attack checks — value-bet strong hands and avoid air bluffs.';
+  } else if (profileId === 'lag') {
+    note = facing
+      ? 'LAGs apply wide barrel pressure — defend and bluff-catch slightly wider than GTO.'
+      : 'Attack a LAG’s capped check-back lines and value-bet thinner.';
+  } else {
+    note = facing
+      ? 'TAGs are slightly value-heavy on large bets — trim bottom-of-range bluff-catches.'
+      : 'Apply disciplined small-bet pressure against a TAG’s capped checks.';
+  }
+
+  const shifted = baseResult.actions.map((a) => ({
+    ...a,
+    ev: roundBB(a.ev + (evDeltas.get(a.id) ?? 0)),
+  }));
+  const maxEv = Math.max(...shifted.map((a) => a.ev));
+  const scale = Math.max(0.22, pot * 0.14);
+  const rawWeights = shifted.map((a) => {
+    const baseW = Math.max(a.ev >= maxEv - 0.05 ? 30 : 6, a.frequency);
+    const boost = Math.exp((a.ev - maxEv) / scale);
+    return baseW * boost;
+  });
+  const wSum = rawWeights.reduce((s, w) => s + w, 0) || 1;
+  const actions = shifted.map((a, i) => ({
+    ...a,
+    frequency: Math.round((rawWeights[i] / wSum) * 1000) / 10,
+  }));
+  const drift = Math.round((100 - actions.reduce((s, a) => s + a.frequency, 0)) * 10) / 10;
+  const top = actions.reduce((a, b) => (b.frequency > a.frequency || (b.frequency === a.frequency && b.ev > a.ev) ? b : a));
+  top.frequency = Math.round((top.frequency + drift) * 10) / 10;
+
+  const gtoBest = leadingAction(baseResult.actions);
+  const exploitBest = leadingAction(actions);
+  const flipped = Boolean(gtoBest && exploitBest && gtoBest.id !== exploitBest.id);
+  const headline = flipped
+    ? `Exploit vs ${meta.label}: shift from ${gtoBest.label} to ${exploitBest.label} (${exploitBest.frequency}%)`
+    : `Exploit vs ${meta.label}: ${exploitBest.label} (${exploitBest.frequency}% vs ${gtoBest.frequency}% GTO)`;
+
+  return {
+    profileId,
+    profileLabel: meta.label,
+    trait: meta.trait,
+    actions,
+    gtoBest,
+    exploitBest,
+    flipped,
+    headline,
+    note,
+  };
+}
+
+export function calculateStrategy(state, solverProvider, { group, exploit = false } = {}) {
   const context = decisionContext(state, equityData(state));
   const solved = decisionBenchmark(state, solverProvider);
   const exact = solved.exact ? solved : null;
@@ -651,7 +785,7 @@ export function calculateStrategy(state, solverProvider, { group } = {}) {
   const pivot = analyzeComparisons(state, context, actions, solverProvider, exact, group);
   const factors = describeFactors(state, context, pivot.factors, evidence);
   const takeaway = decisionTakeaway(actions, factors);
-  return {
+  const baseResult = {
     actions,
     factors,
     summary: exact?.summary ?? (takeaway || leadingAction(actions)?.pro || 'The hand is complete.'),
@@ -666,6 +800,22 @@ export function calculateStrategy(state, solverProvider, { group } = {}) {
     equity: context.equity * 100,
     potOdds: context.potOdds === null ? null : context.potOdds * 100,
     mdf: context.mdf === null ? null : context.mdf * 100,
+  };
+  const exploitInfo = calculateExploitStrategy(state, baseResult);
+  if (exploit && exploitInfo) {
+    return {
+      ...baseResult,
+      actions: exploitInfo.actions,
+      gtoActions: baseResult.actions,
+      source: `${baseResult.source} · Exploit vs ${exploitInfo.profileLabel}`,
+      exploit: exploitInfo,
+      exploitActive: true,
+    };
+  }
+  return {
+    ...baseResult,
+    exploit: exploitInfo,
+    exploitActive: false,
   };
 }
 

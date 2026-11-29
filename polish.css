@@ -1209,6 +1209,54 @@ html { scrollbar-gutter: stable; }
   }
 }
 
+/* ---------- Exploitative Opponent Callout & Mistake Bank Controls ---------- */
+#app .exploit-callout {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-left: 3px solid #f1bc66;
+  background: rgba(241, 188, 102, 0.08);
+  display: grid;
+  gap: 6px;
+}
+#app .exploit-callout.is-active {
+  border-left-color: #4ade9a;
+  background: rgba(74, 222, 154, 0.09);
+}
+#app .exploit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#app .exploit-head strong {
+  font-size: 0.84rem;
+  color: #f6cf8a;
+}
+#app .exploit-callout.is-active .exploit-head strong {
+  color: #8ff0c0;
+}
+#app .exploit-callout p {
+  margin: 0;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  color: var(--text-muted, #b4bec8);
+}
+#app .exploit-toggle-btn {
+  min-height: 26px !important;
+  padding: 2px 9px !important;
+  font-size: 0.73rem !important;
+}
+#app .is-saved-mistake {
+  border-color: rgba(74, 222, 154, 0.45) !important;
+  color: #8ff0c0 !important;
+}
+#app .mistake-bank-btn {
+  border-color: rgba(241, 188, 102, 0.45) !important;
+  color: #f6cf8a !important;
+}
+
 /* Labeled 13×13 range grids for questions and review. */
 #app .pq-grid { grid-template-columns: repeat(13, minmax(0, 1fr)) !important; grid-template-rows: repeat(13, minmax(0, 1fr)) !important; gap: 1px; }
 #app .pq-grid.is-labeled { container-type: inline-size; max-width: none !important; }

@@ -3,7 +3,7 @@
 //
 // Estimate the simulated player's range by weighting each live combo by the likelihood of its
 // observed actions under villainDecision(), using sampled policy runs and a uniform deal prior.
-import { DECK } from './game.js';
+import { DECK, RANGE_HANDS } from './game.js';
 import { createRng, decisionKind, decisionRaiseAmount, evaluateHand, handName, postflopStrength, villainDecision } from './simulation.js';
 import { canonicalHand } from './preflop-gto.js';
 
@@ -205,4 +205,49 @@ export function handRecap(hand) {
     decision,
   };
   return hand._recap;
+}
+
+/**
+ * Carries street-by-street narrowed 169-hand class weights from prior streets' actions into
+ * a postflop spot (`heroRangeWeights` and `opponentRangeWeights`) so turn and river solves
+ * (both live WebAssembly and in-browser DCFR) reflect how the hand was played on earlier streets.
+ */
+export function narrowSpotRanges(spot, hand) {
+  if (!spot || !hand || spot.street === 'preflop' || (spot.board?.length ?? 0) < 3) return spot;
+  const dead = spot.board;
+  let heroRangeWeights = spot.heroRangeWeights ?? {};
+  let opponentRangeWeights = spot.opponentRangeWeights ?? {};
+  let narrowed = false;
+
+  const vPrior = (hand.decisions ?? []).filter((d) => d.position === spot.opponentPosition && d.street !== spot.street);
+  if (vPrior.length && !Object.keys(opponentRangeWeights).length) {
+    const vRange = lineRange({ decisions: vPrior }, spot.opponentPosition, { dead, samples: 12 });
+    const vTotal = vRange.reduce((s, x) => s + x.weight, 0);
+    if (vTotal >= 3) {
+      const vMap = classWeights(vRange, dead);
+      const floor = (spot.toCall ?? 0) > 0 ? 0.02 : 0;
+      opponentRangeWeights = Object.fromEntries(RANGE_HANDS.map((h) => {
+        const w = Math.round((vMap.get(h) ?? 0) * 100) / 100;
+        return [h, w > 0 ? Math.max(w, floor) : 0];
+      }));
+      narrowed = true;
+    }
+  }
+
+  const hPrior = (hand.heroLine ?? []).filter((d) => d.street !== spot.street);
+  if (hPrior.length && !Object.keys(heroRangeWeights).length) {
+    const hRange = lineRange({ decisions: hPrior }, spot.heroPosition, { dead, samples: 12 });
+    const hTotal = hRange.reduce((s, x) => s + x.weight, 0);
+    if (hTotal >= 3) {
+      const hMap = classWeights(hRange, dead);
+      const heroClass = spot.heroCards?.length === 2 ? canonicalHand(spot.heroCards) : null;
+      heroRangeWeights = Object.fromEntries(RANGE_HANDS.map((h) => {
+        const w = Math.round((hMap.get(h) ?? 0) * 100) / 100;
+        return [h, h === heroClass ? Math.max(w, 0.05) : w];
+      }));
+      narrowed = true;
+    }
+  }
+
+  return narrowed ? { ...spot, heroRangeWeights, opponentRangeWeights, narrowedRanges: true } : spot;
 }

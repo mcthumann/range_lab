@@ -187,3 +187,20 @@ test('the LLM coaching adapter posts the spot and validates the reply', async ()
   await assert.rejects(down(spot, strategy), /503/);
   assert.throws(() => createCoachingProvider(''), TypeError);
 });
+
+test('calculateExploitStrategy adjusts frequencies and EV directionally against Station, Nit, and Maniac', () => {
+  // 1. River bluff-catch with middle pair facing a bet: Maniac bluffs far more than a Nit
+  const riverCatch = updateSpot(createSpot('river-bluff-catch'), { heroCards: ['8h', '7d'] });
+  const vsNit = calculateStrategy({ ...riverCatch, opponentProfile: 'nit' }, undefined, { exploit: true });
+  const vsManiac = calculateStrategy({ ...riverCatch, opponentProfile: 'maniac' }, undefined, { exploit: true });
+  assert.equal(vsNit.exploitActive, true);
+  assert.equal(vsManiac.exploitActive, true);
+  assert.ok(freq(vsManiac, 'call') > freq(vsNit, 'call'), `Call vs Maniac (${freq(vsManiac, 'call')}%) should exceed Call vs Nit (${freq(vsNit, 'call')}%)`);
+  assert.ok(freq(vsNit, 'fold') > freq(vsManiac, 'fold'), `Fold vs Nit (${freq(vsNit, 'fold')}%) should exceed Fold vs Maniac (${freq(vsManiac, 'fold')}%)`);
+
+  // 2. Weak air hand on dry flop: Calling Station never folds pairs, while Nit over-folds to c-bets
+  const dryFlopAir = updateSpot(createSpot('flop-dry-cbet'), { heroCards: ['6c', '5d'] });
+  const airVsStation = calculateStrategy({ ...dryFlopAir, opponentProfile: 'station' }, undefined, { exploit: true });
+  const airVsNit = calculateStrategy({ ...dryFlopAir, opponentProfile: 'nit' }, undefined, { exploit: true });
+  assert.ok(freq(airVsStation, 'check') > freq(airVsNit, 'check'), `Air checks more vs Calling Station (${freq(airVsStation, 'check')}%) than vs Nit (${freq(airVsNit, 'check')}%)`);
+});

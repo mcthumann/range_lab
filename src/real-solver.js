@@ -223,6 +223,7 @@ export function readSolveResponse(state, request, legal, response) {
       memoryMB: Math.round(response.memory_mb),
       equity: Math.round(response.equity * 1000) / 10,
       projectedWagers: extraSizes.some(({ frequency }) => frequency >= 0.05),
+      narrowedRanges: Boolean(state.narrowedRanges || Object.keys(state.heroRangeWeights || {}).length || Object.keys(state.opponentRangeWeights || {}).length),
       street: state.street,
     },
   };
@@ -255,7 +256,15 @@ export function wasmRunner(instance) {
 export function solveWith(run, state, options = {}) {
   const built = buildSolveRequest(state, options);
   if (built.skip) return built;
-  const response = run(built.request);
+  let response = run(built.request);
+  if (!response.ok && (Object.keys(state.heroRangeWeights || {}).length || Object.keys(state.opponentRangeWeights || {}).length)) {
+    const fallbackState = { ...state, heroRangeWeights: {}, opponentRangeWeights: {}, narrowedRanges: false };
+    const fallbackBuilt = buildSolveRequest(fallbackState, options);
+    if (!fallbackBuilt.skip) {
+      response = run(fallbackBuilt.request);
+      if (response.ok) return readSolveResponse(fallbackState, fallbackBuilt.request, fallbackBuilt.legal, response) ?? { skip: 'Solver tree did not match the legal actions' };
+    }
+  }
   if (!response.ok) return { skip: response.error ?? 'Solver error' };
   return readSolveResponse(state, built.request, built.legal, response) ?? { skip: 'Solver tree did not match the legal actions' };
 }
@@ -292,11 +301,23 @@ export function createRealSolver({ runAsync, cacheSize = 200, onUpdate = null } 
     if (!job) {
       const built = buildSolveRequest(state, { curve });
       if (built.skip) { skipped.set(key, built.skip); return Promise.resolve(null); }
-      job = Promise.resolve(runAsync(built.request)).then((response) => {
+      job = Promise.resolve(runAsync(built.request)).then(async (response) => {
+        let finalState = state;
+        let finalBuilt = built;
+        let finalResp = response;
+        if (!finalResp?.ok && (Object.keys(state.heroRangeWeights || {}).length || Object.keys(state.opponentRangeWeights || {}).length)) {
+          const fallbackState = { ...state, heroRangeWeights: {}, opponentRangeWeights: {}, narrowedRanges: false };
+          const fallbackBuilt = buildSolveRequest(fallbackState, { curve });
+          if (!fallbackBuilt.skip) {
+            finalResp = await Promise.resolve(runAsync(fallbackBuilt.request));
+            finalState = fallbackState;
+            finalBuilt = fallbackBuilt;
+          }
+        }
         pending.delete(key);
-        const record = response?.ok ? readSolveResponse(state, built.request, built.legal, response) : null;
+        const record = finalResp?.ok ? readSolveResponse(finalState, finalBuilt.request, finalBuilt.legal, finalResp) : null;
         if (record) remember(key, record);
-        else skipped.set(key, response?.error ?? 'Solver tree did not match the legal actions');
+        else skipped.set(key, finalResp?.error ?? 'Solver tree did not match the legal actions');
         onUpdate?.(state, record);
         return record;
       }, (error) => { pending.delete(key); skipped.set(key, String(error?.message ?? error)); return null; });

@@ -549,6 +549,10 @@ Claiming `miniGrid()` and the range-question/review markup in `src/pre-act-quest
 
 Done (Claude, local ~18:55). `miniGrid(weights, { labels })` now draws the plain 13×13 chart with the hand name in every square (purple fill by weight); the range-question popup is full screen with four charts across (≈310 px each at 1440×900) or a swipeable row on phones; the review shows the correct chart large and labeled with the pick as a thumbnail. `.explorer-ranges [data-weight]` colours are purple (override at the end of `polish.css`). Tests 156/156, dist rebuilt; publish waiting on Cole's OK.
 
+### Done (Claude, local ~19:00, per Cole): hand-history boxes fit their tiles; equity question restyled
+
+`polish.css`: `.line-strip .ls-street` no longer stretches (flex: 0 0 auto). Equity question (`pre-act-questions.js` equity `renderAsk`): a 0–100% equity scale with the three answer zones on it (clickable), above three big answer tiles; the popup panel is 880 px wide for this question. Tests 156/156, dist rebuilt; publish waiting on Cole's OK.
+
 ### Done (Codex): skip playback after correct folds
 
 In Preflop, Postflop, and Full Hand, a fold graded Correct offers Next hand in the decision review. The simulator records the completed hand before dealing, without presenting further action from that hand. Chrome checks verified all three rooms and the incorrect-fold choices in Full Hand. The workspace suite passed 156/156. The private Site release uses commit `2509a91f685456194c9dc357b89bbfb835d31eb9` from the separate Site checkout. The shared workspace is now a local Git repo on main.

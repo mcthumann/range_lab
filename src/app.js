@@ -53,7 +53,7 @@ import {
   PROFILES, PROFILE_IDS, advance, advanceFrames, applyHeroAction, applyHeroActionFrames, chenScore, heroSeat, heroToAct, newHand, snapshot, toSpot,
 } from './simulation.js';
 import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table.js';
-import { classWeights, handRecap } from './range-recap.js';
+import { classWeights, handRecap, narrowSpotRanges } from './range-recap.js';
 import { RANGE_HANDS } from './ranges.js';
 import { rangeRead, rangeSummary, decidingFactor, explanationNeed } from './hand-read.js';
 import { QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, headsUpOpponent, opponentLine, perceivedRange, renderActionTrail, renderAsk as renderPreActAsk, renderLineStrip, renderReview as renderPreActReview } from './pre-act-questions.js';
@@ -71,6 +71,7 @@ const STORAGE_TRAINING_HANDS_KEY = 'rangelab.trainingHands';
 const STORAGE_FILES_KEY = 'rangelab.uploadedFiles';
 const STORAGE_PRACTICE_FIRST = 'rangelab.practiceFirst';
 const STORAGE_PROFILE_AI = 'rangelab.profileAiSummary';
+const STORAGE_MISTAKES_KEY = 'rangelab.mistakeBank';
 
 function readStoredJson(key, fallback) {
   try {
@@ -100,7 +101,7 @@ function readSettings() {
 function saveSettings() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck,
+      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode,
       ...S.questions,
     }));
   } catch { /* storage unavailable */ }
@@ -119,6 +120,8 @@ const S = {
   replaySpeedOverride: null,
   showSeatTags: saved.showSeatTags ?? true,
   fourColorDeck: Boolean(saved.fourColorDeck),
+  exploitMode: Boolean(saved.exploitMode),
+  mistakeBank: readStoredJson(STORAGE_MISTAKES_KEY, []),
   // Pre-act question types (pre-act-questions.js), each on unless switched off in Settings.
   questions: Object.fromEntries(QUESTION_TYPES.map((t) => [t.id, saved[t.id] !== false])),
   // Questions may be prepared during replay. The player opens them once the table reaches their turn.
@@ -216,12 +219,12 @@ function solveLive(spot) {
   REAL.solve(spot).then((record) => {
     if (!record) return;
     if (S.realSpot === spot) {
-      const fresh = calculateStrategy(spot, activeSolver());
+      const fresh = calculateStrategy(spot, activeSolver(), { exploit: S.exploitMode });
       if (S.result === S.realResult) S.result = fresh;
       S.realResult = fresh;
       S.sizeHintFor = null;
     } else if (S.spot === spot) {
-      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped });
+      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped, exploit: S.exploitMode });
       S.sizeHintFor = null;
       if (S.whatIf && !S.practice) requestCoaching();
     } else {
@@ -254,11 +257,11 @@ function waitForSolve(retry, spot = S.practice && !S.practice.feedback ? S.spot 
   REAL.solve(spot, { timeoutMs: 8000 }).then(() => {
     S.awaitingSolve = false;
     if (S.realSpot === spot) {
-      const fresh = calculateStrategy(spot, activeSolver());
+      const fresh = calculateStrategy(spot, activeSolver(), { exploit: S.exploitMode });
       if (S.result === S.realResult) S.result = fresh;
       S.realResult = fresh;
     } else if (S.spot === spot) {
-      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped });
+      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped, exploit: S.exploitMode });
     }
     retry();
   });
@@ -268,7 +271,7 @@ function waitForSolve(retry, spot = S.practice && !S.practice.feedback ? S.spot 
 // ---------- strategy ----------
 function compute(spot, reason = '', { asWhatIf = false, group, comparisonModel } = {}) {
   const previous = S.result;
-  const result = calculateStrategy(spot, comparisonModel ? comparisonModel.provider : solverForSpot(spot), { group });
+  const result = calculateStrategy(spot, comparisonModel ? comparisonModel.provider : solverForSpot(spot), { group, exploit: S.exploitMode });
   S.spot = spot;
   S.result = result;
   S.previous = previous?.actions.length && result.actions.length ? previous : null;
@@ -489,8 +492,8 @@ function dealFor(room) {
     let guard = 0;
     while (!hand.complete && hand.street === 'preflop' && guard++ < 8) {
       if (!heroToAct(hand)) break;
-      const spot = toSpot(hand, 'postflop');
-      const result = calculateStrategy(spot, activeSolver());
+      const spot = withLineRange(hand, toSpot(hand, 'postflop'));
+      const result = calculateStrategy(spot, activeSolver(), { exploit: S.exploitMode });
       const best = result.actions.reduce((a, b) => (b.frequency > a.frequency ? b : a));
       if (best.id === 'fold') { ok = false; break; }
       const heroFrames = applyHeroActionFrames(hand, best);
@@ -553,10 +556,16 @@ function initialView(snap) {
 // set (0 when the line rules it out), so no preset weight leaks through.
 function withLineRange(hand, spot) {
   try {
+    let next = narrowSpotRanges(spot, hand);
     const line = opponentLine(hand);
-    if (!line || line.villain.position !== spot.opponentPosition || !line.range.length) return spot;
-    const weights = classWeights(line.range);
-    return { ...spot, opponentRangeLabel: 'Their line so far', opponentRangeWeights: Object.fromEntries(RANGE_HANDS.map((h) => [h, round2(weights.get(h) ?? 0)])) };
+    if (line && line.villain.position === next.opponentPosition && line.range.length) {
+      const weights = classWeights(line.range);
+      next = { ...next, opponentRangeLabel: 'Their line so far', opponentRangeWeights: Object.fromEntries(RANGE_HANDS.map((h) => [h, round2(weights.get(h) ?? 0)])) };
+    }
+    if (Object.keys(next.heroRangeWeights || {}).length) {
+      next = { ...next, heroRangeLabel: 'Your line so far' };
+    }
+    return next;
   } catch (error) {
     console.error(error);
     return spot;
@@ -817,10 +826,93 @@ function skipPlayback() {
   done?.();
 }
 
+function mistakeKeyFor(spot) {
+  return spot ? practiceSpotKey(spot) : '';
+}
+
+function isSpotSavedInMistakeBank(spot) {
+  if (!spot) return false;
+  const key = S.practice?.mode === 'mistakes' && S.practice.mistakeKey ? S.practice.mistakeKey : mistakeKeyFor(spot);
+  return S.mistakeBank.some((m) => m.key === key);
+}
+
+function recordMistakeOutcome(spot, tone, loss = 0) {
+  if (!spot) return null;
+  const key = S.practice?.mode === 'mistakes' && S.practice.mistakeKey ? S.practice.mistakeKey : mistakeKeyFor(spot);
+  if (!key) return null;
+  const idx = S.mistakeBank.findIndex((m) => m.key === key);
+  if (tone === 'miss') {
+    const entry = {
+      key,
+      spot: S.practice?.mode === 'mistakes' && S.practice.anchor ? S.practice.anchor : spot,
+      title: spot.title || `${spot.heroPosition} vs ${spot.opponentPosition} (${spot.street})`,
+      loss: Math.max(loss, idx >= 0 ? S.mistakeBank[idx].loss || 0 : 0),
+      streak: 0,
+      manual: idx >= 0 ? Boolean(S.mistakeBank[idx].manual) : false,
+      ts: Date.now(),
+    };
+    if (idx >= 0) S.mistakeBank[idx] = entry;
+    else S.mistakeBank = [entry, ...S.mistakeBank].slice(0, 50);
+    writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+    return { status: 'saved', streak: 0 };
+  }
+  if (idx >= 0 && tone === 'good') {
+    const nextStreak = (S.mistakeBank[idx].streak || 0) + 1;
+    if (nextStreak >= 3) {
+      S.mistakeBank.splice(idx, 1);
+      writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+      return { status: 'mastered', streak: 3 };
+    }
+    S.mistakeBank[idx] = { ...S.mistakeBank[idx], streak: nextStreak, ts: Date.now() };
+    writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+    return { status: 'progress', streak: nextStreak };
+  }
+  return idx >= 0 ? { status: 'active', streak: S.mistakeBank[idx].streak || 0 } : null;
+}
+
+function toggleSaveMistake(spot) {
+  if (!spot) return;
+  const key = S.practice?.mode === 'mistakes' && S.practice.mistakeKey ? S.practice.mistakeKey : mistakeKeyFor(spot);
+  if (!key) return;
+  const idx = S.mistakeBank.findIndex((m) => m.key === key);
+  if (idx >= 0) {
+    S.mistakeBank.splice(idx, 1);
+  } else {
+    S.mistakeBank = [{
+      key,
+      spot,
+      title: spot.title || `${spot.heroPosition} vs ${spot.opponentPosition} (${spot.street})`,
+      loss: 0,
+      streak: 0,
+      manual: true,
+      ts: Date.now(),
+    }, ...S.mistakeBank].slice(0, 50);
+  }
+  writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+}
+
+function launchMistakeDrill() {
+  if (!S.mistakeBank.length) return;
+  const currentKey = S.practice?.mode === 'mistakes' ? S.practice.mistakeKey : null;
+  const sorted = [...S.mistakeBank].sort((a, b) => (a.streak || 0) - (b.streak || 0) || (b.loss || 0) - (a.loss || 0) || (b.ts || 0) - (a.ts || 0));
+  const pick = (sorted.length > 1 ? sorted.find((m) => m.key !== currentKey) : null) ?? sorted[0];
+  if (!pick?.spot) return;
+  const drillSpot = (pick.streak || 0) >= 1 ? repeatSpot(pick.spot, pick.spot) : pick.spot;
+  S.analysisDismissed = false;
+  launchGraphPractice(drillSpot, null, {
+    feedback: null,
+    anchor: pick.spot,
+    mistakeKey: pick.key,
+    mistakeStreak: pick.streak || 0,
+    mode: 'mistakes',
+  });
+}
+
 // ---------- hero actions ----------
 function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = null) {
   const { tone, loss, best } = actionTone(action, result.actions, evBenchmark);
   const verdict = VERDICT_WORD[tone];
+  const mistakeProgress = recordMistakeOutcome(spot, tone, loss);
   S.session.decisions += 1;
   if (tone !== 'miss') S.session.matched += 1;
   const lostStreak = tone === 'miss' ? S.session.streak : 0;
@@ -866,7 +958,7 @@ function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = n
     ts: Date.now(),
   }];
   writeStoredJson(STORAGE_DRILLS_KEY, S.drillHistory);
-  return { tone, verdict, streak: S.session.streak, lostStreak, newBest, loss, spot, result, action, best, previous: S.previous, deltaReason: S.deltaReason };
+  return { tone, verdict, streak: S.session.streak, lostStreak, newBest, loss, spot, result, action, best, previous: S.previous, deltaReason: S.deltaReason, mistakeProgress };
 }
 
 function reviewAfterAction(action) {
@@ -914,7 +1006,8 @@ function withSizeGrade(feedback, raw) {
   const graded = sizeGrade(raw.sizingMeta, raw.sizingGuide);
   const sizeLoss = graded?.loss ?? 0;
   if (sizeLoss > 0) S.session.evLoss = round2(S.session.evLoss + sizeLoss);
-  return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize };
+  const mistakeProgress = graded?.tone === 'miss' ? recordMistakeOutcome(feedback.spot, 'miss', sizeLoss) : feedback.mistakeProgress;
+  return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize, mistakeProgress };
 }
 
 function submitRaise() {
@@ -1163,6 +1256,13 @@ function decisionBar() {
     : '';
   const practice = S.practice && !S.practice.feedback;
   if (!practice && (S.whatIf || !hand)) {
+    if (S.practice?.mode === 'mistakes' && S.mistakeBank.length) {
+      return `<div class="decision-bar">
+        ${reopenAnalysisBtn}
+        <button type="button" class="btn btn-primary" data-command="drill-mistakes">Next mistake (${S.mistakeBank.length}) →</button>
+        <button type="button" class="btn btn-ghost" data-command="next-spot">Deal random hand</button>
+      </div>`;
+    }
     if (!hand && S.activePatternId) {
       return `<div class="decision-bar">
         ${reopenAnalysisBtn}
@@ -1224,16 +1324,28 @@ function feedbackBox() {
   const f = visibleReview();
   if (!f) return '';
   const mixed = S.practice?.mode === 'mix';
+  const mistakeMode = S.practice?.mode === 'mistakes';
   const round = mixed ? S.practice.round : null;
   const disablePractice = S.playing || f.preparingPractice;
   const sizeBlock = f.sizeGraded === false ? '' : raiseSizingReview(f.spot, f.result.sizingMeta, f.result.sizingGuide, f.loss ?? 0);
+  const savedInBank = isSpotSavedInMistakeBank(f.spot);
+  const mp = f.mistakeProgress;
+  const mistakeBanner = mp?.status === 'mastered'
+    ? '<div class="review-context"><span class="practice-reveal tone-good">Spot mastered (3/3 in a row) — cleared from Mistake Bank!</span></div>'
+    : mp?.status === 'progress'
+      ? `<div class="review-context"><span class="practice-reveal">Mistake Bank mastery: ${mp.streak}/3 in a row</span></div>`
+      : mistakeMode
+        ? `<div class="review-context"><span class="practice-reveal">Mistake Bank drill · ${S.mistakeBank.length} remaining</span></div>`
+        : '';
   // The pre-act answers are reviewed after the action's explanation (see analysisModal).
   const review = `${sizeBlock}<div class="decision-review-bar">
-      ${round ? `<div class="review-context"><span class="practice-reveal">${round.kind === 'same' ? 'Same spot' : `Lookalike · ${safe(round.change)}`}</span></div>` : ''}
+      ${round ? `<div class="review-context"><span class="practice-reveal">${round.kind === 'same' ? 'Same spot' : `Lookalike · ${safe(round.change)}`}</span></div>` : mistakeBanner}
       <div class="review-actions" role="group" aria-label="Practice again">
-        <button type="button" class="btn ${mixed ? 'btn-ghost' : 'btn-primary'}" data-command="practice-related" ${disablePractice ? 'disabled' : ''}>Same spot</button>
+        <button type="button" class="btn ${mixed || mistakeMode ? 'btn-ghost' : 'btn-primary'}" data-command="practice-related" ${disablePractice ? 'disabled' : ''}>Same spot</button>
         <button type="button" class="btn ${mixed ? 'btn-primary' : 'btn-ghost'}" data-command="practice-mix" title="Half the same spot, half close lookalikes" ${disablePractice ? 'disabled' : ''}>${f.preparingPractice ? 'Finding…' : '50/50 mix'}</button>
         ${f.result.pivotChange ? `<button type="button" class="btn btn-ghost" data-command="compare-decision" ${S.playing ? 'disabled' : ''}>Compare change</button>` : ''}
+        <button type="button" class="btn btn-ghost ${savedInBank ? 'is-saved-mistake' : ''}" data-command="toggle-save-mistake" title="${savedInBank ? 'Remove this spot from your Mistake Bank' : 'Save this spot to your Mistake Bank for spaced-repetition drilling'}">${savedInBank ? 'Saved in Bank ✓' : 'Save spot'}</button>
+        ${mistakeMode && S.mistakeBank.length ? `<button type="button" class="btn btn-primary" data-command="drill-mistakes">Next mistake (${S.mistakeBank.length}) →</button>` : ''}
       </div>
       ${f.practiceNotice ? `<p class="practice-notice" role="status">${safe(f.practiceNotice)}</p>` : ''}
     </div>`;
@@ -1497,7 +1609,7 @@ function explanationHtml(result) {
   const f = S.whatIf && !S.practice ? null : visibleReview();
   const spot = f?.spot ?? S.spot;
   const need = explanationNeed({ actions: result?.actions, factors: result?.factors, heroCards: spot?.heroCards, board: spot?.board ?? [], read: f?.read ?? null });
-  if (need.show) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor });
+  if (need.show || result?.exploit) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor });
   if (f?.tone === 'good') return '';
   return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, compact: true });
 }
@@ -1612,7 +1724,10 @@ function workspace() {
   const reopenBtn = revealed && !S.playing && S.analysisDismissed
     ? '<button type="button" class="button button-muted" data-command="open-analysis">Analysis</button>'
     : '';
-  return `${roomHeader(S.mode, `${reopenBtn}${soundToggle()}`)}
+  const mistakesBtn = S.mistakeBank.length
+    ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes" title="Drill your saved &amp; missed spots with spaced repetition (3 in a row to clear)">Mistakes (${S.mistakeBank.length})</button>`
+    : '';
+  return `${roomHeader(S.mode, `${mistakesBtn}${reopenBtn}${soundToggle()}`)}
     <div class="training-grid is-solo">
       <div class="training-primary">${tablePanelHtml()}${logPanel()}</div>
     </div>
@@ -1642,6 +1757,7 @@ function settingsDialog() {
           </select></label>
         </div>
         <label class="settings-checkbox"><input type="checkbox" data-setting="fourColorDeck" ${S.fourColorDeck ? 'checked' : ''}><span>4-color deck (blue ♦, green ♣)</span></label>
+        <label class="settings-checkbox"><input type="checkbox" data-setting="exploitMode" ${S.exploitMode ? 'checked' : ''}><span>Grade against opponent’s style (Exploitative mode)</span></label>
       </fieldset>
       <fieldset class="explorer-fields"><legend>Mid-hand prompts</legend>
         ${QUESTION_TYPES.map((t) => `<label class="settings-checkbox"><input type="checkbox" data-question-setting="${safe(t.id)}" ${S.questions[t.id] ? 'checked' : ''}><span>${safe(t.label)}</span></label>`).join('')}
@@ -2031,6 +2147,32 @@ function onClick(event) {
     case 'practice-mix': S.analysisDismissed = false; practiceAnother('mix'); break;
     case 'compare-decision': S.analysisDismissed = false; compareDecision(); break;
     case 'back-to-hand': S.analysisDismissed = false; backToHand(); break;
+    case 'toggle-save-mistake': {
+      const f = visibleReview() ?? revealedStrategy();
+      if (f?.spot) { toggleSaveMistake(f.spot); render({ animate: false }); }
+      break;
+    }
+    case 'drill-mistakes': launchMistakeDrill(); break;
+    case 'toggle-exploit-mode': {
+      S.exploitMode = !S.exploitMode;
+      saveSettings();
+      if (S.realSpot) S.realResult = calculateStrategy(S.realSpot, solverForSpot(S.realSpot), { exploit: S.exploitMode });
+      if (S.spot) S.result = calculateStrategy(S.spot, solverForSpot(S.spot), { group: S.result?.grouped, exploit: S.exploitMode });
+      const f = visibleReview();
+      if (f?.spot) {
+        const updated = calculateStrategy(f.spot, solverForSpot(f.spot), { group: f.result?.grouped, exploit: S.exploitMode });
+        const matchedAction = updated.actions.find((a) => a.id === f.action?.id) ?? f.action;
+        const { tone, loss, best } = actionTone(matchedAction, updated.actions);
+        f.result = updated;
+        f.action = matchedAction;
+        f.best = best;
+        f.tone = tone;
+        f.verdict = VERDICT_WORD[tone];
+        f.loss = loss;
+      }
+      render({ animate: false });
+      break;
+    }
     case 'cancel-raise': toggleRaise(false); break;
     case 'submit-raise': event.preventDefault(); submitRaise(); break;
     case 'dismiss-analysis': S.analysisDismissed = true; render({ animate: false }); break;
@@ -2135,6 +2277,13 @@ function onChange(event) {
     }
     if (key === 'showSeatTags' && t instanceof HTMLInputElement) { S.showSeatTags = t.checked; saveSettings(); render({ animate: false }); }
     if (key === 'fourColorDeck' && t instanceof HTMLInputElement) { S.fourColorDeck = t.checked; saveSettings(); render({ animate: false }); }
+    if (key === 'exploitMode' && t instanceof HTMLInputElement) {
+      S.exploitMode = t.checked;
+      saveSettings();
+      if (S.realSpot) S.realResult = calculateStrategy(S.realSpot, solverForSpot(S.realSpot), { exploit: S.exploitMode });
+      if (S.spot) S.result = calculateStrategy(S.spot, solverForSpot(S.spot), { group: S.result?.grouped, exploit: S.exploitMode });
+      render({ animate: false });
+    }
     return;
   }
   if (t.matches('[data-question-setting]') && t instanceof HTMLInputElement) {

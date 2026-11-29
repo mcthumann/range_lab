@@ -649,6 +649,7 @@ export function toSpot(hand, mode = 'hand') {
     board: [...hand.board],
     heroRange: 'balanced',
     opponentRange: PROFILES[villain.profile]?.preset ?? 'balanced',
+    opponentProfile: villain.profile || 'gto',
     heroRangeWeights: {},
     opponentRangeWeights: {},
     history: [],

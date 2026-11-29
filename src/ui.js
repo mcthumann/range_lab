@@ -282,6 +282,20 @@ function deciderBlock(factor, leader) {
  * (when the opponent's range is known) and the one factor that decided it (when one did). These
  * replace generic pros and cons; an AI coach's own text, when configured, is still shown as-is.
  */
+/** Exploitative adjustment card shown when facing a non-GTO opponent archetype (Nit, TAG, LAG, Station, Maniac). */
+function exploitBlock(exploit, exploitActive = false) {
+  if (!exploit) return '';
+  return `<div class="exploit-callout ${exploit.flipped ? 'is-flipped' : ''} ${exploitActive ? 'is-active' : ''}">
+    <div class="exploit-head">
+      <strong>${safe(exploit.headline)}</strong>
+      <button type="button" class="btn btn-ghost exploit-toggle-btn" data-command="toggle-exploit-mode" title="Switch between GTO baseline and Exploitative grading against ${safe(exploit.profileLabel)}">
+        ${exploitActive ? 'Viewing Exploit · Switch to GTO' : `Grade vs ${safe(exploit.profileLabel)}`}
+      </button>
+    </div>
+    <p>${safe(exploit.note)}</p>
+  </div>`;
+}
+
 const REASON_TAG = { mixed: 'Mixed strategy', counterintuitive: 'Counterintuitive', range: 'Depends on their range' };
 
 export function coachingPanel(result, status, { read = null, compact = false, reason = '', reasonFactor = '' } = {}) {
@@ -293,10 +307,12 @@ export function coachingPanel(result, status, { read = null, compact = false, re
   const takeaway = compact ? '' : factor
     ? (result.takeaway ?? '').split(/(?<=\.)\s+/).filter((s) => !/comparison/i.test(s)).join(' ')
     : result.takeaway;
+  const exploitHtml = exploitBlock(result.exploit, result.exploitActive);
   const body = status === 'ready'
-    ? actionReasons(recommendation, result.takeaway)
+    ? actionReasons(recommendation, result.takeaway) + exploitHtml
     : `<div class="action-reasons">
       <strong>${actionLabel(recommendation)}</strong>
+      ${exploitHtml}
       ${read ? readBlock(read) : ''}
       ${factor ? deciderBlock(factor, recommendation) : ''}
       ${!read && !factor && !compact && recommendation.pro ? `<p>${safe(recommendation.pro)}</p>` : ''}
