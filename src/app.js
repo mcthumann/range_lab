@@ -57,6 +57,7 @@ import { classWeights, handRecap, narrowSpotRanges } from './range-recap.js';
 import { RANGE_HANDS } from './ranges.js';
 import { rangeRead, rangeSummary, decidingFactor, explanationNeed, handKind } from './hand-read.js';
 import { decisionInsight, insightHtml, installGlossary } from './insight.js';
+import { createReasoner } from './reasoning.js';
 import { QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, headsUpOpponent, opponentLine, perceivedRange, renderActionTrail, renderAsk as renderPreActAsk, renderLineStrip, renderReview as renderPreActReview } from './pre-act-questions.js';
 import { VERDICT_WORD, verdictBurst, verdictCard } from './verdict.js';
 import { play as sfx, setSound, soundOn } from './sound.js';
@@ -221,6 +222,12 @@ const REAL = typeof Worker === 'function' && typeof WebAssembly === 'object'
 const activeSolver = () => S.solver ?? REAL?.provider ?? undefined;
 const isMixedPractice = (spot) => S.practice?.mode === 'mix' && S.practice.round.spot === spot;
 const solverForSpot = (spot) => isMixedPractice(spot) ? S.practice.mix.provider : activeSolver();
+// Reasoned explanations (reasoning.js): nearby hands in your range solved at the same decision, in
+// the background once the explanation is on screen; the explanation re-renders when they are in.
+const REASON = REAL ? createReasoner({
+  solve: (state) => REAL.solve(state, { curve: false }),
+  onReady: (spot) => { if (!S.playing && (visibleReview()?.spot === spot || S.spot === spot)) render({ animate: false }); },
+}) : null;
 function solveLive(spot) {
   if (!REAL || S.solver || isMixedPractice(spot) || REAL.status(spot).state !== 'idle') return;
   REAL.solve(spot).then((record) => {
@@ -1801,7 +1808,8 @@ function explanationHtml(result) {
   // The plain-English write-up (insight.js): why the leading play, then why not yours. An obvious
   // spot played wrong gets only the "why not" part; an obvious spot played right gets a short line.
   const write = (full, brief = false) => {
-    const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null });
+    const reasoning = full && !S.solver ? REASON?.get(spot, result) ?? null : null;
+    const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null, reasoning });
     return insight ? { heading: insight.heading, html: insightHtml(insight) } : null;
   };
   if (need.show || result?.exploit) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor, insight: write(true) });

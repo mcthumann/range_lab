@@ -172,7 +172,14 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
   } else if (AGGRESSIVE.has(kind)) {
     const draw = (spot.board ?? []).length >= 3 && handKind(spot.heroCards ?? [], spot.board) === 'draws';
     if (draw) out.push('A bet with this draw can win the pot now if they fold and still has a way to improve when called.');
-    else if (read && read.ahead.share >= 0.5) out.push('A bigger pot helps here when enough worse hands continue.');
+    else if (read && read.ahead.share >= 0.5) {
+      const bets = (result.actions ?? []).filter((a) => a.id === 'bet-small' || a.id === 'bet-large');
+      const small = bets.find((a) => a.id === 'bet-small');
+      const large = bets.find((a) => a.id === 'bet-large');
+      out.push(result.exact && small && large && best.id === 'bet-small' && small.ev > large.ev
+        ? 'This is thin value: a small bet still gets called by enough worse hands, while a big one would fold most of them.'
+        : 'A bigger pot helps here when enough worse hands continue.');
+    }
     else if (read && read.behind.share >= 0.5) out.push('A bet can earn its keep if it makes enough better hands fold.');
   } else if (kind === 'check' && read && read.behind.share >= 0.4) {
     out.push('Much of their range beats you, so checking keeps the pot small on the way to showdown (pot control).');
@@ -196,7 +203,17 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
 }
 
 /** The one trade-off worth naming: why your play was worse than the leading one. */
-function whyNot(alt, best, { spot, read, nums }) {
+function whyNot(alt, best, ctx) {
+  const text = whyNotText(alt, best, ctx);
+  const { result, spot } = ctx;
+  const top = (result?.actions ?? []).reduce((m, a) => (!m || a.ev > m.ev ? a : m), null);
+  if (!result?.exact || !top || !Number.isFinite(alt.ev)) return text;
+  const lost = Math.round((top.ev - alt.ev) * 100) / 100;
+  if (lost < 0.05) return text;
+  return `${result.exploitActive ? 'With the adjustment' : 'By the solve'}, ${gerund(alt, spot)} is worth ${BB(alt.ev)} and ${gerund(top, spot)} ${BB(top.ev)}, so it gives up about ${BB(lost)}. ${text}`;
+}
+
+function whyNotText(alt, best, { spot, read, nums }) {
   const a = kindOf(alt.id);
   const b = kindOf(best.id);
   const name = cap(gerund(alt, spot));
@@ -242,7 +259,7 @@ function whyNot(alt, best, { spot, read, nums }) {
  * The leading play, then one trade-off: your own pick, when it was not the leading play. `chosen`
  * is the hero's action, when graded. Frequencies and EV are left to the action graphic.
  */
-export function decisionInsight({ spot, result, read = null, chosen = null, questions = null, full = true, brief = false, tone = null }) {
+export function decisionInsight({ spot, result, read = null, chosen = null, questions = null, full = true, brief = false, tone = null, reasoning = null }) {
   const actions = [...(result?.actions ?? [])].sort((x, y) => y.frequency - x.frequency);
   const best = actions[0];
   if (!best || !spot) return null;
@@ -259,10 +276,62 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   if (full) paragraphs.push(whyBest(best, accepted ? null : actions[1], ctx));
   if (accepted) paragraphs.push(alsoFine(other, best));
   else if (other) paragraphs.push(whyNot(other, best, ctx));
+  if (full) {
+    const deeper = reasonedParagraph(best, ctx, reasoning);
+    if (deeper) paragraphs.push(deeper);
+  }
   if (!paragraphs.length) return null;
   const B = gerundFor(best.id, spot);
   const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B} fits here`;
   return { heading, paragraphs: glossify(paragraphs) };
+}
+
+const BB = (x) => `${Math.round(x * 100) / 100} BB`;
+
+/**
+ * The deeper "why" from the solve itself: why a mix is a mix (the EVs are level), what a bluff has
+ * to achieve, how nearby hands in your range play the same spot and what your cards block
+ * (reasoning.js), and what the opponent-type adjustment changed. Exact solves only for EV claims.
+ */
+function reasonedParagraph(best, { spot, result }, reasoning) {
+  const out = [];
+  const acts = result?.actions ?? [];
+  // A real mix: the best EV of each kind of play is within a fraction of a big blind.
+  if (result?.exact && !result.exploitActive) {
+    const byKind = new Map();
+    for (const a of acts) {
+      const k = kindKey(a.id);
+      const prev = byKind.get(k);
+      if (!prev || a.frequency > prev.frequency) byKind.set(k, { ...a, share: (prev?.share ?? 0) + a.frequency });
+      else prev.share += a.frequency;
+    }
+    const played = [...byKind.values()].filter((a) => a.share >= 10).sort((a, b) => b.share - a.share);
+    if (played.length >= 2 && Math.abs(played[0].ev - played[1].ev) <= Math.max(0.15, (spot.pot ?? 0) * 0.01)) {
+      const [x, y] = played;
+      out.push(`${cap(gerundFor(x.id, spot))} and ${gerundFor(y.id, spot)} are worth almost the same here (${BB(x.ev)} and ${BB(y.ev)}), which is why the solver mixes them: either is fine, and mixing keeps your range hard to read.`);
+    }
+  }
+  // A river bluff: the fold rate the bet needs, from the price alone.
+  if (spot.street === 'river' && !(spot.toCall > 0) && AGGRESSIVE.has(kindOf(best.id)) && result?.exact
+    && Number.isFinite(result.solverMeta?.equity) && result.solverMeta.equity <= 15 && best.size > 0) {
+    const need = Math.round((best.size / ((spot.pot ?? 0) + best.size)) * 100);
+    const bet = best.id === 'all-in' ? 'going all-in' : `a ${sizeName(best, spot)} bet`;
+    out.push(`As a bluff, ${bet} risks ${BB(best.size)} to win ${BB(spot.pot)}, so it only has to make them fold ${need}% of the time to break even.`);
+  }
+  const lines = reasoning?.lines ?? [];
+  if (lines.length) out.push(result?.exploitActive ? `In the baseline solve, ${lines[0]}` : lines[0], ...lines.slice(1));
+  if (reasoning?.blocker) out.push(reasoning.blocker);
+  // The opponent-type adjustment: what it changed against the baseline.
+  if (result?.exploitActive && result.exploit) {
+    const base = [...(result.gtoActions ?? [])].sort((a, b) => b.frequency - a.frequency)[0];
+    const ex = result.exploit;
+    const playName = (a) => (kindKey(a.id) === 'aggressive' && a.id !== 'all-in' && a.size > 0 && !(spot.toCall > 0) ? `a ${sizeName(a, spot)} bet` : gerundFor(a.id, spot));
+    const moved = base && base.id !== best.id
+      ? ` The baseline plays ${playName(base)} most (${Math.round(base.frequency)}%); against this player the adjustment moves to ${playName(best)} (${Math.round(best.frequency)}%).`
+      : base ? ` The baseline already prefers ${playName(base)}; the adjustment only shifts the mix.` : '';
+    out.push(`Against a ${ex.profileLabel}: ${ex.note}${moved}`);
+  }
+  return out.join(' ');
 }
 
 /** Your pick was the other half of a mix: the trade-off between the two, with no blame. */
