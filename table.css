@@ -853,3 +853,50 @@ details.ranges-collapsible { box-shadow: none; }
 #app .sizing-limits { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--muted, #a9a3bd); }
 .sz-review-kicker { margin-right: 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #a9a3bd); }
 .sizing-pct { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--muted, #a9a3bd); font-variant-numeric: tabular-nums; }
+
+/* ---------- Compact table center ----------
+   Board cards show the rank over one large suit (no corner index), so they read at a smaller size.
+   Undealt streets are striped slots, the pot is a two-part pill above the board, and on phones the
+   turn and river sit on a second row under the flop. */
+#app .poker-table .table-center { gap: .75cqw; }
+#app .poker-table .board-row { display: flex; align-items: center; justify-content: center; gap: .55cqw; min-height: 0; perspective: 600px; }
+#app .poker-table .board-flop, #app .poker-table .board-late { display: flex; gap: inherit; }
+#app .poker-table .table-center .pc-board {
+  --h: max(44px, 5.2cqw);
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--h) * .05);
+  width: calc(var(--h) * .76); height: var(--h); min-width: 0; min-height: 0;
+  font-size: calc(var(--h) * .3); border-radius: calc(var(--h) * .16);
+}
+#app .poker-table .table-center .pc-board:not(.pc-slot) {
+  box-shadow: inset 0 0 0 1px rgba(25, 20, 36, .1), 0 2px 3px rgba(0, 0, 0, .3), 0 5px 12px rgba(0, 0, 0, .22);
+}
+#app .pc-board .pc-rank { font-size: 1em; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+#app .pc-board .pc-suit { font-size: 1.5em; line-height: .85; }
+#app .poker-table .table-center .pc-slot {
+  background:
+    repeating-linear-gradient(135deg, rgba(232, 205, 150, .16) 0 1.5px, transparent 1.5px 8px),
+    rgba(0, 0, 0, .12);
+  border: 1.5px solid rgba(232, 205, 150, .26);
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, .2);
+}
+
+#app .poker-table .pot-pill {
+  gap: 0; padding: 0; border-radius: 999px; overflow: hidden; font-size: max(.8rem, 1.05cqw);
+  background: rgba(4, 12, 9, .72); box-shadow: inset 0 0 0 1px rgba(232, 205, 150, .22), 0 6px 16px rgba(0, 0, 0, .25);
+}
+#app .poker-table .pot-pill .chips { display: none; }
+#app .poker-table .pot-pill > span { padding: .34em .5em .34em .85em; color: rgba(240, 236, 224, .88); font-weight: 700; }
+#app .poker-table .pot-pill strong {
+  padding: .34em .85em .34em .7em; border-radius: 999px; font-weight: 800;
+  background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+}
+#app .poker-table .pot-pill.is-paid { padding-left: 0; }
+
+@media (max-width: 760px) {
+  #app .poker-table .table-center { gap: 6px !important; }
+  #app .poker-table .board-row { flex-direction: column; gap: 5px !important; min-height: 0 !important; }
+  #app .poker-table .table-center .pc-board {
+    width: 37px !important; height: 48px !important; font-size: 14.5px !important; border-radius: 8px !important;
+  }
+  #app .poker-table .pot-pill { padding: 0 !important; font-size: .8rem !important; }
+}

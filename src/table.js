@@ -21,9 +21,12 @@ export function card(code, { size = 'md', hidden = false, extra = '', style = ''
   const rank = code[0] === 'T' ? '10' : code[0];
   const suit = SUITS[code[1]];
   const red = code[1] === 'h' || code[1] === 'd';
+  // Board cards are compact: the rank over one large suit, no corner index.
   const face = size === 'xs' || size === 'sm'
     ? `<b>${esc(rank)}</b><i>${suit}</i>`
-    : `<span class="pc-index"><b>${esc(rank)}</b><i>${suit}</i></span><span class="pc-pip">${suit}</span>`;
+    : size === 'board'
+      ? `<b class="pc-rank">${esc(rank)}</b><i class="pc-suit">${suit}</i>`
+      : `<span class="pc-index"><b>${esc(rank)}</b><i>${suit}</i></span><span class="pc-pip">${suit}</span>`;
   return `<span class="pc pc-${size} ${red ? 'pc-red' : 'pc-black'} pc-suit-${code[1]} ${extra}"${st} aria-label="${esc(rank + suit)}">${face}</span>`;
 }
 
@@ -247,7 +250,7 @@ export function renderTable(snap, opts = {}) {
     const isNew = code && (fresh || !prev.board.includes(code));
     const firstNew = prev && !fresh ? prev.board.length : 0;
     return card(code, { size: 'board', extra: isNew ? 'pc-deal' : '', style: isNew ? `--delay:${(i - firstNew) * 110}ms` : '' });
-  }).join('');
+  });
   const potGrew = !fresh && prev && snap.pot > prev.pot + 1e-9;
   const ctx = { openSeat: opts.openSeat, revealAll: opts.revealAll, showSeatTags: opts.showSeatTags, preview: opts.preview, prev, fresh, n, startStack: opts.startStack, playbackPosition: opts.playbackPosition };
   const heroTurn = hero && snap.toAct === hero.position && !snap.complete;
@@ -255,8 +258,8 @@ export function renderTable(snap, opts = {}) {
   return `<div class="poker-table seats-${n} ${fresh ? 'is-fresh' : ''} ${heroTurn ? 'hero-turn' : ''} ${heroWon ? 'hero-won' : ''} ${hero && snap.complete && snap.winners.includes(hero.position) ? 'hero-won-rest' : ''}" role="group" aria-label="${n}-handed table, overhead view">
     <div class="rail"><div class="felt"><div class="felt-light"></div><div class="felt-ring"></div>${FELT_MARK}</div></div>
     <div class="table-center">
-      <div class="board-row">${board}</div>
-      <div class="pot-slot"><div class="pot-pill ${potGrew ? 'is-bump' : ''} ${snap.potTotal > 0 ? '' : 'is-empty'} ${snap.complete ? 'is-paid' : ''} ${snap.complete && snap.winners.length ? 'is-gone' : ''}">${snap.potTotal > 0 && !snap.complete ? chipStack(snap.potTotal, 4) : ''}<span>Pot</span><strong>${fmt(snap.potTotal)} BB</strong></div>${resultBanner(snap, prev)}</div>
+      <div class="pot-slot"><div class="pot-pill ${potGrew ? 'is-bump' : ''} ${snap.potTotal > 0 ? '' : 'is-empty'} ${snap.complete ? 'is-paid' : ''} ${snap.complete && snap.winners.length ? 'is-gone' : ''}">${snap.potTotal > 0 && !snap.complete ? chipStack(snap.potTotal, 4) : ''}<span>Pot:</span><strong>${fmt(snap.potTotal)} BB</strong></div>${resultBanner(snap, prev)}</div>
+      <div class="board-row"><span class="board-flop">${board.slice(0, 3).join('')}</span><span class="board-late">${board.slice(3).join('')}</span></div>
       <div class="table-caption">${esc(opts.caption ?? '')}</div>
     </div>
     ${snap.seats.map((s) => betHtml(s, geometry.get(s.position), prev?.seats.find((p) => p.position === s.position), fresh)).join('')}
