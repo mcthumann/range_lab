@@ -1256,6 +1256,13 @@ html { scrollbar-gutter: stable; }
   border-color: rgba(241, 188, 102, 0.45) !important;
   color: #f6cf8a !important;
 }
+#app .explorer-fields .settings-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  cursor: pointer;
+}
 
 /* Labeled 13×13 range grids for questions and review. */
 #app .pq-grid { grid-template-columns: repeat(13, minmax(0, 1fr)) !important; grid-template-rows: repeat(13, minmax(0, 1fr)) !important; gap: 1px; }
@@ -1371,4 +1378,26 @@ html { scrollbar-gutter: stable; }
 }
 @media (max-width: 760px) {
   #app .preact-modal-backdrop .pq-panel-top { padding-right: 40px; }
+}
+
+/* ---------- Classic card-room backdrop (Claude) ----------
+   Instead of flat black: deep oxblood leather with a faint diamond weave, darkening to the edges,
+   and a warm pool of light where the table sits. Panels, popups and charts keep their own dark
+   surfaces, so text and the purple range charts read exactly as before. */
+html, body {
+  background-color: #12080b !important;
+  background-image:
+    radial-gradient(ellipse 62% 55% at 58% 44%, rgba(176, 108, 54, .16), transparent 72%),
+    repeating-linear-gradient(45deg, rgba(255, 224, 190, .018) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(-45deg, rgba(255, 224, 190, .018) 0 1px, transparent 1px 16px),
+    radial-gradient(ellipse 120% 100% at 55% 40%, #2b1118 0%, #1c0a10 52%, #0c0507 100%) !important;
+  background-attachment: fixed !important;
+}
+#app .app-shell, #app .app-main, #app .workspace { background: transparent !important; }
+#app .sidebar {
+  background: linear-gradient(180deg, rgba(20, 9, 12, .92), rgba(12, 5, 7, .95)) !important;
+  border-color: rgba(201, 162, 102, .14) !important;
+}
+@media (max-width: 920px) {
+  #app .sidebar nav { background: rgba(16, 7, 10, .94) !important; }
 }

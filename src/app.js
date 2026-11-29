@@ -1006,7 +1006,7 @@ function withSizeGrade(feedback, raw) {
   const graded = sizeGrade(raw.sizingMeta, raw.sizingGuide);
   const sizeLoss = graded?.loss ?? 0;
   if (sizeLoss > 0) S.session.evLoss = round2(S.session.evLoss + sizeLoss);
-  const mistakeProgress = graded?.tone === 'miss' ? recordMistakeOutcome(feedback.spot, 'miss', sizeLoss) : feedback.mistakeProgress;
+  const mistakeProgress = graded?.tone === 'miss' && sizeLoss >= 0.35 ? recordMistakeOutcome(feedback.spot, 'miss', sizeLoss) : feedback.mistakeProgress;
   return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize, mistakeProgress };
 }
 
@@ -1545,9 +1545,11 @@ function tablePanelHtml() {
     ? `<div class="metrics">${stat('SPR', displaySpr)}${spot.toCall > 0 && S.result?.potOdds != null ? stat('Pot odds', `${round2(S.result.potOdds)}%`) : ''}</div>` : '';
   const players = spot?.players ?? S.view.players;
   const questions = preActPanel();
-  const status = S.practice?.mode === 'mix'
-    ? 'Your turn'
-    : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : S.ticker;
+  const status = S.practice?.mode === 'mistakes'
+    ? 'Mistake Bank drill — your turn'
+    : S.practice?.mode === 'mix'
+      ? 'Your turn'
+      : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : S.ticker;
   const trail = S.whatIf || S.practice ? '' : actionTrailHtml();
   return `<section class="panel table-shell ${questions ? 'has-preact-modal' : ''}" aria-label="${players}-handed table">
     <div id="table-host">${tableMarkup()}${questions ? `<div class="preact-modal-backdrop">${questions}</div>` : ''}${raisePopup()}</div>
@@ -1567,6 +1569,7 @@ function logPanel() {
 function solverBadgeBar(result) {
   const meta = result?.solverMeta;
   if (!meta) return '';
+  const exploitSuffix = result.exploitActive && result.exploit ? ` · Exploit vs ${result.exploit.profileLabel}` : '';
   if (result.exact) {
     const detail = meta.exploitabilityPct != null
       ? `${meta.exploitabilityPct}% exploitability · ${meta.iterations} iters`
@@ -1577,12 +1580,12 @@ function solverBadgeBar(result) {
   }
   if (meta.algorithm === 'DCFR') {
     return `<div class="solver-badge-bar" title="Discounted CFR with sampled ranges and a limited action tree: ${meta.exploitabilityPct}% in-tree exploitability">
-      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>Postflop estimate</span>
+      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>Postflop estimate${safe(exploitSuffix)}</span>
     </div>`;
   }
   if (meta.algorithm === 'GTO-169-Chart') {
     return `<div class="solver-badge-bar" title="Built-in 169-hand preflop chart with estimated frequencies and EVs">
-      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>169-hand chart</span>
+      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>169-hand chart${safe(exploitSuffix)}</span>
     </div>`;
   }
   return '';

@@ -667,41 +667,41 @@ export function calculateExploitStrategy(state, baseResult, profileId = state?.o
     let dEv = 0;
     if (profileId === 'station') {
       if (facing) {
-        if (a.id === 'call') dEv = equity >= potOdds + 10 ? 0.04 * pot : -0.18 * pot;
-        else if (isWager(a.id)) dEv = equity >= 65 ? 0.22 * pot : -0.26 * pot;
+        if (a.id === 'call') dEv = equity >= potOdds + 10 ? 0.02 * pot : -0.08 * pot;
+        else if (isWager(a.id)) dEv = equity >= 65 ? 0.09 * pot : -0.12 * pot;
       } else if (isWager(a.id)) {
-        if (equity >= 58) dEv = (a.id === 'bet-large' || a.id === 'raise' || a.id === 'all-in' ? 0.24 : 0.14) * pot;
-        else if (equity < 44) dEv = -0.25 * pot;
-        else dEv = -0.06 * pot;
+        if (equity >= 58) dEv = (a.id === 'bet-large' || a.id === 'raise' || a.id === 'all-in' ? 0.09 : 0.04) * pot;
+        else if (equity < 44) dEv = -0.11 * pot;
+        else dEv = -0.03 * pot;
       }
     } else if (profileId === 'nit') {
       if (facing) {
-        if (a.id === 'call') dEv = equity >= 68 ? 0.02 * pot : -0.22 * pot;
-        else if (isWager(a.id)) dEv = equity >= 76 ? 0.10 * pot : -0.25 * pot;
+        if (a.id === 'call') dEv = equity >= 68 ? 0.01 * pot : -0.10 * pot;
+        else if (isWager(a.id)) dEv = equity >= 76 ? 0.05 * pot : -0.12 * pot;
       } else if (isWager(a.id)) {
-        if (equity < 55) dEv = (a.id === 'bet-small' || a.id === 'raise' ? 0.18 : 0.08) * pot;
-        else dEv = (a.id === 'bet-small' ? 0.08 : -0.05) * pot;
+        if (equity < 55) dEv = (a.id === 'bet-small' || a.id === 'raise' ? 0.08 : 0.03) * pot;
+        else dEv = (a.id === 'bet-small' ? 0.04 : -0.03) * pot;
       }
     } else if (profileId === 'maniac') {
       if (facing) {
-        if (a.id === 'call') dEv = equity >= Math.max(20, potOdds - 6) ? 0.24 * pot : -0.05 * pot;
-        else if (isWager(a.id)) dEv = equity >= 58 ? 0.26 * pot : -0.14 * pot;
+        if (a.id === 'call') dEv = equity >= Math.max(20, potOdds - 6) ? 0.10 * pot : -0.03 * pot;
+        else if (isWager(a.id)) dEv = equity >= 58 ? 0.11 * pot : -0.06 * pot;
       } else if (isWager(a.id)) {
-        dEv = equity >= 55 ? 0.18 * pot : -0.15 * pot;
+        dEv = equity >= 55 ? 0.08 * pot : -0.07 * pot;
       }
     } else if (profileId === 'lag') {
       if (facing) {
-        if (a.id === 'call') dEv = equity >= Math.max(22, potOdds - 3) ? 0.14 * pot : -0.04 * pot;
-        else if (isWager(a.id)) dEv = equity >= 56 ? 0.16 * pot : -0.06 * pot;
+        if (a.id === 'call') dEv = equity >= Math.max(22, potOdds - 3) ? 0.06 * pot : -0.02 * pot;
+        else if (isWager(a.id)) dEv = equity >= 56 ? 0.07 * pot : -0.03 * pot;
       } else if (isWager(a.id)) {
-        dEv = equity >= 52 ? 0.10 * pot : 0.04 * pot;
+        dEv = equity >= 52 ? 0.05 * pot : 0.02 * pot;
       }
     } else if (profileId === 'tag') {
       if (facing) {
-        if (a.id === 'call') dEv = equity >= potOdds + 5 ? 0.03 * pot : -0.08 * pot;
-        else if (isWager(a.id)) dEv = equity >= 64 ? 0.08 * pot : -0.10 * pot;
+        if (a.id === 'call') dEv = equity >= potOdds + 5 ? 0.02 * pot : -0.04 * pot;
+        else if (isWager(a.id)) dEv = equity >= 64 ? 0.04 * pot : -0.05 * pot;
       } else if (isWager(a.id)) {
-        dEv = a.id === 'bet-small' || a.id === 'raise' ? 0.06 * pot : -0.02 * pot;
+        dEv = a.id === 'bet-small' || a.id === 'raise' ? 0.03 * pot : -0.01 * pot;
       }
     }
     evDeltas.set(a.id, dEv);
@@ -736,9 +736,9 @@ export function calculateExploitStrategy(state, baseResult, profileId = state?.o
     ev: roundBB(a.ev + (evDeltas.get(a.id) ?? 0)),
   }));
   const maxEv = Math.max(...shifted.map((a) => a.ev));
-  const scale = Math.max(0.22, pot * 0.14);
+  const scale = Math.max(0.08, pot * 0.06);
   const rawWeights = shifted.map((a) => {
-    const baseW = Math.max(a.ev >= maxEv - 0.05 ? 30 : 6, a.frequency);
+    const baseW = Math.max(a.ev >= maxEv - 0.03 ? 30 : 6, a.frequency);
     const boost = Math.exp((a.ev - maxEv) / scale);
     return baseW * boost;
   });
@@ -807,6 +807,8 @@ export function calculateStrategy(state, solverProvider, { group, exploit = fals
       ...baseResult,
       actions: exploitInfo.actions,
       gtoActions: baseResult.actions,
+      summary: exploitInfo.note,
+      takeaway: exploitInfo.note,
       source: `${baseResult.source} · Exploit vs ${exploitInfo.profileLabel}`,
       exploit: exploitInfo,
       exploitActive: true,
