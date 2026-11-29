@@ -1381,13 +1381,14 @@ html { scrollbar-gutter: stable; }
 }
 
 /* ---------- Classic card-room backdrop (Claude) ----------
-   Instead of flat black: deep royal purple velvet with a faint diamond weave, darkening to the edges,
+   Instead of flat black: deep royal purple velvet with faint card suits (♠ ♥ ♦ ♣) and a diamond weave, darkening to the edges,
    and a warm pool of light where the table sits. Panels, popups and charts keep their own dark
    surfaces, so text and the purple range charts read exactly as before. */
 html, body {
   background-color: #0d0816 !important;
   background-image:
     radial-gradient(ellipse 62% 55% at 58% 44%, rgba(168, 140, 255, .14), transparent 72%),
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22120%22%20height%3D%22120%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cg%20fill%3D%22%23c8b6ff%22%20fill-opacity%3D%220.055%22%20font-family%3D%22Georgia%2Cserif%22%20font-size%3D%2222%22%20text-anchor%3D%22middle%22%3E%3Ctext%20x%3D%2230%22%20y%3D%2238%22%3E%E2%99%A0%3C%2Ftext%3E%3Ctext%20x%3D%2290%22%20y%3D%2238%22%20fill%3D%22%23ff9fb4%22%20fill-opacity%3D%220.05%22%3E%E2%99%A5%3C%2Ftext%3E%3Ctext%20x%3D%2230%22%20y%3D%2298%22%20fill%3D%22%23ff9fb4%22%20fill-opacity%3D%220.05%22%3E%E2%99%A6%3C%2Ftext%3E%3Ctext%20x%3D%2290%22%20y%3D%2298%22%3E%E2%99%A3%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E"),
     repeating-linear-gradient(45deg, rgba(220, 205, 255, .02) 0 1px, transparent 1px 16px),
     repeating-linear-gradient(-45deg, rgba(220, 205, 255, .02) 0 1px, transparent 1px 16px),
     radial-gradient(ellipse 120% 100% at 55% 40%, #2a1745 0%, #1a0e2e 52%, #0a0612 100%) !important;
