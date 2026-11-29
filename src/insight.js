@@ -3,7 +3,8 @@
 // something else, why your play was worse. Poker terms become tappable glossary links.
 // Pure text from the spot, the strategy result and the range read (hand-read.js rangeRead).
 import { safe } from './ui.js';
-import { decidingFactor, handKind } from './hand-read.js';
+import { decidingFactor, handKind, relativeKinds } from './hand-read.js';
+import { getBoardTexture } from './game.js';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]] ?? ''}`;
@@ -23,7 +24,12 @@ const ONE = {
   'full houses': 'a full house', 'quads or better': 'quads', draws: 'a draw', 'no pair': 'no pair',
 };
 
-function gerund(action) {
+// A call into an unopened pot preflop is a limp, and is named that way.
+const isLimp = (id, spot) => id === 'call' && spot?.street === 'preflop' && spot?.spotType === 'rfi';
+const gerundFor = (id, spot) => (isLimp(id, spot) ? 'limping' : GERUND[kindOf(id)]);
+
+function gerund(action, spot = null) {
+  if (isLimp(action.id, spot)) return 'limping';
   const kind = kindOf(action.id);
   if (action.id === 'bet-small') return 'a small bet';
   if (action.id === 'bet-large') return 'a big bet';
@@ -57,7 +63,8 @@ function situation(spot, opp) {
     if (toCall > 0 && opp) return `facing ${opp}'s raise preflop`;
     return spot.heroPosition ? `preflop in the ${spot.heroPosition}` : 'preflop';
   }
-  const texture = spot.texture && spot.texture !== 'preflop' ? `${spot.texture} ` : '';
+  const tex = spot.texture && spot.texture !== 'preflop' ? spot.texture : getBoardTexture(spot.board ?? []);
+  const texture = tex ? `${tex} ` : '';
   if (toCall > 0) {
     const before = (spot.pot ?? 0) - toCall;
     const size = before > 0 ? Math.round((toCall / before) * 100) : null;
@@ -73,7 +80,7 @@ function handPhrase(spot) {
   return `${cards}, ${ONE[handKind(spot.heroCards, board)] ?? 'your hand'},`;
 }
 
-const kinds = (part, fallback) => (part?.kinds?.length ? list(part.kinds) : fallback);
+const kinds = (part, fallback, side = '', heroKind = '') => (part?.kinds?.length ? list(relativeKinds(part.kinds, side, heroKind)) : fallback);
 
 /** The equity-versus-price sentence, when equity was measured. Before the river it is a benchmark. */
 function priceLine({ need, equity, closes }) {
@@ -117,8 +124,9 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
   const who = opp ? `${opp}'s range` : 'their range';
   if (read) {
     const parts = [];
-    if (read.ahead.share >= 0.05) parts.push(`ahead of ${pct(read.ahead.share)} of ${who}${read.ahead.kinds.length ? ` (mostly ${list(read.ahead.kinds)})` : ''}`);
-    if (read.behind.share >= 0.05) parts.push(`behind ${pct(read.behind.share)}${read.behind.kinds.length ? ` (mostly ${list(read.behind.kinds)})` : ''}`);
+    const mineKind = (spot.board ?? []).length >= 3 && (spot.heroCards ?? []).length === 2 ? handKind(spot.heroCards, spot.board) : '';
+    if (read.ahead.share >= 0.05) parts.push(`ahead of ${pct(read.ahead.share)} of ${who}${read.ahead.kinds.length ? ` (mostly ${kinds(read.ahead, '', 'ahead', mineKind)})` : ''}`);
+    if (read.behind.share >= 0.05) parts.push(`behind ${pct(read.behind.share)}${read.behind.kinds.length ? ` (mostly ${kinds(read.behind, '', 'behind', mineKind)})` : ''}`);
     if (parts.length) out.push(`Right now you are ${parts.join(' and ')}.`);
   }
   const price = priceLine(nums);
@@ -155,9 +163,13 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
 function whyNot(alt, best, { spot, read, nums }) {
   const a = kindOf(alt.id);
   const b = kindOf(best.id);
-  const name = cap(gerund(alt));
-  const ahead = kinds(read?.ahead, 'weaker hands');
-  const behind = kinds(read?.behind, 'stronger hands');
+  const name = cap(gerund(alt, spot));
+  const mineKind = (spot.board ?? []).length >= 3 && (spot.heroCards ?? []).length === 2 ? handKind(spot.heroCards, spot.board) : '';
+  const ahead = kinds(read?.ahead, 'weaker hands', 'ahead', mineKind);
+  const behind = kinds(read?.behind, 'stronger hands', 'behind', mineKind);
+  if (isLimp(alt.id, spot) && AGGRESSIVE.has(b)) {
+    return 'Limping into an unopened pot lets the blinds see a cheap flop and gives up the chance to take the pot right away. Raising first in wins the blinds when everyone folds and gives you the initiative when someone calls.';
+  }
   const { need, equity } = nums;
   if (AGGRESSIVE.has(a) && AGGRESSIVE.has(b)) return `${name} is close; the strategy prefers ${gerund(best)} in this spot.`;
   if (AGGRESSIVE.has(a)) {
@@ -212,8 +224,8 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   if (accepted) paragraphs.push(alsoFine(other, best));
   else if (other) paragraphs.push(whyNot(other, best, ctx));
   if (!paragraphs.length) return null;
-  const B = GERUND[kindOf(best.id)];
-  const heading = accepted ? `Why ${B} or ${GERUND[kindOf(other.id)]}` : `Why ${B} fits here`;
+  const B = gerundFor(best.id, spot);
+  const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B} fits here`;
   return { heading, paragraphs: glossify(paragraphs) };
 }
 

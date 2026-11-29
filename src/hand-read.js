@@ -33,6 +33,16 @@ function equityVsHand(hero, villain, board, rng) {
   return won / runouts.length;
 }
 
+/**
+ * Opponent hand kinds named against your own: when they hold the same kind of hand as you, the
+ * ones that beat you are "higher" and the ones you beat are "lower" ("higher underpairs" with 77
+ * on a Q-6-5 board, rather than just "underpairs", which is what you have too).
+ */
+export function relativeKinds(kinds, side, heroKind) {
+  if (!heroKind || !side) return kinds;
+  return kinds.map((k) => (k === heroKind ? `${side === 'behind' ? 'higher' : 'lower'} ${k}` : k));
+}
+
 /** A short plural name for the kind of hand an opponent combo is, on this board (or preflop). */
 export function handKind(cards, board) {
   if (board.length < 3) {

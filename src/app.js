@@ -55,7 +55,7 @@ import {
 import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table.js';
 import { classWeights, handRecap, narrowSpotRanges } from './range-recap.js';
 import { RANGE_HANDS } from './ranges.js';
-import { rangeRead, rangeSummary, decidingFactor, explanationNeed } from './hand-read.js';
+import { rangeRead, rangeSummary, decidingFactor, explanationNeed, handKind } from './hand-read.js';
 import { decisionInsight, insightHtml, installGlossary } from './insight.js';
 import { QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, headsUpOpponent, opponentLine, perceivedRange, renderActionTrail, renderAsk as renderPreActAsk, renderLineStrip, renderReview as renderPreActReview } from './pre-act-questions.js';
 import { VERDICT_WORD, verdictBurst, verdictCard } from './verdict.js';
@@ -668,7 +668,8 @@ function queueRead(hand, delay) {
       const read = line && rangeRead(line.hero.cards, hand.board ?? [], line.range);
       // How the opponent sees the hero's own line (hand-read.js rangeSummary), when there is one.
       const seen = read && perceivedRange(hand);
-      pending.data = read && { ...read, position: line.villain.position, perceived: seen ? rangeSummary(seen, hand.board ?? []) : null };
+      const heroKind = (hand.board ?? []).length >= 3 ? handKind(line.hero.cards, hand.board) : '';
+      pending.data = read && { ...read, heroKind, position: line.villain.position, perceived: seen ? rangeSummary(seen, hand.board ?? []) : null };
     } catch (error) { console.error(error); }
   }, delay + 40);
 }

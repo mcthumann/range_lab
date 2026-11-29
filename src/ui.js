@@ -9,7 +9,7 @@
  *   `coachingPanel`, `decisionFactors`, `strategyStudy`, `strategyStudyContent`
  */
 import { calculateStrategy, leadingAction } from './strategy.js';
-import { decidingFactor } from './hand-read.js';
+import { decidingFactor, relativeKinds } from './hand-read.js';
 
 const paths = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
@@ -217,7 +217,7 @@ function readBlock(read) {
   return `<div class="hand-read">
     <div class="hand-read-head">Your hand against ${safe(read.position)}’s range</div>
     <div class="hand-read-bar" aria-hidden="true">${['ahead', 'close', 'behind'].map((k) => `<i class="is-${k}" style="flex-grow:${(read[k].share * 1000).toFixed(0)}"></i>`).join('')}</div>
-    <ul class="hand-read-rows">${rows.map(([key, title, part]) => `<li class="is-${key}"><b>${title}</b>${part.share > 0 && part.kinds.length ? `<span>${safe(kindsText(part.kinds))}</span>` : ''}</li>`).join('')}</ul>
+    <ul class="hand-read-rows">${rows.map(([key, title, part]) => `<li class="is-${key}"><b>${title}</b>${part.share > 0 && part.kinds.length ? `<span>${safe(kindsText(relativeKinds(part.kinds, key, read.heroKind)))}</span>` : ''}</li>`).join('')}</ul>
     ${read.perceived ? `<p class="hand-read-seen"><b>How ${safe(read.position)} sees you</b> ≈${read.perceived.combos} combos${read.perceived.kinds.length ? `, ${safe(kindsText(read.perceived.kinds))}` : ''}</p>` : ''}
   </div>`;
 }

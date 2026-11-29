@@ -64,3 +64,19 @@ test('a brief write-up for an obvious spot played right is the play and where yo
   assert.match(t, /is a clear call\. Right now you are ahead of 70%/);
   assert.equal(t.split(/(?<=\.)\s+/).length, 2);
 });
+
+test('hands of your own kind are named higher or lower, and the board texture is filled in', () => {
+  const s = { street: 'flop', heroCards: ['7d', '7s'], board: ['Qh', '6c', '5s'], toCall: 0, pot: 5.5, heroPosition: 'HJ', opponentPosition: 'BB' };
+  const r = { actions: [{ id: 'check', frequency: 20, ev: 1 }, { id: 'bet-small', frequency: 80, ev: 1.2 }], factors: [] };
+  const rd = { position: 'BB', ahead: { share: 0.68, kinds: ['no pair'] }, close: { share: 0.06, kinds: [] }, behind: { share: 0.26, kinds: ['underpairs', 'top pair'] } };
+  const t = text(decisionInsight({ spot: s, result: r, read: rd }).paragraphs[0]);
+  assert.match(t, /on this (dry|wet|paired|monotone) flop/);
+  assert.match(t, /mostly higher underpairs and top pair/);
+});
+
+test('a limp into an unopened pot is called a limp', () => {
+  const s = { street: 'preflop', spotType: 'rfi', heroCards: ['Kh', '4h'], board: [], toCall: 0.5, pot: 1.5, heroPosition: 'BTN' };
+  const r = { actions: [{ id: 'fold', frequency: 0, ev: 0 }, { id: 'call', frequency: 0, ev: 0.1 }, { id: 'raise', frequency: 100, ev: 0.6 }], factors: [] };
+  const out = decisionInsight({ spot: s, result: r, chosen: r.actions[1], tone: 'miss' });
+  assert.match(text(out.paragraphs.at(-1)), /^Limping into an unopened pot/);
+});
