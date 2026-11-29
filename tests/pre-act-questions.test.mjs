@@ -229,8 +229,9 @@ test('the history shows the pot at the start of each street and bets as a share 
     { street: 'flop', position: 'CO', type: 'bet', label: 'Bet 4', amount: 4, pot: 10 },
   ];
   for (const html of [renderActionTrail(log), renderLineStrip({ log }, 'CO')]) {
-    assert.match(html, /Pot 1\.5/);
     assert.match(html, /Pot 6</);
     assert.match(html, /67% pot/);
   }
+  assert.doesNotMatch(renderActionTrail(log, 'Unopened pot'), /Pot 1\.5|Unopened pot/);
+  assert.match(renderLineStrip({ log }, 'CO'), /Pot 1\.5/);
 });

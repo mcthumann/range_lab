@@ -1593,10 +1593,10 @@ html, body {
   /* Lock #table-host and .poker-table to a fixed viewport-derived height so the table NEVER
      shifts or resizes as street history tiles, Range question buttons, or bet options appear */
   #app .table-shell > #table-host {
-    flex: 0 0 calc(100dvh - 166px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
-    height: calc(100dvh - 166px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    flex: 0 0 calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    height: calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
     min-height: 300px !important;
-    max-height: calc(100dvh - 166px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    max-height: calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
     width: 100% !important;
     max-width: none !important;
     display: flex !important;

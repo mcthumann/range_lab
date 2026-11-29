@@ -564,9 +564,11 @@ export function renderActionTrail(log, status = '') {
   const tile = (m) => (m.folds
     ? `<span class="ls-tile is-fold is-others" title="${esc(m.folds.join(', '))} fold${m.folds.length > 1 ? '' : 's'}"><i>${m.folds.length > 1 ? `${m.folds.length}×` : esc(m.folds[0])}</i><b>${MOVE_GLYPH.fold}</b></span>`
     : `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.hero ? 'You' : m.who)}: ${esc(m.label)}"><i>${esc(m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b>${shareTag(m.share)}</span>`);
+  const showStatus = status && !/^(?:unopened pot|checked to you|first to act|option in the big blind|big blind option|your turn)$/i.test(status.trim());
+  const rowPot = (st) => (st.name === 'Preflop' ? '' : potTag(st.pot));
   return `<div class="action-trail">${streets.map((st) => `
-    <div class="at-row"><span class="at-street">${esc(STREET_SHORT[st.name] ?? st.name)}</span>${st.cards.length ? `<span class="at-cards">${st.cards.map(miniCard).join('')}</span>` : ''}${potTag(st.pot)}<span class="at-tiles">${st.items.map(tile).join('')}</span></div>`).join('')}
-    ${status ? `<div class="at-status">${esc(status)}</div>` : ''}
+    <div class="at-row"><span class="at-street">${esc(STREET_SHORT[st.name] ?? st.name)}</span>${st.cards.length ? `<span class="at-cards">${st.cards.map(miniCard).join('')}</span>` : ''}${rowPot(st)}<span class="at-tiles">${st.items.map(tile).join('')}</span></div>`).join('')}
+    ${showStatus ? `<div class="at-status">${esc(status)}</div>` : ''}
   </div>`;
 }
 
