@@ -937,8 +937,8 @@ html { scrollbar-gutter: stable; }
   #app .training-grid .table-shell > #table-host { width: var(--table-w); margin-inline: auto; }
   #app .training-grid .table-shell .poker-table { width: 100% !important; max-width: none !important; margin: 0 !important; }
   #app .training-grid .table-shell > .table-status {
-    position: absolute; top: 0; left: 0; z-index: 5; max-width: 300px; font-size: .86rem; color: var(--text-muted, #aab2bb);
-    display: grid; justify-items: start; gap: 2px; padding: 0 !important; text-align: left;
+    position: absolute; bottom: 52px; left: 0; z-index: 5; max-width: 340px; font-size: .86rem; color: var(--text-muted, #aab2bb);
+    display: grid; justify-items: start; gap: 3px; padding: 0 !important; text-align: left;
   }
   #app .training-grid .table-shell > .decision-bar { padding: 8px 0 0 !important; min-height: 0; }
   #app .training-grid .table-shell > .session-stats { position: absolute; right: 0; bottom: 18px; padding: 0; }
