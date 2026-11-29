@@ -62,6 +62,7 @@ test('identifies only signed-in accounts and merges independent preference updat
   const request = requestWithDatabase(t);
   const path = '/api/account';
   assert.deepEqual(await request(path), [200, { user: null, preferences: {} }]);
+  assert.deepEqual(await request(path, { method: 'POST' }), [200, { user: null, preferences: {} }]);
   assert.equal((await request(path, { method: 'PUT', body: { preferences: {} } }))[0], 401);
   const alice = { user: 'alice' };
   const bob = { user: 'bob' };
@@ -92,6 +93,7 @@ test('saving and deleting imported hands are account-scoped even when site IDs m
   assert.deepEqual(await save('alice', { hands: [{ ...hand, importVersion: 1, netBB: 1000 }] }), [200, { count: 0 }]);
   assert.deepEqual(await save('bob', { hands: [otherHand], files: [otherFile] }), [200, { count: 1 }]);
   assert.deepEqual((await request(path, { user: 'alice' }))[1], { hands: [hand], files: [file], nextCursor: null });
+  assert.deepEqual((await request(path + '/list', { user: 'alice', method: 'POST' }))[1], { hands: [hand], files: [file], nextCursor: null });
   assert.deepEqual((await request(path, { user: 'bob' }))[1], { hands: [otherHand], files: [otherFile], nextCursor: null });
   const changed = { ...hand, importVersion: 3, netBB: -20 };
   assert.deepEqual(await save('alice', { hands: [changed] }), [200, { count: 1 }]);

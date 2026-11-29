@@ -8,6 +8,8 @@ First-run setup starts with why imported hands matter to leak review, then asks 
 
 Guest imports belong to the browser. Signing in opens the account’s own history. A player can explicitly copy this browser’s existing hands into the signed-in account. Authenticated uploads are sent as deduplicated batches. A failed upload can be retried from the same tab, and preference updates merge without replacing choices saved on another device.
 
+The browser uses uncached POST requests for account reads as well as uploads. Earlier versions of the installed PWA cache GET requests, so this protects account data during the service worker upgrade too.
+
 ## Hosting
 
 Keep the existing Site project and audience when moving it from static hosting to the Worker. Set the checkout’s `.openai/hosting.json` to the following shape, substituting the existing Site project ID.

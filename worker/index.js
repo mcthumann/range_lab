@@ -133,7 +133,7 @@ function methodNotAllowed(methods) {
 }
 
 async function handleAccount(request, db, user) {
-  if (request.method === 'GET') {
+  if (request.method !== 'PUT') {
     if (!user) return json({ user: null, preferences: {} });
     const row = await db.prepare('SELECT preferences FROM profile_accounts WHERE account_id = ?')
       .bind(user.id).first();
@@ -228,15 +228,17 @@ async function handleHands(request, db, user, url) {
 async function handleApi(request, env, url) {
   const account = url.pathname === '/api/account';
   const hands = url.pathname === '/api/hands';
-  if (!account && !hands) return json({ error: 'Endpoint not found.' }, 404);
-  const methods = account ? ['GET', 'PUT'] : ['GET', 'POST', 'DELETE'];
+  const handList = url.pathname === '/api/hands/list';
+  if (!account && !hands && !handList) return json({ error: 'Endpoint not found.' }, 404);
+  const methods = account ? ['GET', 'POST', 'PUT'] : handList ? ['POST'] : ['GET', 'POST', 'DELETE'];
   if (!methods.includes(request.method)) return methodNotAllowed(methods.join(', '));
 
   const user = identity(request);
-  if (!user && account && request.method === 'GET') return handleAccount(request, env.DB, user);
+  const identify = account && request.method !== 'PUT';
+  if (!user && identify) return handleAccount(request, env.DB, user);
   if (!user) return json({ error: 'Sign in to access your saved hand history.' }, 401);
   const expectedAccount = request.headers.get('X-RangeLab-Account');
-  if (!(account && request.method === 'GET') && expectedAccount !== null && expectedAccount !== user.id) {
+  if (!identify && expectedAccount !== null && expectedAccount !== user.id) {
     return json({ error: 'The active account changed. Reload to continue.' }, 409);
   }
   if (!env.DB) return json({ error: 'Account storage is unavailable.' }, 503);
@@ -245,6 +247,7 @@ async function handleApi(request, env, url) {
     return json({ error: 'Request must come from this site.' }, 403);
   }
   try {
+    if (handList) return await listHands(env.DB, user.id, url);
     return await (account ? handleAccount(request, env.DB, user) : handleHands(request, env.DB, user, url));
   } catch (error) {
     if (error instanceof ApiError) return json({ error: error.message }, error.status);

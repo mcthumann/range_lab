@@ -7,13 +7,13 @@ export function accountLink(action, returnTo = '/?room=profile') {
 export function createAccountClient(fetcher = globalThis.fetch) {
   let accountId;
 
-  async function request(path, { method = 'GET', data } = {}) {
+  async function request(path, { method = 'POST', data, identify = false } = {}) {
     const response = await fetcher(`/api/${path}`, {
       method,
       credentials: 'same-origin',
       cache: 'no-store',
       headers: {
-        ...(accountId && !(path === 'account' && method === 'GET') ? { 'X-RangeLab-Account': accountId } : {}),
+        ...(accountId && !identify ? { 'X-RangeLab-Account': accountId } : {}),
         ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
@@ -27,7 +27,8 @@ export function createAccountClient(fetcher = globalThis.fetch) {
 
   return {
     async getAccount() {
-      const account = await request('account');
+      // Older installed service workers can still intercept and cache GETs during an upgrade.
+      const account = await request('account', { identify: true });
       accountId = account.user?.id;
       return account;
     },
@@ -37,7 +38,7 @@ export function createAccountClient(fetcher = globalThis.fetch) {
       let files = [];
       let cursor;
       do {
-        const page = await request(cursor ? `hands?cursor=${encodeURIComponent(cursor)}` : 'hands');
+        const page = await request(cursor ? `hands/list?cursor=${encodeURIComponent(cursor)}` : 'hands/list');
         hands.push(...page.hands);
         if (!cursor) files = page.files ?? [];
         if (cursor && cursor === page.nextCursor) throw new Error('Could not advance hand history');
