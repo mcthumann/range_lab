@@ -29,7 +29,7 @@ export function renderUploadInput({ importing = false, label = 'Choose hand hist
   </label>`;
 }
 
-export function renderAccountPanel({ account, guestHands = 0, hasPending = false, preferencesPending = false } = {}) {
+export function renderAccountPanel({ account, guestHands = 0, savedHandCount = 0, hasPending = false, preferencesPending = false } = {}) {
   if (!account) return '';
   const { user, status, saving, loadError } = account;
   if (status === 'loading') return '<p class="account-note" role="status">Loading your profile…</p>';
@@ -38,7 +38,7 @@ export function renderAccountPanel({ account, guestHands = 0, hasPending = false
   return `<div class="account-strip">
     <div>
       <strong>${safe(user.name || 'Your account')}</strong>
-      <p class="account-note" role="status">${loadError ? 'Your saved hands could not load.' : saving ? 'Saving to your account…' : hasPending ? 'Some imports still need to be saved.' : preferencesPending ? 'Some setup choices still need to be saved.' : 'Hand history saved to your account'}</p>
+      <p class="account-note" role="status">${loadError ? 'Your saved hands could not load.' : saving ? 'Saving to your account…' : hasPending ? 'Some imports still need to be saved.' : preferencesPending ? 'Some setup choices still need to be saved.' : savedHandCount ? 'Hand history saved to your account' : 'Signed in with ChatGPT'}</p>
     </div>
     <div class="setup-actions">
       ${loadError ? '<button type="button" class="button button-muted" data-command="retry-account-load">Try again</button>' : ''}
@@ -54,7 +54,7 @@ export function renderOnboarding({ stage, preferences, account, guestHands, hasP
   const level = SKILL_LEVELS.find((item) => item.id === skillLevel);
   const guide = SITE_GUIDES.find((site) => site.id === source);
   const choices = [...SITE_GUIDES.map(({ id, name }) => [id, name]), ['live', 'Casino or home game'], ['none', 'I haven’t played yet']];
-  const accountPanel = renderAccountPanel({ account, guestHands, hasPending, preferencesPending });
+  const accountPanel = renderAccountPanel({ account, guestHands, savedHandCount: count, hasPending, preferencesPending });
   const practice = '<button type="button" class="button button-ghost" data-command="onboarding-practice">Practice first</button>';
   const basics = level?.id === 'new' && !basicsCompleted
     ? '<button type="button" class="button button-primary" data-command="basics-start">Learn the basics</button>' : '';

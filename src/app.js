@@ -232,6 +232,7 @@ function setupView() {
     account: S.account,
     preferences: S.preferences,
     guestHands: S.account.browserHands,
+    savedHandCount: S.profileHands.length,
     hasPending: pendingHands.size > 0 || pendingFiles.size > 0,
     preferencesPending: Object.keys(pendingPreferences).length > 0 && !savingPreferences,
   };
