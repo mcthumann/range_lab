@@ -1771,3 +1771,26 @@ html, body {
     display: none !important;
   }
 }
+
+/* ---------- Decision insight (Claude) ----------
+   The plain-English write-up after a decision (src/insight.js): a few short paragraphs, poker
+   terms as tappable links that open a small definition card. */
+.coaching-panel .action-reasons.has-insight { gap: 10px; }
+.decision-insight { display: grid; gap: 10px; }
+.decision-insight p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text, #ece8ff); }
+.gl-term {
+  all: unset; display: inline; cursor: pointer; color: #c4b2ff;
+  text-decoration: underline; text-decoration-color: rgba(196, 178, 255, .55);
+  text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+}
+.gl-term:hover, .gl-term:focus-visible { color: #e2d8ff; text-decoration-color: currentColor; }
+.gl-term:focus-visible { outline: 2px solid #a88cff; outline-offset: 2px; border-radius: 3px; }
+.gl-pop {
+  position: fixed; z-index: 10000; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
+  background: #221a3d; border: 1px solid rgba(168, 140, 255, .45); box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  color: #ece8ff; font-size: 13.5px; line-height: 1.45; animation: gl-pop-in .14s ease-out;
+}
+.gl-pop b { display: block; margin-bottom: 3px; color: #c4b2ff; text-transform: capitalize; font-size: 13px; }
+.gl-pop p { margin: 0; }
+@keyframes gl-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (max-width: 700px) { .decision-insight p { font-size: 15.5px; } }

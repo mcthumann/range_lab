@@ -56,6 +56,7 @@ import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table
 import { classWeights, handRecap, narrowSpotRanges } from './range-recap.js';
 import { RANGE_HANDS } from './ranges.js';
 import { rangeRead, rangeSummary, decidingFactor, explanationNeed } from './hand-read.js';
+import { decisionInsight, insightHtml, installGlossary } from './insight.js';
 import { QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, headsUpOpponent, opponentLine, perceivedRange, renderActionTrail, renderAsk as renderPreActAsk, renderLineStrip, renderReview as renderPreActReview } from './pre-act-questions.js';
 import { VERDICT_WORD, verdictBurst, verdictCard } from './verdict.js';
 import { play as sfx, setSound, soundOn } from './sound.js';
@@ -1612,9 +1613,18 @@ function explanationHtml(result) {
   const f = S.whatIf && !S.practice ? null : visibleReview();
   const spot = f?.spot ?? S.spot;
   const need = explanationNeed({ actions: result?.actions, factors: result?.factors, heroCards: spot?.heroCards, board: spot?.board ?? [], read: f?.read ?? null });
-  if (need.show || result?.exploit) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor });
-  if (f?.tone === 'good') return '';
-  return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, compact: true });
+  // The plain-English write-up (insight.js): why the leading play, then why not yours. An obvious
+  // spot played wrong gets only the "why not" part; an obvious spot played right gets a short line.
+  const write = (full, brief = false) => {
+    const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null });
+    return insight ? { heading: insight.heading, html: insightHtml(insight) } : null;
+  };
+  if (need.show || result?.exploit) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor, insight: write(true) });
+  if (f?.tone === 'good') {
+    const brief = write(false, true);
+    return brief ? coachingPanel(result, S.coachStatus, { compact: true, insight: brief }) : '';
+  }
+  return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, compact: true, insight: write(false) });
 }
 
 function analysisModal(revealed) {
@@ -2592,6 +2602,7 @@ function init() {
   if (!container) return;
   container.innerHTML = '<div id="app-root"></div>';
   container.addEventListener('click', onClick);
+  installGlossary(document);
   bindPeek(container);
   container.addEventListener('change', onChange);
   container.addEventListener('submit', (event) => {

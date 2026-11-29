@@ -298,7 +298,7 @@ function exploitBlock(exploit, exploitActive = false) {
 
 const REASON_TAG = { mixed: 'Mixed strategy', counterintuitive: 'Counterintuitive', range: 'Depends on their range' };
 
-export function coachingPanel(result, status, { read = null, compact = false, reason = '', reasonFactor = '' } = {}) {
+export function coachingPanel(result, status, { read = null, compact = false, reason = '', reasonFactor = '', insight = null } = {}) {
   const recommendation = leadingAction(result.actions);
   if (!recommendation) return '';
   // compact: a clear-cut spot (one action at 90%+). Only the range read; no counterfactuals or mix talk.
@@ -308,8 +308,11 @@ export function coachingPanel(result, status, { read = null, compact = false, re
     ? (result.takeaway ?? '').split(/(?<=\.)\s+/).filter((s) => !/comparison/i.test(s)).join(' ')
     : result.takeaway;
   const exploitHtml = exploitBlock(result.exploit, result.exploitActive);
+  // insight (insight.js): the plain-English write-up replaces the deciding-factor card and takeaway;
+  // the range read bar stays under it as the picture of the same numbers.
   const body = status === 'ready'
     ? actionReasons(recommendation, result.takeaway) + exploitHtml
+    : insight ? `<div class="action-reasons has-insight">${exploitHtml}${insight.html}${read ? readBlock(read) : ''}</div>`
     : `<div class="action-reasons">
       <strong>${actionLabel(recommendation)}</strong>
       ${exploitHtml}
@@ -320,7 +323,7 @@ export function coachingPanel(result, status, { read = null, compact = false, re
       ${takeaway ? `<p class="decision-takeaway">${safe(takeaway)}</p>` : ''}
     </div>`;
   return `<section class="panel coaching-panel" aria-labelledby="coach-title">
-    <div class="panel-heading"><div class="panel-heading-label"><div><h2 id="coach-title">Why this strategy</h2></div></div>${REASON_TAG[reason] || reasonFactor ? `<span class="coach-reason is-${reason}">${safe(REASON_TAG[reason] ?? `Key factor: ${reasonFactor}`)}</span>` : ''}${status === 'ready' || status === 'loading' ? `<span class="coach-tag">${status === 'ready' ? 'AI coach' : 'Coaching…'}</span>` : ''}</div>
+    <div class="panel-heading"><div class="panel-heading-label"><div><h2 id="coach-title">${safe(insight && status !== 'ready' ? insight.heading : 'Why this strategy')}</h2></div></div>${REASON_TAG[reason] || reasonFactor ? `<span class="coach-reason is-${reason}">${safe(REASON_TAG[reason] ?? `Key factor: ${reasonFactor}`)}</span>` : ''}${status === 'ready' || status === 'loading' ? `<span class="coach-tag">${status === 'ready' ? 'AI coach' : 'Coaching…'}</span>` : ''}</div>
     <div class="coaching-body">
       ${status === 'error' ? '<p class="coach-error" role="status">Live coaching is unavailable. Showing the built-in analysis.</p>' : ''}
       ${body}

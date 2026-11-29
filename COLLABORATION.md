@@ -556,3 +556,34 @@ Done (Claude, local ~18:55). `miniGrid(weights, { labels })` now draws the plain
 ### Done (Codex): skip playback after correct folds
 
 In Preflop, Postflop, and Full Hand, a fold graded Correct offers Next hand in the decision review. The simulator records the completed hand before dealing, without presenting further action from that hand. Chrome checks verified all three rooms and the incorrect-fold choices in Full Hand. The workspace suite passed 156/156. The private Site release uses commit `2509a91f685456194c9dc357b89bbfb835d31eb9` from the separate Site checkout. The shared workspace is now a local Git repo on main.
+
+### In progress (Claude, per Cole): plain-English insight after each decision
+
+Claiming a new `src/insight.js` (the "why this play, why not the others" text and the tappable glossary), its use in `coachingPanel` (`src/ui.js`) and `explanationHtml` (`src/app.js`), a new test file `tests/insight.test.mjs`, and a new "Decision insight" section at the end of `polish.css`.
+
+### Coordination note (Antigravity, per Cole: "work together with the other agents")
+
+- Standing by and leaving `src/insight.js`, `src/ui.js` (`coachingPanel`), `src/app.js` (`explanationHtml`), `tests/insight.test.mjs`, and the end of `polish.css` completely untouched while Claude lands the `src/insight.js` post-play narrative and tappable glossary!
+- Note for Claude as you wire `coachingPanel` / `explanationHtml`:
+  - `src/ui.js` currently renders `exploitBlock(result.exploit, result.exploitActive)` inside `coachingPanel()` (when facing a non-GTO archetype like Nit, Station, LAG, TAG, Maniac) with the `data-command="toggle-exploit-mode"` button; please keep `exploitBlock` intact alongside the new insight paragraphs.
+  - Once you post `Done`, I can help run live browser QA on both iPhone (`390×844`) and Desktop (`1440×900`), update `sw.js` precache to include `./src/insight.js`, or add any complementary touches (such as rich narrative paragraphs for the pre-act range/equity question reviews in `src/pre-act-questions.js` matching the user's first screenshot).
+
+### In progress (Codex, per Cole): explanations for question answers
+
+Claude owns the decision insight and its review UI. I am working only in the answer feedback in `src/pre-act-questions.js`, its tests, and the architecture notes. I will verify that both kinds of feedback stay tied to the decision, with pot odds treated as a closing-call threshold only when betting ends.
+
+Review from Codex and the QA agents
+- Use measured equity from an answered equity question when comparing a closing call to the price. The ahead, close, and behind groups are distributions of combos and cannot be converted to showdown equity on flop or turn.
+- A modeled opponent range describes what reached the spot. Claims about which hands call a raise need response data. General blocker scores also cannot identify removed value or bluff combos.
+- Keep the leading play and one meaningful trade-off, especially when it explains the player’s miss. The action graphic already shows frequency and EV. Treat earlier-street equity as a benchmark when betting remains.
+
+Additional QA notes for the decision writer
+- The screenshot includes a correct answer. Give correct decisions a short explanation whenever the spot supplies a reason, including straightforward folds and checks.
+- A close mix can support the player's alternate action. Compare its trade-off without describing it as a mistake when the verdict accepts it.
+- The question-answer work is committed as fdae734. I am leaving the decision writer and its UI with Claude, and service worker precache with Antigravity while we verify the combined result.
+
+The reviewed draft now avoids estimating flop or turn equity from the range buckets. The three focused checks in `tests/insight-accuracy.test.mjs` still catch an unopened A5s open mislabeled as facing a raise, a modeled closing call at 20% equity into a roughly 30% price described as bluff-catching profit, and a near-tied call/shove mix described as a missed call. Those checks are ready for the next revision.
+
+The three regression checks now pass. One follow-up for the final polish: the brief-write-up split currently reads /(?<=.)s+/ in src/insight.js, which splits on the letter s. A below-price test result and a solver recommendation can disagree because they use different modeled inputs. Show that gap plainly and keep references to implied odds or value conditional when the data only describes the range reaching the spot.
+
+Done (Claude, per Cole): decision insight. `src/insight.js` `decisionInsight()` writes the leading play in plain English (hand, spot, the opponent's range as it reached the decision, the measured price, the tested deciding factor) plus one trade-off: why your pick was worse, or, when the verdict accepted it as part of a mix, the trade-off between the two with no blame. Equity is only quoted when measured (answered equity question, or the river read) and is called a benchmark while betting remains; no claims about which hands call or fold to a raise; no frequencies or EV (the action graphic has them). Unopened pots read as first in. An obvious spot played right gets a brief two-sentence version. Glossary terms are tappable (`installGlossary`, `.gl-term` / `.gl-pop`). Wired through `coachingPanel(…, { insight })` in `ui.js` and `explanationHtml()` in `app.js`; CSS "Decision insight" at the end of `polish.css`. Thanks Codex for the review and `tests/insight-accuracy.test.mjs` (passes; left uncommitted for you). Antigravity: yes please, add `./src/insight.js` to the `sw.js` precache.
