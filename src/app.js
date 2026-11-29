@@ -883,8 +883,12 @@ function recordMistakeOutcome(spot, tone, loss = 0) {
   if (!key) return null;
   const idx = S.mistakeBank.findIndex((m) => m.key === key);
   if (tone === 'miss') {
+    // Small misses (under MISTAKE_MIN_LOSS) are not worth drilling, unless the spot is already saved.
+    if (loss < MISTAKE_MIN_LOSS && idx < 0) return null;
+    const anchorSpot = S.practice?.mode === 'mistakes' && S.practice.anchor ? S.practice.anchor : spot;
     const entry = {
       key,
+      leak: leakOf(anchorSpot),
       spot: S.practice?.mode === 'mistakes' && S.practice.anchor ? S.practice.anchor : spot,
       title: spot.title || `${spot.heroPosition} vs ${spot.opponentPosition} (${spot.street})`,
       loss: Math.max(loss, idx >= 0 ? S.mistakeBank[idx].loss || 0 : 0),
@@ -899,10 +903,10 @@ function recordMistakeOutcome(spot, tone, loss = 0) {
   }
   if (idx >= 0 && tone === 'good') {
     const nextStreak = (S.mistakeBank[idx].streak || 0) + 1;
-    if (nextStreak >= 3) {
+    if (nextStreak >= CLEAR_STREAK) {
       S.mistakeBank.splice(idx, 1);
       writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
-      return { status: 'mastered', streak: 3 };
+      return { status: 'mastered', streak: CLEAR_STREAK };
     }
     S.mistakeBank[idx] = { ...S.mistakeBank[idx], streak: nextStreak, ts: Date.now() };
     writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
@@ -921,6 +925,7 @@ function toggleSaveMistake(spot) {
   } else {
     S.mistakeBank = [{
       key,
+      leak: leakOf(spot),
       spot,
       title: spot.title || `${spot.heroPosition} vs ${spot.opponentPosition} (${spot.street})`,
       loss: 0,
@@ -932,19 +937,77 @@ function toggleSaveMistake(spot) {
   writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
 }
 
-function launchMistakeDrill() {
-  if (!S.mistakeBank.length) return;
+// ---------- leaks (what the Mistake Bank became) ----------
+// Misses that cost at least MISTAKE_MIN_LOSS are saved and grouped into leaks by situation. Practice
+// deals a new hand that looks like one you missed (never the identical spot, so the answer can't be
+// memorized); getting CLEAR_STREAK lookalikes right in a row clears that miss.
+const MISTAKE_MIN_LOSS = 0.3;
+const CLEAR_STREAK = 2;
+const titleStreet = (street = 'preflop') => street[0].toUpperCase() + street.slice(1);
+
+function leakOf(spot) {
+  if (!spot) return 'Other spots';
+  const street = spot.street ?? 'preflop';
+  const pos = spot.heroPosition ?? '';
+  if (street === 'preflop') {
+    const type = String(spot.spotType || '').toLowerCase();
+    if (type === 'rfi') return pos === 'SB' ? 'SB first in' : `${pos} opening`;
+    if (type === 'four-bet') return `${pos} facing a 3-bet`;
+    if (type === 'five-bet') return `${pos} facing a 4-bet`;
+    if (type === 'squeeze') return `${pos} facing an open and a call`;
+    return `${pos} facing ${spot.opponentPosition ? `a ${spot.opponentPosition}` : 'an'} open`;
+  }
+  return `${titleStreet(street)}: ${(spot.toCall ?? 0) > 0 ? 'facing a bet' : 'betting or checking'}`;
+}
+
+function leakGroups() {
+  const by = new Map();
+  for (const m of S.mistakeBank) {
+    const name = m.leak ?? leakOf(m.spot);
+    const g = by.get(name) ?? { name, misses: 0, loss: 0, latest: 0 };
+    g.misses += 1;
+    g.loss = round2(g.loss + (m.loss || 0));
+    g.latest = Math.max(g.latest, m.ts || 0);
+    by.set(name, g);
+  }
+  return [...by.values()].sort((a, b) => b.loss - a.loss || b.misses - a.misses);
+}
+
+function leaksDialog() {
+  const groups = leakGroups();
+  return `<dialog class="explorer-dialog leaks-dialog" id="leaks-dialog" aria-labelledby="leaks-title">
+    <header class="explorer-dialog-header">
+      <h2 id="leaks-title">Your leaks</h2>
+      <button class="explorer-close" type="button" data-command="close-leaks" aria-label="Close leaks">×</button>
+    </header>
+    <div class="explorer-dialog-content">
+      <p class="settings-copy">Misses that cost ${MISTAKE_MIN_LOSS} BB or more, grouped by situation, costliest first. Practice deals new hands that look like the ones you missed. Get ${CLEAR_STREAK} right in a row to clear one.</p>
+      ${groups.length ? `<ul class="leak-list">${groups.map((g) => `<li class="leak-row">
+        <span class="leak-name"><strong>${safe(g.name)}</strong><small>${g.misses} ${g.misses === 1 ? 'miss' : 'misses'} · −${g.loss} BB</small></span>
+        <button type="button" class="btn btn-primary" data-command="practice-leak" data-leak="${safe(g.name)}">Practice</button>
+      </li>`).join('')}</ul>` : '<p class="settings-copy">No leaks saved. Misses that cost real EV show up here.</p>'}
+    </div>
+  </dialog>`;
+}
+
+function launchMistakeDrill(leak = S.practice?.mode === 'mistakes' ? S.practice.leak : null) {
+  const pool = leak ? S.mistakeBank.filter((m) => (m.leak ?? leakOf(m.spot)) === leak) : S.mistakeBank;
+  const list = pool.length ? pool : S.mistakeBank;
+  if (!list.length) { S.leaksOpen = false; return startHand(); }
   const currentKey = S.practice?.mode === 'mistakes' ? S.practice.mistakeKey : null;
-  const sorted = [...S.mistakeBank].sort((a, b) => (a.streak || 0) - (b.streak || 0) || (b.loss || 0) - (a.loss || 0) || (b.ts || 0) - (a.ts || 0));
+  const sorted = [...list].sort((a, b) => (a.streak || 0) - (b.streak || 0) || (b.loss || 0) - (a.loss || 0) || (b.ts || 0) - (a.ts || 0));
   const pick = (sorted.length > 1 ? sorted.find((m) => m.key !== currentKey) : null) ?? sorted[0];
   if (!pick?.spot) return;
-  const drillSpot = (pick.streak || 0) >= 1 ? repeatSpot(pick.spot, pick.spot) : pick.spot;
+  let drillSpot = pick.spot;
+  try { drillSpot = repeatSpot(pick.spot, pick.spot); } catch { /* no lookalike: use the spot itself */ }
+  S.leaksOpen = false;
   S.analysisDismissed = false;
   launchGraphPractice(drillSpot, null, {
     feedback: null,
     anchor: pick.spot,
     mistakeKey: pick.key,
     mistakeStreak: pick.streak || 0,
+    leak: pool.length ? leak : null,
     mode: 'mistakes',
   });
 }
@@ -1309,7 +1372,7 @@ function decisionBar() {
     if (S.practice?.mode === 'mistakes' && S.mistakeBank.length) {
       return `<div class="decision-bar">
         ${reopenAnalysisBtn}
-        <button type="button" class="btn btn-primary" data-command="drill-mistakes">Next mistake (${S.mistakeBank.length}) →</button>
+        <button type="button" class="btn btn-primary" data-command="next-mistake">Next lookalike →</button>
         <button type="button" class="btn btn-ghost" data-command="next-spot">Deal random hand</button>
       </div>`;
     }
@@ -1386,11 +1449,11 @@ function feedbackBox() {
   const savedInBank = isSpotSavedInMistakeBank(f.spot);
   const mp = f.mistakeProgress;
   const mistakeBanner = mp?.status === 'mastered'
-    ? '<div class="review-context"><span class="practice-reveal tone-good">Spot mastered (3/3 in a row) — cleared from Mistake Bank!</span></div>'
+    ? `<div class="review-context"><span class="practice-reveal tone-good">${CLEAR_STREAK} right in a row: cleared from your leaks</span></div>`
     : mp?.status === 'progress'
-      ? `<div class="review-context"><span class="practice-reveal">Mistake Bank mastery: ${mp.streak}/3 in a row</span></div>`
+      ? `<div class="review-context"><span class="practice-reveal">${mp.streak}/${CLEAR_STREAK} right in a row</span></div>`
       : mistakeMode
-        ? `<div class="review-context"><span class="practice-reveal">Mistake Bank drill · ${S.mistakeBank.length} remaining</span></div>`
+        ? `<div class="review-context"><span class="practice-reveal">Leak practice${S.practice?.leak ? `: ${safe(S.practice.leak)}` : ''} · ${S.mistakeBank.length} saved</span></div>`
         : '';
   // The pre-act answers are reviewed after the action's explanation (see analysisModal).
   const review = `${sizeBlock}<div class="decision-review-bar">
@@ -1399,8 +1462,8 @@ function feedbackBox() {
         <button type="button" class="btn ${mixed || mistakeMode ? 'btn-ghost' : 'btn-primary'}" data-command="practice-related" ${disablePractice ? 'disabled' : ''}>Same spot</button>
         <button type="button" class="btn ${mixed ? 'btn-primary' : 'btn-ghost'}" data-command="practice-mix" title="Half the same spot, half close lookalikes" ${disablePractice ? 'disabled' : ''}>${f.preparingPractice ? 'Finding…' : '50/50 mix'}</button>
         ${f.result.pivotChange ? `<button type="button" class="btn btn-ghost" data-command="compare-decision" ${S.playing ? 'disabled' : ''}>Compare change</button>` : ''}
-        <button type="button" class="btn btn-ghost ${savedInBank ? 'is-saved-mistake' : ''}" data-command="toggle-save-mistake" title="${savedInBank ? 'Remove this spot from your Mistake Bank' : 'Save this spot to your Mistake Bank for spaced-repetition drilling'}">${savedInBank ? 'Saved in Bank ✓' : 'Save spot'}</button>
-        ${mistakeMode && S.mistakeBank.length ? `<button type="button" class="btn btn-primary" data-command="drill-mistakes">Next mistake (${S.mistakeBank.length}) →</button>` : ''}
+        <button type="button" class="btn btn-ghost ${savedInBank ? 'is-saved-mistake' : ''}" data-command="toggle-save-mistake" title="${savedInBank ? 'Remove this spot from your leaks' : 'Save this spot to your leaks for lookalike practice'}">${savedInBank ? 'Saved ✓' : 'Save spot'}</button>
+        ${mistakeMode && S.mistakeBank.length ? `<button type="button" class="btn btn-primary" data-command="next-mistake">Next lookalike →</button>` : ''}
       </div>
       ${f.practiceNotice ? `<p class="practice-notice" role="status">${safe(f.practiceNotice)}</p>` : ''}
     </div>`;
@@ -1613,7 +1676,7 @@ function tablePanelHtml() {
   const players = spot?.players ?? S.view.players;
   const questions = preActPanel();
   const status = S.practice?.mode === 'mistakes'
-    ? 'Mistake Bank drill — your turn'
+    ? 'Leak practice — your turn'
     : S.practice?.mode === 'mix'
       ? 'Your turn'
       : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : tickerText(S.ticker);
@@ -1804,7 +1867,7 @@ function workspace() {
     ? '<button type="button" class="button button-muted" data-command="open-analysis">Analysis</button>'
     : '';
   const mistakesBtn = S.mistakeBank.length
-    ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes" title="Drill your saved &amp; missed spots with spaced repetition (3 in a row to clear)">Mistakes (${S.mistakeBank.length})</button>`
+    ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes" title="Your costly misses, grouped by situation, with lookalike practice">Leaks (${leakGroups().length})</button>`
     : '';
   return `${roomHeader(S.mode, `${seatPicker()}${mistakesBtn}${reopenBtn}${soundToggle()}`)}
     <div class="training-grid is-solo">
@@ -1900,9 +1963,11 @@ function render({ animate = true } = {}) {
       <main id="workspace" class="workspace" tabindex="-1">${workspace()}</main>
     </div>
   </div>
-  ${settingsDialog()}`;
+  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}`;
   window.scrollTo(0, y);
   if (S.settingsOpen) el.querySelector('#settings-dialog')?.showModal();
+  if (S.leaksOpen) el.querySelector('#leaks-dialog')?.showModal();
+  el.querySelector('#leaks-dialog')?.addEventListener('close', () => { S.leaksOpen = false; });
   for (const group of closedGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.removeAttribute('open');
   for (const group of openGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.setAttribute('open', '');
   if (editorScroll) el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTo(0, editorScroll);
@@ -2236,7 +2301,10 @@ function onClick(event) {
       if (f?.spot) { toggleSaveMistake(f.spot); render({ animate: false }); }
       break;
     }
-    case 'drill-mistakes': launchMistakeDrill(); break;
+    case 'drill-mistakes': S.leaksOpen = true; render({ animate: false }); break;
+    case 'close-leaks': S.leaksOpen = false; document.getElementById('leaks-dialog')?.close(); break;
+    case 'practice-leak': launchMistakeDrill(el('[data-command]').dataset.leak); break;
+    case 'next-mistake': launchMistakeDrill(); break;
     case 'toggle-exploit-mode': {
       S.exploitMode = !S.exploitMode;
       saveSettings();

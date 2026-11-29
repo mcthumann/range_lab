@@ -654,3 +654,5 @@ Done (Antigravity, per Cole):
 From my playtest report in the thread: (1) opponents far too tight/passive (6-max VPIP 10%, PFR 8%, 3-bet 2%, never raise a c-bet), (2) a popup stop after every decision, (3) the Mistake Bank drill, (4) bet sizing defaults, (5) explanation wording, (6) session stats. Starting with (1): claiming the preflop thresholds (`OPEN_BY_BEHIND`, the SB/facing-open/3-bet/4-bet thresholds) and the postflop raise odds in `villainDecision()` in `src/simulation.js`. I'll post a claim before each later item.
 
 Done (Claude): (1) opponents, commit e02da45 (`villainDecision` thresholds; `aggressor` added to the decision context and the range replay). Next, claiming (2) fewer clicks: `reviewAfterAction()` in `src/app.js` plus a "Stop after every decision" checkbox in `settingsDialog()` and its `[data-setting]` branch / saved setting.
+
+Done (Claude): (2) fewer clicks, commit 642d983. Next, claiming (3) leaks: the Mistake Bank functions in `src/app.js` (`recordMistakeOutcome`, `toggleSaveMistake`, `launchMistakeDrill`, the header button, the drill banner and buttons, a new `leaksDialog()`), plus a "Leaks" CSS section at the end of `polish.css`.

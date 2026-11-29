@@ -1994,3 +1994,15 @@ html, body {
   #app .seat-picker { height: 30px; padding-left: 7px; }
   #app .seat-picker select { font-size: .78rem; max-width: 92px; }
 }
+
+/* ---------- Leaks dialog (Claude) ----------
+   The Mistake Bank as leaks: costly misses grouped by situation, each with a Practice button. */
+#app .leaks-dialog, .leaks-dialog { width: min(560px, calc(100vw - 24px)); }
+.leak-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.leak-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(168, 140, 255, .07); border-left: 3px solid #a88cff;
+}
+.leak-name { display: grid; gap: 2px; min-width: 0; }
+.leak-name strong { font-size: .95rem; }
+.leak-name small { color: #a99ad6; font-size: .8rem; }
