@@ -940,6 +940,10 @@ html { scrollbar-gutter: stable; }
     position: absolute; bottom: 14px; left: 0; z-index: 5; max-width: 340px; font-size: .86rem; color: var(--text-muted, #aab2bb);
     display: grid; justify-items: start; gap: 3px; padding: 0 !important; text-align: left;
   }
+  #app .training-grid .table-shell > .table-status > .ticker,
+  #app .training-grid .table-shell > .table-status > .metrics {
+    display: none !important;
+  }
   #app .training-grid .table-shell > .decision-bar { padding: 8px 0 0 !important; min-height: 0; }
   #app .training-grid .table-shell > .session-stats { position: absolute; right: 0; bottom: 18px; padding: 0; }
   #app .training-grid .log-panel { position: absolute; left: 0; bottom: 0; z-index: 7; margin: 0; width: auto; max-width: 380px; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
@@ -1727,14 +1731,10 @@ html, body {
     overflow: visible !important;
   }
 
-  #app .table-status .ticker {
-    font-size: 0.82rem !important;
-    font-weight: 600 !important;
-  }
-
+  /* Hide redundant text ticker & metrics below the table on portrait phones (only the History pill shows) */
+  #app .table-status .ticker,
   #app .table-status .metrics {
-    font-size: 0.76rem !important;
-    line-height: 1.2 !important;
+    display: none !important;
   }
 
   #app .table-status .history-handle {

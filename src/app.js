@@ -2493,7 +2493,6 @@ function onClick(event) {
     if (S.hand) for (const seat of S.hand.seats) if (seat.position === b.dataset.setProfile && !seat.isHero) seat.profile = b.dataset.profile;
     if (S.view) for (const seat of S.view.seats) if (seat.position === b.dataset.setProfile && !seat.isHero) seat.profile = b.dataset.profile;
     S.openSeat = null;
-    S.ticker = `${b.dataset.setProfile} now plays as ${PROFILES[b.dataset.profile].label}. It takes effect from its next action.`;
     return render({ animate: false });
   }
   if (el('[data-seat-menu]')) {
