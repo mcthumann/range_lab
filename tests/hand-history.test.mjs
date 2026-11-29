@@ -7,13 +7,13 @@ import { SITE_GUIDES, analyzeProfile, classifyDrillDomain, decodeHandHistory, ha
 
 const SAMPLE_PATH = new URL('../data/sample-hands/sample-6max-session.txt', import.meta.url);
 
-test('site guides cover major online poker rooms with Windows and macOS paths', () => {
+test('site guides cover the supported rooms with export steps and official help', () => {
   const ids = SITE_GUIDES.map((g) => g.id);
   for (const needed of ['pokerstars', 'ggpoker', 'acr', 'ignition', '888poker', 'partypoker', 'pokernow']) {
     assert.ok(ids.includes(needed), `missing guide ${needed}`);
   }
   for (const guide of SITE_GUIDES) {
-    assert.ok(guide.windowsPath.length > 5 && guide.macPath.length > 5, guide.id);
+    assert.equal(new URL(guide.help).protocol, 'https:', guide.id);
     assert.ok(Array.isArray(guide.steps) && guide.steps.length >= 2, guide.id);
   }
 });

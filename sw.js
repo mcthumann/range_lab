@@ -1,6 +1,6 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
-const CACHE_NAME = 'rangelab-v26';
+const CACHE_NAME = 'rangelab-v27';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -39,6 +39,9 @@ const PRECACHE_ASSETS = [
   './src/knowledge-graph.js',
   './src/hand-history.js',
   './src/profile-ui.js',
+  './src/account.js',
+  './src/onboarding.js',
+  './src/basics-course.js',
   './src/profile-practice.js',
   './src/profile-summary.js',
   './src/pwa.js',
@@ -70,11 +73,14 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')
+    || ['/signin-with-chatgpt', '/signout-with-chatgpt', '/callback'].includes(url.pathname)) return;
 
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response && response.ok && response.type === 'basic') {
+        if (response && response.ok && response.type === 'basic'
+          && !/\b(?:private|no-store)\b/i.test(response.headers.get('Cache-Control') || '')) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }

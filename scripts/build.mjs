@@ -1,5 +1,6 @@
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const files = [
@@ -20,17 +21,80 @@ const files = [
   'solver/rangelab_solver.wasm',
   'solver/LICENSE',
 ];
-const dist = new URL('../dist/', import.meta.url);
+const root = new URL('../', import.meta.url);
+const dist = new URL('dist/', root);
+const isSiteBuild = process.argv.includes('--site');
 
-await mkdir(dist, { recursive: true });
-await Promise.all(files.map(file => cp(new URL(`../${file}`, import.meta.url), new URL(file, dist), { recursive: true })));
 const sources = [
   ...files.filter((file) => !file.endsWith('.wasm')),
-  'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs',
+  'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle',
   'solver/Cargo.toml', 'solver/Cargo.lock', 'solver/src', 'solver/examples',
 ];
-execFileSync('tar', ['-czf', fileURLToPath(new URL('rangelab-source.tar.gz', dist)), ...sources], {
-  cwd: fileURLToPath(new URL('../', import.meta.url)),
-  stdio: 'inherit',
+const archive = execFileSync('tar', ['-czf', '-', ...sources], {
+  cwd: fileURLToPath(root),
+  maxBuffer: 8 * 1024 * 1024,
 });
-console.log('Static build is ready in dist/.');
+
+const mimeTypes = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.txt': 'text/plain', '.wasm': 'application/wasm', '.gz': 'application/gzip',
+};
+
+async function addWorkerAsset(name, assets) {
+  const source = new URL(name, root);
+  const info = await lstat(source);
+  if (info.isDirectory()) {
+    for (const child of await readdir(source)) await addWorkerAsset(`${name}/${child}`, assets);
+    return;
+  }
+  if (!info.isFile()) throw new Error(`Expected a regular web asset at ${name}`);
+  const kind = mimeTypes[extname(name)] || 'text/plain';
+  const contentType = kind.startsWith('text/') ? `${kind}; charset=utf-8` : kind;
+  assets[`/${name}`] = [contentType, (await readFile(source)).toString('base64')];
+}
+
+async function clearBuildOutput() {
+  const outputPath = resolve(fileURLToPath(dist));
+  if (outputPath !== resolve(fileURLToPath(root), 'dist')) throw new Error('Invalid build output path.');
+  const output = await lstat(outputPath).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (output && !output.isDirectory()) throw new Error('Build output must be a regular directory.');
+  if (output && await realpath(outputPath) !== resolve(await realpath(root), 'dist')) {
+    throw new Error('Build output must stay inside the workspace.');
+  }
+  await rm(outputPath, { recursive: true, force: true });
+}
+
+if (isSiteBuild) {
+  const hostingPath = new URL('.openai/hosting.json', root);
+  const hosting = JSON.parse(await readFile(hostingPath, 'utf8'));
+  if (!hosting.project_id || hosting.static != null || hosting.d1 !== 'DB') {
+    throw new Error('Configure .openai/hosting.json for a Worker with the existing project_id and d1 set to DB.');
+  }
+  const worker = await readFile(new URL('worker/index.js', root), 'utf8');
+  const assets = Object.create(null);
+  for (const name of files) await addWorkerAsset(name, assets);
+  assets['/rangelab-source.tar.gz'] = [mimeTypes['.gz'], archive.toString('base64')];
+  const bundle = `${worker}\nexport default createWorker(${JSON.stringify(assets)});\n`;
+  await clearBuildOutput();
+  await Promise.all([
+    mkdir(new URL('server/', dist), { recursive: true }),
+    mkdir(new URL('.openai/', dist), { recursive: true }),
+  ]);
+  await Promise.all([
+    writeFile(new URL('server/index.js', dist), bundle),
+    cp(hostingPath, new URL('.openai/hosting.json', dist)),
+    cp(new URL('drizzle/', root), new URL('.openai/drizzle/', dist), { recursive: true }),
+  ]);
+  console.log('Sites Worker build is ready in dist/.');
+} else {
+  await clearBuildOutput();
+  await mkdir(dist, { recursive: true });
+  await Promise.all([
+    ...files.map(file => cp(new URL(file, root), new URL(file, dist), { recursive: true })),
+    writeFile(new URL('rangelab-source.tar.gz', dist), archive),
+  ]);
+  console.log('Static build is ready in dist/.');
+}

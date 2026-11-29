@@ -51,6 +51,118 @@ html {
   background: var(--bg-base);
 }
 
+/* Account setup and the optional Hold’em course share the profile’s panel treatment. */
+.setup-panel, .basics-course {
+  width: min(100%, 680px);
+  margin-inline: auto;
+  padding: clamp(18px, 4vw, 34px);
+}
+
+.setup-panel {
+  display: grid;
+  gap: 20px;
+}
+
+.setup-panel h1, .setup-panel h2, .setup-panel p,
+.basics-course h2, .basics-course p, .basics-course dd {
+  margin: 0;
+}
+
+.setup-intro { display: grid; gap: 10px; }
+.setup-panel h1 { font-size: clamp(27px, 4vw, 38px); }
+.setup-panel h2 { font-size: 16px; }
+.setup-intro p, .setup-context, .account-note { color: var(--text-muted); line-height: 1.5; }
+
+.setup-levels, .setup-upload, .basics-options { display: grid; gap: 8px; }
+.setup-level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-level:hover { border-color: var(--accent); }
+.setup-actions, .basics-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.setup-actions .button, .basics-actions .button { min-height: 42px; }
+.setup-field { display: grid; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.setup-field select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.setup-guide { border: 1px solid var(--border); border-radius: var(--radius-md); }
+.export-help { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--accent-bright); }
+.account-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.account-strip p { margin: 2px 0 0; }
+.profile-learning { align-items: end; }
+.basics-course {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.basics-exit { justify-self: end; }
+.basics-progress { color: var(--text-muted); font-size: 13px; }
+.basics-lesson { display: grid; gap: 14px; }
+.basics-positions, .basics-ranks, .basics-position-grid { margin: 0; }
+.basics-positions { display: grid; gap: 12px; }
+.basics-positions dt { font-weight: 650; margin-bottom: 4px; }
+.basics-positions dd, .basics-ranks span, .basics-example p { color: var(--text-muted); line-height: 1.5; }
+.basics-position-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px;
+  list-style: none;
+  border: 1px solid var(--accent-fill);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--accent-fill) 17%, var(--bg-base));
+}
+
+.basics-position-grid li { display: grid; place-items: center; text-align: center; gap: 2px; padding: 8px 2px; }
+.basics-position-grid li span { font-size: 12px; color: var(--text-muted); }
+.basics-ranks { padding-left: 24px; }
+.basics-ranks li { padding: 6px 0; }
+.basics-ranks li > * { display: block; }
+.basics-example, .basics-feedback { padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.basics-example p, .basics-feedback p { margin-top: 4px; }
+.basics-option.button { min-height: 46px; justify-content: space-between; text-align: left; white-space: normal; }
+.basics-option.button:disabled { opacity: 1; cursor: default; }
+.basics-option.button.is-correct, .basics-feedback.is-correct { border-color: var(--positive); }
+.basics-option.button.is-incorrect, .basics-feedback.is-incorrect { border-color: var(--negative); }
+.basics-option-result { flex-shrink: 0; margin-inline-start: 6px; font-size: 11px; }
+.basics-option.is-correct .basics-option-result { color: var(--accent-bright); }
+.basics-option.is-incorrect .basics-option-result { color: var(--negative); }
+
 body {
   margin: 0;
   min-height: 100dvh;

@@ -27,8 +27,8 @@
  * - Touch-first delegation: All controls use standard `click`/`input`/`change` delegation with
  *   `touch-action: manipulation` and `focus({ preventScroll: true })` so iOS Safari / WKWebView
  *   never triggers double-tap zoom or unexpected viewport scroll jumps.
- * - Offline & WebView safe: Zero dynamic server calls; all persistence uses `localStorage` wrapped
- *   in `try/catch` for iOS Private Browsing and sandboxed native WebViews (Capacitor / WKWebView).
+ * - Offline & WebView safe: Guest training and imports can use `localStorage`. The hosted
+ *   account API adds private cloud storage for signed-in hand imports and setup choices.
  */
 import {
   MAX_PLAYERS, MIN_PLAYERS, createSpot, getSpots, legalActions, positionsFor, preflopCommitted, registerSpot, updateSpot,
@@ -65,6 +65,9 @@ import { analyzeProfile, classifyDrillDomain, decodeHandHistory, HAND_HISTORY_IM
 import { renderProfile } from './profile-ui.js';
 import { isSampleHand, nextProfileDrill, profileDrillSpot } from './profile-practice.js';
 import { buildProfileSummary, generateProfileSummary } from './profile-summary.js';
+import { createAccountClient } from './account.js';
+import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
+import { renderOnboarding, SKILL_LEVELS } from './onboarding.js';
 
 const STORAGE_KEY = 'rangelab.settings.v2';
 const STORAGE_DRILLS_KEY = 'rangelab.drillHistory';
@@ -74,6 +77,7 @@ const STORAGE_FILES_KEY = 'rangelab.uploadedFiles';
 const STORAGE_PRACTICE_FIRST = 'rangelab.practiceFirst';
 const STORAGE_PROFILE_AI = 'rangelab.profileAiSummary';
 const STORAGE_MISTAKES_KEY = 'rangelab.mistakeBank';
+const STORAGE_ONBOARDING_KEY = 'rangelab.onboarding';
 
 function readStoredJson(key, fallback) {
   try {
@@ -112,6 +116,14 @@ function saveSettings() {
 const saved = readSettings();
 const storedHands = readStoredJson(STORAGE_HANDS_KEY, []);
 const oldSampleHands = storedHands.filter(isSampleHand);
+const guestHands = storedHands.filter((hand) => !isSampleHand(hand));
+const guestFiles = readStoredJson(STORAGE_FILES_KEY, []).filter((file) => file.source !== 'sample'
+  && !(oldSampleHands.length && file.name === 'sample-6max-session.txt'));
+const accountClient = createAccountClient();
+const pendingHands = new Map();
+const pendingFiles = new Map();
+let pendingPreferences = {};
+let savingPreferences = false;
 const S = {
   mode: 'preflop',
   room: 'preflop',
@@ -148,7 +160,6 @@ const S = {
   editorOpen: false,
   scenarioInputTimer: null,
   renderedBoard: [],
-  siteGuideOs: 'win',
   profileTab: 'overview',
   showAllLeaks: false,
   importOpen: false,
@@ -191,15 +202,17 @@ const S = {
   settingsOpen: false,
   settingsNote: '',
   // Player Profile room (hand-history leak finder, built by the Antigravity workstream).
-  profileHands: storedHands.filter((hand) => !isSampleHand(hand)),
+  profileHands: [...guestHands],
   sampleHands: oldSampleHands,
   trainingHands: readStoredJson(STORAGE_TRAINING_HANDS_KEY, []),
-  profileFiles: readStoredJson(STORAGE_FILES_KEY, []).filter((file) => file.source !== 'sample'
-    && !(oldSampleHands.length && file.name === 'sample-6max-session.txt')),
+  profileFiles: [...guestFiles],
+  account: { status: 'loading', user: null, loadError: false, saving: false, browserHands: guestHands.length },
+  preferences: readStoredJson(STORAGE_ONBOARDING_KEY, {}),
+  onboardingStage: null,
+  basicsCourse: null,
   drillHistory: readStoredJson(STORAGE_DRILLS_KEY, []),
   activeSiteGuide: 'pokerstars',
   heroFilter: '',
-  copiedPath: '',
   uploadNotice: null,
   importing: false,
   profilePracticeLoading: false,
@@ -211,6 +224,188 @@ const S = {
 if (S.coachEndpoint) { try { S.coach = createCoachingProvider(S.coachEndpoint); } catch { S.coach = null; } }
 
 const root = () => document.getElementById('app-root');
+const handKey = (hand) => `${hand.site}:${hand.id}`;
+const localProfileKey = (key) => S.account.user ? `${key}.${S.account.user.id}` : key;
+
+function setupView() {
+  return {
+    account: S.account,
+    preferences: S.preferences,
+    guestHands: S.account.browserHands,
+    hasPending: pendingHands.size > 0 || pendingFiles.size > 0,
+    preferencesPending: Object.keys(pendingPreferences).length > 0 && !savingPreferences,
+  };
+}
+
+function refreshProfile() {
+  if (S.mode === 'profile') render({ animate: false });
+}
+
+async function syncPreferences() {
+  if (!S.account.user || savingPreferences || !Object.keys(pendingPreferences).length) return;
+  savingPreferences = true;
+  try {
+    while (Object.keys(pendingPreferences).length) {
+      const sent = { ...pendingPreferences };
+      await accountClient.savePreferences(sent);
+      for (const [key, value] of Object.entries(sent)) {
+        if (pendingPreferences[key] === value) delete pendingPreferences[key];
+      }
+    }
+  } catch {
+    // Choices made in this visit stay active and can be retried from the profile.
+  } finally {
+    savingPreferences = false;
+    if (Object.keys(pendingPreferences).length) refreshProfile();
+  }
+}
+
+function setPreferences(changes) {
+  S.preferences = { ...S.preferences, ...changes };
+  if (!S.account.user) {
+    writeStoredJson(STORAGE_ONBOARDING_KEY, S.preferences);
+    return;
+  }
+  Object.assign(pendingPreferences, changes);
+  void syncPreferences();
+}
+
+async function loadSavedHands() {
+  S.account.status = 'loading';
+  refreshProfile();
+  try {
+    const { hands, files } = await accountClient.loadHands();
+    S.profileHands = hands;
+    S.profileFiles = files;
+    S.account.loadError = false;
+  } catch {
+    S.account.loadError = true;
+  } finally {
+    S.account.status = 'ready';
+  }
+}
+
+async function initializeAccount(room) {
+  try {
+    const { user, preferences } = await accountClient.getAccount();
+    S.account.user = user;
+    S.account.status = 'ready';
+    if (user) {
+      S.preferences = preferences ?? {};
+      S.profileHands = [];
+      S.profileFiles = [];
+      S.sampleHands = [];
+      S.heroFilter = '';
+      S.trainingHands = readStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), []);
+      S.drillHistory = readStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []);
+      S.mistakeBank = readStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), []);
+      S.profileAiSaved = readStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
+      await loadSavedHands();
+    }
+  } catch {
+    S.account.status = 'unavailable';
+  }
+
+  if (S.mode !== 'profile') return;
+  if (!S.account.loadError && !S.profileHands.length && !S.preferences.onboardingCompleted
+    && (S.account.user || !readStoredJson(STORAGE_PRACTICE_FIRST, false))) {
+    S.onboardingStage = S.preferences.skillLevel ? 'source' : 'level';
+  } else if (!room && !S.account.loadError) {
+    return setRoom('preflop', { initial: true });
+  }
+  refreshProfile();
+}
+
+function renderSetup(selector = '#setup-heading') {
+  render({ animate: false });
+  const target = root()?.querySelector(selector);
+  if (target?.matches('h1, h2')) target.tabIndex = -1;
+  target?.focus({ preventScroll: true });
+  if (target?.matches('h1, h2')) target.scrollIntoView({ block: 'nearest' });
+}
+
+function finishOnboarding(practice = false) {
+  setPreferences({ onboardingCompleted: true });
+  S.onboardingStage = null;
+  if (practice) return setRoom('preflop');
+  syncUrl();
+  renderSetup('#profile-drill-heading');
+}
+
+async function syncCloudImports() {
+  if (S.account.saving || S.account.loadError || (!pendingHands.size && !pendingFiles.size)) return;
+  S.account.saving = true;
+  refreshProfile();
+  try {
+    await accountClient.saveHands([...pendingHands.values()], [...pendingFiles.values()]);
+    pendingHands.clear();
+    pendingFiles.clear();
+    if (S.account.browserImport) {
+      S.account.browserHands = 0;
+      S.account.browserImport = false;
+    }
+    if (S.uploadNotice?.type === 'save-error') S.uploadNotice = null;
+  } catch {
+    S.uploadNotice = { type: 'save-error', text: 'Some hands could not be saved to your account. Retry before leaving this page.' };
+  } finally {
+    S.account.saving = false;
+    refreshProfile();
+  }
+}
+
+function importBrowserHands() {
+  if (S.account.saving || S.importing || S.account.loadError || !S.account.browserHands || pendingHands.size || pendingFiles.size) return;
+  const records = new Map(S.profileHands.map((hand) => [handKey(hand), hand]));
+  for (const hand of guestHands) {
+    const key = handKey(hand);
+    if (records.has(key) && (records.get(key).importVersion ?? 0) >= (hand.importVersion ?? 0)) continue;
+    records.set(key, hand);
+    pendingHands.set(key, hand);
+  }
+  const files = new Map(S.profileFiles.map((file) => [file.name, file]));
+  for (const file of guestFiles) {
+    if (files.has(file.name)) continue;
+    files.set(file.name, file);
+    pendingFiles.set(file.name, file);
+  }
+  S.profileHands = [...records.values()];
+  S.profileFiles = [...files.values()];
+  S.account.browserImport = pendingHands.size > 0 || pendingFiles.size > 0;
+  if (S.account.browserImport) return syncCloudImports();
+  S.account.browserHands = 0;
+  refreshProfile();
+}
+
+async function clearImportedHands() {
+  if (S.importing || S.account.saving || S.account.loadError) return;
+  if (S.account.user) {
+    if (!window.confirm('Remove all hand histories saved to your account?')) return;
+    S.account.saving = true;
+    refreshProfile();
+    try {
+      await accountClient.clearHands();
+      pendingHands.clear();
+      pendingFiles.clear();
+      S.account.browserImport = false;
+    } catch {
+      S.uploadNotice = { type: 'error', text: 'Could not clear your saved hands. Try again.' };
+      return;
+    } finally {
+      S.account.saving = false;
+      refreshProfile();
+    }
+  } else {
+    writeStoredJson(STORAGE_HANDS_KEY, []);
+    writeStoredJson(STORAGE_FILES_KEY, []);
+  }
+  S.profileHands = [];
+  S.profileFiles = [];
+  S.sampleHands = [];
+  try { sessionStorage.removeItem('rangelab.sampleLoaded'); } catch { /* ignore */ }
+  clearProfileAi();
+  S.uploadNotice = { type: 'ok', text: 'Cleared imported hand history files.' };
+  refreshProfile();
+}
 
 // ---------- real solver: b-inary/postflop-solver (AGPL-3.0) as WebAssembly in a worker ----------
 // Heads-up turn and river decisions are solved live; everything else uses the built-in engine.
@@ -634,7 +829,7 @@ function recordTrainingHand(hand) {
   const record = handToProfileRecord(hand);
   if (!record) return;
   S.trainingHands = [...S.trainingHands.slice(-499), record];
-  writeStoredJson(STORAGE_TRAINING_HANDS_KEY, S.trainingHands);
+  writeStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), S.trainingHands);
 }
 
 function toDecision(reason) {
@@ -938,18 +1133,18 @@ function recordMistakeOutcome(spot, tone, loss = 0) {
     };
     if (idx >= 0) S.mistakeBank[idx] = entry;
     else S.mistakeBank = [entry, ...S.mistakeBank].slice(0, 50);
-    writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+    writeStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), S.mistakeBank);
     return { status: 'saved', streak: 0 };
   }
   if (idx >= 0 && tone === 'good') {
     const nextStreak = (S.mistakeBank[idx].streak || 0) + 1;
     if (nextStreak >= CLEAR_STREAK) {
       S.mistakeBank.splice(idx, 1);
-      writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+      writeStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), S.mistakeBank);
       return { status: 'mastered', streak: CLEAR_STREAK };
     }
     S.mistakeBank[idx] = { ...S.mistakeBank[idx], streak: nextStreak, ts: Date.now() };
-    writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+    writeStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), S.mistakeBank);
     return { status: 'progress', streak: nextStreak };
   }
   return idx >= 0 ? { status: 'active', streak: S.mistakeBank[idx].streak || 0 } : null;
@@ -974,7 +1169,7 @@ function toggleSaveMistake(spot) {
       ts: Date.now(),
     }, ...S.mistakeBank].slice(0, 50);
   }
-  writeStoredJson(STORAGE_MISTAKES_KEY, S.mistakeBank);
+  writeStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), S.mistakeBank);
 }
 
 // ---------- leaks (what the Mistake Bank became) ----------
@@ -1106,7 +1301,7 @@ function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = n
     evLoss: -loss,
     ts: Date.now(),
   }];
-  writeStoredJson(STORAGE_DRILLS_KEY, S.drillHistory);
+  writeStoredJson(localProfileKey(STORAGE_DRILLS_KEY), S.drillHistory);
   return { tone, verdict, streak: S.session.streak, lostStreak, newBest, loss, spot, result, action, best, previous: S.previous, deltaReason: S.deltaReason, mistakeProgress };
 }
 
@@ -1893,11 +2088,22 @@ function workspace() {
     return `${tabs}${body}`;
   }
   if (S.mode === 'profile') {
+    if (S.account.status === 'loading') return '<div class="profile-page"><div class="room-header"><h1>Player Profile</h1></div><p class="account-note" role="status">Loading your profile…</p></div>';
+    if (S.basicsCourse) return renderBasicsCourse(S.basicsCourse);
+    if (S.onboardingStage) return renderOnboarding({
+      ...setupView(),
+      stage: S.onboardingStage,
+      count: S.profileHands.length,
+      heroName: S.heroFilter,
+      importing: S.importing || S.account.saving,
+      notice: S.uploadNotice,
+    });
     const sampleLoaded = !S.profileHands.length && S.sampleHands.length > 0;
     const combinedHands = sampleLoaded ? S.sampleHands : [...S.profileHands, ...S.trainingHands];
     const summary = profileSummaryEvidence();
     const summaryKey = JSON.stringify(summary);
     return renderProfile(analyzeProfile(combinedHands, S.drillHistory), {
+      ...setupView(),
       activeSiteGuide: S.activeSiteGuide,
       uploadedFiles: S.profileFiles,
       uploadedCount: S.profileHands.length,
@@ -1905,14 +2111,12 @@ function workspace() {
         (hand.importVersion ?? 0) < HAND_HISTORY_IMPORT_VERSION
         && ['ACR / WPN', 'Ignition / Bovada', '888poker', 'PartyPoker', 'PokerNow'].includes(hand.site)),
       heroFilter: S.heroFilter,
-      copiedPath: S.copiedPath,
       uploadNotice: S.uploadNotice,
       importing: S.importing,
       sampleLoaded,
       recommendation: nextProfileDrill(S.profileHands, S.drillHistory),
       practiceLoading: S.profilePracticeLoading,
       practiceNotice: S.profilePracticeNotice,
-      siteGuideOs: S.siteGuideOs,
       siteGuideOpen: S.siteGuideOpen,
       profileTab: S.profileTab,
       showAllLeaks: S.showAllLeaks,
@@ -2216,8 +2420,17 @@ function onClick(event) {
 
   if (el('[data-mode]')) {
     const mode = el('[data-mode]').dataset.mode;
-    if (ROOMS.includes(mode) && !S.profileHands.length) writeStoredJson(STORAGE_PRACTICE_FIRST, true);
+    if (ROOMS.includes(mode) && !S.profileHands.length && !S.account.user && S.account.status !== 'loading') writeStoredJson(STORAGE_PRACTICE_FIRST, true);
+    if (ROOMS.includes(mode) && S.onboardingStage && !S.basicsCourse) {
+      setPreferences({ onboardingCompleted: true });
+      S.onboardingStage = null;
+    }
     return setRoom(mode);
+  }
+  if (el('[data-onboarding-level]')) {
+    setPreferences({ skillLevel: el('[data-onboarding-level]').dataset.onboardingLevel });
+    S.onboardingStage = 'source';
+    return renderSetup();
   }
   if (el('[data-profile-drill]')) return launchProfilePractice(el('[data-profile-drill]').dataset.profileDrill);
   if (el('[data-preact-answer]')) return answerPreAct(el('[data-preact-answer]').dataset.preactAnswer);
@@ -2246,7 +2459,6 @@ function onClick(event) {
   if (el('.mix-collapsible > summary')) { S.mixOpen = !el('.mix-collapsible').open; return; }
   if (el('.guide-disclosure > summary')) { S.siteGuideOpen = !el('.guide-disclosure').open; return; }
   if (el('.decision-review > summary')) { S.reviewOpen = !el('.decision-review').open; return; }
-  if (el('[data-profile-os]')) { S.siteGuideOs = el('[data-profile-os]').dataset.profileOs; S.copiedPath = ''; return render({ animate: false }); }
   if (el('[data-profile-tab]')) { S.profileTab = el('[data-profile-tab]').dataset.profileTab; return render({ animate: false }); }
   if (el('[data-close-editor]')) {
     S.editorOpen = false;
@@ -2266,13 +2478,7 @@ function onClick(event) {
     return whatIf({ [key]: { ...(spot[key] ?? {}), [b.dataset.rangeHand]: next } }, `${side === 'hero' ? 'Hero' : 'Opponent'} range: ${b.dataset.rangeHand} set to ${next * 100}%`);
   }
   if (el('[data-range-reset]')) return whatIf({ [`${el('[data-range-reset]').dataset.rangeReset}RangeWeights`]: {} }, 'Range reset');
-  if (el('[data-profile-site]')) { S.activeSiteGuide = el('[data-profile-site]').dataset.profileSite; S.copiedPath = ''; return render({ animate: false }); }
-  if (el('[data-copy-path]')) {
-    const path = el('[data-copy-path]').dataset.copyPath;
-    navigator.clipboard?.writeText?.(path).catch(() => {});
-    S.copiedPath = path;
-    return render({ animate: false });
-  }
+  if (el('[data-profile-site]')) { S.activeSiteGuide = el('[data-profile-site]').dataset.profileSite; return renderSetup(`[data-profile-site="${S.activeSiteGuide}"]`); }
   if (el('[data-replay-hand]')) return replayHandInTrainer(el('[data-replay-hand]').dataset.replayHand);
   if (el('[data-graph-view]')) {
     S.graphView = el('[data-graph-view]').dataset.graphView;
@@ -2332,6 +2538,28 @@ function onClick(event) {
 
   const cmd = el('[data-command]')?.dataset.command;
   switch (cmd) {
+    case 'onboarding-back': S.onboardingStage = 'level'; return renderSetup();
+    case 'onboarding-finish': return finishOnboarding();
+    case 'onboarding-practice': return finishOnboarding(true);
+    case 'basics-start': S.basicsCourse = createBasicsCourse(); return renderSetup('#basics-course-title');
+    case 'basics-exit': {
+      const completed = S.basicsCourse?.phase === 'complete';
+      S.basicsCourse = null;
+      if (completed && S.onboardingStage) return finishOnboarding(!S.profileHands.length);
+      return renderSetup(S.onboardingStage ? '#setup-heading' : '[data-command="basics-start"]');
+    }
+    case 'basics-back':
+    case 'basics-next':
+    case 'basics-answer':
+    case 'basics-retry': {
+      if (!S.basicsCourse) return;
+      S.basicsCourse = updateBasicsCourse(S.basicsCourse, cmd, el('[data-command]').dataset.answer);
+      if (S.basicsCourse.phase === 'complete' && !S.preferences.basicsCompleted) setPreferences({ basicsCompleted: true });
+      return renderSetup(cmd === 'basics-answer' ? '[data-command="basics-next"]' : '#basics-course-title');
+    }
+    case 'save-guest-hands': return importBrowserHands();
+    case 'retry-account-load': return loadSavedHands().then(refreshProfile);
+    case 'retry-account-save': return Promise.all([syncCloudImports(), syncPreferences()]).then(refreshProfile);
     case 'next-spot': S.activePatternId = null; startHand(); break;
     case 'next-pattern':
       S.learnNodeId = getNextPatternId(S.activePatternId || S.learnNodeId || 'pf-rfi');
@@ -2409,14 +2637,7 @@ function onClick(event) {
         })
         .catch((e) => { S.uploadNotice = { type: 'error', text: `Could not load sample session: ${e.message}` }; render({ animate: false }); });
       break;
-    case 'clear-profile-hands':
-      S.profileHands = []; S.profileFiles = []; S.sampleHands = [];
-      try { sessionStorage.removeItem('rangelab.sampleLoaded'); } catch { /* ignore */ }
-      clearProfileAi();
-      S.uploadNotice = { type: 'ok', text: 'Cleared imported hand history files.' };
-      writeStoredJson(STORAGE_HANDS_KEY, []); writeStoredJson(STORAGE_FILES_KEY, []);
-      render({ animate: false });
-      break;
+    case 'clear-profile-hands': return clearImportedHands();
     case 'toggle-sound':
       setSound(!soundOn());
       if (soundOn()) sfx('chip');
@@ -2429,7 +2650,7 @@ function onClick(event) {
     case 'clear-drill-stats':
       S.drillHistory = []; S.trainingHands = [];
       clearProfileAi();
-      writeStoredJson(STORAGE_DRILLS_KEY, []); writeStoredJson(STORAGE_TRAINING_HANDS_KEY, []);
+      writeStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []); writeStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), []);
       render({ animate: false });
       break;
     case 'generate-profile-ai': requestProfileAi(); break;
@@ -2475,6 +2696,15 @@ function onClick(event) {
 function onChange(event) {
   const t = event.target;
   if (!(t instanceof HTMLElement)) return;
+  if (t.matches('[data-profile-skill]') && SKILL_LEVELS.some(({ id }) => id === t.value)) {
+    setPreferences({ skillLevel: t.value });
+    return renderSetup('[data-profile-skill]');
+  }
+  if (t.matches('[data-onboarding-source]') && t.value) {
+    setPreferences({ source: t.value });
+    S.activeSiteGuide = t.value;
+    return renderSetup('[data-onboarding-source]');
+  }
   if (t.matches('[data-learn-spot]')) {
     S.learnNodeId = t.value;
     render({ animate: false });
@@ -2580,7 +2810,7 @@ function clearProfileAi() {
   S.profileAiTask = null;
   S.profileAiSaved = null;
   S.profileAiNotice = null;
-  writeStoredJson(STORAGE_PROFILE_AI, null);
+  writeStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
 }
 
 async function requestProfileAi() {
@@ -2611,7 +2841,7 @@ async function requestProfileAi() {
     });
     if (S.profileAiTask !== task || key !== JSON.stringify(profileSummaryEvidence())) return;
     S.profileAiSaved = { key, text, provider };
-    writeStoredJson(STORAGE_PROFILE_AI, S.profileAiSaved);
+    writeStoredJson(localProfileKey(STORAGE_PROFILE_AI), S.profileAiSaved);
   } catch (error) {
     if (S.profileAiTask === task) {
       if (provider === 'endpoint') S.profileAiNotice = { key, text: 'The coaching endpoint could not generate a summary.' };
@@ -2627,7 +2857,7 @@ async function requestProfileAi() {
 }
 
 function ingestHandHistoryFiles(entries) {
-  const positions = new Map(S.profileHands.map((hand, index) => [hand.site + ':' + hand.id, index]));
+  const positions = new Map(S.profileHands.map((hand, index) => [handKey(hand), index]));
   const files = new Map(S.profileFiles.map(file => [file.name, file]));
   const issues = [];
   let added = 0;
@@ -2643,7 +2873,7 @@ function ingestHandHistoryFiles(entries) {
     const recognized = new Set();
     for (const { legacyId, ...hand } of parsed.hands) {
       if (isSampleHand(hand)) continue;
-      const key = hand.site + ':' + hand.id;
+      const key = handKey(hand);
       if (recognized.has(key)) continue;
       recognized.add(key);
       let index = positions.get(key);
@@ -2662,15 +2892,19 @@ function ingestHandHistoryFiles(entries) {
       if (index === undefined) {
         positions.set(key, S.profileHands.length);
         S.profileHands.push(record);
+        if (S.account.user) pendingHands.set(key, record);
         added += 1;
       } else if (S.profileHands[index].importVersion !== HAND_HISTORY_IMPORT_VERSION
         || S.profileHands[index].heroName !== hand.heroName) {
         S.profileHands[index] = record;
+        if (S.account.user) pendingHands.set(key, record);
         updated += 1;
       }
     }
     if (recognized.size) {
-      files.set(name, { name, count: recognized.size, site: parsed.site });
+      const file = { name, count: recognized.size, site: parsed.site };
+      files.set(name, file);
+      if (S.account.user) pendingFiles.set(name, file);
       recognizedFiles += 1;
     }
     if (parsed.needsHero) {
@@ -2688,7 +2922,7 @@ function ingestHandHistoryFiles(entries) {
   }
 
   S.profileFiles = [...files.values()];
-  const saved = writeStoredJson(STORAGE_HANDS_KEY, S.profileHands) && writeStoredJson(STORAGE_FILES_KEY, S.profileFiles);
+  const saved = S.account.user || (writeStoredJson(STORAGE_HANDS_KEY, S.profileHands) && writeStoredJson(STORAGE_FILES_KEY, S.profileFiles));
   S.sampleHands = [];
   S.profilePracticeNotice = '';
   S.importOpen = needsHero;
@@ -2705,7 +2939,7 @@ function ingestHandHistoryFiles(entries) {
 
 async function handleFileListUpload(fileList) {
   const files = [...(fileList || [])];
-  if (!files.length || S.importing) return;
+  if (!files.length || S.importing || S.account.saving || S.account.loadError || S.account.status === 'loading') return;
   S.importing = true;
   S.uploadNotice = null;
   render({ animate: false });
@@ -2718,14 +2952,13 @@ async function handleFileListUpload(fileList) {
       readError: result.status === 'rejected',
     }));
     imported = ingestHandHistoryFiles(entries);
+    if (imported && S.account.user) await syncCloudImports();
   } catch {
     S.uploadNotice = { type: 'error', text: 'Could not complete this upload.' };
   } finally {
     S.importing = false;
     render({ animate: false });
-    if (imported && S.mode === 'profile') {
-      document.getElementById('profile-drill-heading')?.focus();
-    }
+    if (imported && S.mode === 'profile') document.querySelector('#setup-heading, #profile-drill-heading')?.focus();
   }
 }
 
@@ -2867,7 +3100,6 @@ function init() {
   else if (view === 'guide') S.graphView = 'my';
   const speed = new URLSearchParams(window.location.search).get('speed');
   if (speed !== null && speed !== '' && Number.isFinite(Number(speed))) S.replaySpeedOverride = Math.max(0, Math.min(3000, Number(speed)));
-  const onboard = !room && !S.profileHands.length && !readStoredJson(STORAGE_PRACTICE_FIRST, false);
   let wantsSample = false;
   try { wantsSample = !S.profileHands.length && !S.sampleHands.length && sessionStorage.getItem('rangelab.sampleLoaded') === '1'; } catch { /* ignore */ }
   if (wantsSample) {
@@ -2875,14 +3107,15 @@ function init() {
       if (text && !S.profileHands.length) { S.sampleHands = parseHandHistory(text).hands; if (S.mode === 'profile') render({ animate: false }); }
     }).catch(() => {});
   }
-  if (room === 'graph' || room === 'profile' || onboard) {
-    S.mode = onboard ? 'profile' : room;
+  if (room === 'graph' || room === 'profile' || !room) {
+    S.mode = room || 'profile';
     S.room = 'preflop';
     compute(createSpot(getSpots()[0].id));
     render({ animate: false });
-    return;
+  } else {
+    setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
   }
-  setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
+  void initializeAccount(room);
 }
 
 // Exposed for tests and the browser console.

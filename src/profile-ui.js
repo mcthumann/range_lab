@@ -2,6 +2,7 @@
 // Designed for calm visual hierarchy, progressive disclosure, and subtle sub-navigation.
 import { PROFILE_MIN_SAMPLES, SITE_GUIDES } from './hand-history.js';
 import { icon, number, safe, signed, titleCase } from './ui.js';
+import { renderAccountPanel, renderExportGuide, renderUploadInput, SKILL_LEVELS } from './onboarding.js';
 
 const SUIT_SYMBOLS = { s: '♠', h: '♥', d: '♦', c: '♣' };
 
@@ -26,33 +27,15 @@ function statStatusLabel(stat) {
   return 'Collecting';
 }
 
-function renderSiteGuides(activeSiteId, activeOs, copiedPath) {
+function renderSiteGuides(activeSiteId) {
   const guide = SITE_GUIDES.find((s) => s.id === activeSiteId) || SITE_GUIDES[0];
-  const os = activeOs === 'mac' ? 'mac' : 'win';
-  const activePath = os === 'mac' ? guide.macPath : guide.windowsPath;
   return `<div class="site-guide-block">
     <div class="site-guide-header-row">
       <div class="site-guide-tabs" role="tablist" aria-label="Poker site hand history guides">
         ${SITE_GUIDES.map((site) => `<button type="button" role="tab" class="site-tab ${site.id === guide.id ? 'active' : ''}" data-profile-site="${safe(site.id)}" aria-selected="${site.id === guide.id}">${safe(site.name)}</button>`).join('')}
       </div>
-      <div class="os-toggle" role="group" aria-label="Operating system">
-        <button type="button" class="os-pill ${os === 'win' ? 'active' : ''}" data-profile-os="win">Windows</button>
-        <button type="button" class="os-pill ${os === 'mac' ? 'active' : ''}" data-profile-os="mac">macOS</button>
-      </div>
     </div>
-    <div class="site-guide-body">
-      <div class="site-path-box">
-        <div class="site-path-header">
-          <span>${os === 'mac' ? 'macOS' : 'Windows'} folder · ${safe(guide.format)} · ${safe(guide.mode)}</span>
-          <button type="button" class="copy-path-btn" data-copy-path="${safe(activePath)}">${icon('copy', 12)} ${copiedPath === activePath ? 'Copied' : 'Copy'}</button>
-        </div>
-        <code class="site-path-code">${safe(activePath)}</code>
-      </div>
-      <ol class="site-steps">
-        ${guide.steps.map((step) => `<li>${safe(step)}</li>`).join('')}
-      </ol>
-      <p class="site-tip">${icon('info', 13)} <span>${safe(guide.tip)}</span></p>
-    </div>
+    ${renderExportGuide(guide)}
   </div>`;
 }
 
@@ -65,24 +48,20 @@ function renderUploadNotice(notice) {
 }
 
 function renderImportArea(uiState) {
-  const { uploadedFiles = [], uploadedCount = 0, heroFilter = '', uploadNotice = null, activeSiteGuide = 'pokerstars', siteGuideOs = 'win', siteGuideOpen = false, copiedPath = '', importOpen = false, sampleLoaded = false, importing = false } = uiState;
+  const { uploadedFiles = [], uploadedCount = 0, heroFilter = '', uploadNotice = null, activeSiteGuide = 'pokerstars', siteGuideOpen = false, importOpen = false, sampleLoaded = false, importing = false, account } = uiState;
   const hasUploaded = uploadedCount > 0;
+  const uploadBlocked = importing || account?.status === 'loading' || account?.loadError || account?.saving;
 
   const uploaderContent = `<div class="import-grid">
     <div class="import-drop-col">
-      <label class="upload-dropzone" data-dropzone for="hand-history-input">
-        <input class="upload-file-input" id="hand-history-input" type="file" accept=".txt,.log,.csv,text/plain,text/csv" multiple ${importing ? 'disabled' : ''}>
-        <span class="upload-drop-icon">${icon('upload', 20)}</span>
-        <strong>${importing ? 'Reading hands…' : hasUploaded ? 'Choose more files' : 'Choose hand history files'}</strong>
-        <span>.txt, .log, .csv</span>
-      </label>
+      ${renderUploadInput({ importing: uploadBlocked, label: hasUploaded ? 'Choose more files' : 'Choose hand history files' })}
       <div class="upload-controls">
         <label class="upload-hero-filter">
           <span class="sr-only">Hero screen name override</span>
           <input type="text" data-profile-hero-filter value="${safe(heroFilter)}" placeholder="Screen name (optional)">
         </label>
         ${hasUploaded ? '' : `<button type="button" class="button button-ghost" data-command="load-sample-hands" ${sampleLoaded ? 'disabled' : ''}>Sample session</button>`}
-        ${hasUploaded ? `<button type="button" class="button button-ghost" data-command="clear-profile-hands">Clear uploads</button>` : ''}
+        ${hasUploaded ? `<button type="button" class="button button-ghost" data-command="clear-profile-hands" ${uploadBlocked ? 'disabled' : ''}>Clear uploads</button>` : ''}
       </div>
       ${uploadedFiles.length ? `<div class="upload-files-list">
         ${uploadedFiles.map((file) => `<span class="upload-file-pill">${safe(file.name)} · ${file.count} hands</span>`).join('')}
@@ -92,7 +71,7 @@ function renderImportArea(uiState) {
 
     <details class="guide-disclosure" ${siteGuideOpen ? 'open' : ''}>
       <summary>Find hand history files</summary>
-      ${renderSiteGuides(activeSiteGuide, siteGuideOs, copiedPath)}
+      ${renderSiteGuides(activeSiteGuide)}
     </details>
   </div>`;
 
@@ -470,9 +449,17 @@ export function renderProfile(profile, uiState = {}) {
       <h1>Player Profile</h1>
     </div>
 
+    ${renderAccountPanel(uiState)}
     ${renderPlayerSummary(uiState.summary, { ...uiState.summaryAi, sampleCount: uiState.sampleLoaded && !uiState.uploadedCount ? profile.totals.hands : 0 })}
     ${renderNextDrill(uiState)}
     ${renderImportArea(uiState)}
+    ${uiState.preferences ? `<div class="profile-learning setup-actions">
+      <label class="setup-field"><span>Experience</span><select data-profile-skill>
+        <option value="" disabled ${uiState.preferences.skillLevel ? '' : 'selected'}>Choose your level</option>
+        ${SKILL_LEVELS.map(({ id, label }) => `<option value="${id}" ${id === uiState.preferences.skillLevel ? 'selected' : ''}>${safe(label)}</option>`).join('')}
+      </select></label>
+      <button type="button" class="button button-muted" data-command="basics-start">${uiState.preferences.basicsCompleted ? 'Review Hold’em basics' : 'Hold’em basics'}</button>
+    </div>` : ''}
     ${uiState.sampleLoaded && !uiState.uploadedCount ? '<p class="profile-empty-note">Sample session · demo hands</p>' : ''}
     ${hasActivity ? `
     ${renderKpis(profile)}
