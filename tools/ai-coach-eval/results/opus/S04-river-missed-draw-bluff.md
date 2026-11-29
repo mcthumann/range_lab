@@ -1,0 +1,5 @@
+Checking was a clear mistake. The solver never checks this hand. It bets 75% pot 58.8% (EV 2.61 bb), 33% pot 35.7% (2.53 bb) and all-in 5.5% (2.45 bb). Checking is worth only 1.12 bb, so you gave up about 1.49 bb.
+
+Jack-ten missed everything on Qd 7s 2c 9s 3c. It has only 5.1% showdown equity, and the 1.12 bb check EV is just that 5.1% share of the 22 bb pot. Since the hand almost never wins at showdown, it is an ideal bluff: any fold you get is profit. All three bet sizes are close in EV, which is why the solver mixes between them. The larger size gets slightly more folds. Compare hands with some showdown value. KJ and KT (about 20% and 16% equity) and the ace-highs check 100%, because they win often enough at showdown to keep. Your range bets about 56% overall, and your bluffs come from the hands with the least showdown value. Your JsTs bets just like JhTh and JsTh, so the spade card does not change this play.
+
+Remember the ranges are not narrowed by earlier streets. Still, the gap is large enough that betting is clearly right. Against a calling station, give up and check, since this bluff only works if they fold.

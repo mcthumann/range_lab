@@ -1,0 +1,5 @@
+Jack-ten on a queen-ace-high turn is mostly a bluffing hand. It has 25.8% equity against the BB's balanced range and is behind 84.3% of that range (top pair and weaker pairs), ahead of only 13.1%. Its main upside is a gutshot: a king would complete a broadway straight with the queen and ace on board. That gives it some equity when the bet is called, while much of its value comes from folds.
+
+The solver mixes three lines. It checks 22.9% of the time, bets 33% of the pot (3.56 bb into 10.8 bb) 46.4%, bets 75% (8.1 bb) 30.4%, and shoves 0.3%. Expected values are 3.00 bb for check, 3.22 bb for the small bet, 3.14 bb for the large bet, and 2.02 bb for the shove. The spread between the three main lines is only 0.22 bb, which is why the strategy is split rather than pure. Checking keeps the hand cheap and keeps the gutshot alive, while betting wins the pot when the BB folds.
+
+No action is recorded for this spot, so there is nothing to grade. The solve is exact but ran only 30 iterations at 1.35% exploitability, so differences of a tenth of a big blind or two should be treated as soft. No opponent type is set, so no exploit adjustment applies.

@@ -1,0 +1,5 @@
+Top pair with an ace kicker and an open-ended straight draw is strong but vulnerable on this wet board, and a three-way pot raises the cost of a big bet. The estimate gives the hand 56.1% equity against the BB's range, but that range is full of hands that beat a jack: draws are 32% of it, and straights plus two pair are 27.5%. Checking keeps the pot at 8 bb and lets the hand see the next card, while a 75% bet (6 bb) puts more chips in against those stronger hands.
+
+The estimate says check 100% of the time. Its EVs are 4.31 bb for check, 2.89 bb for the 33% bet and 2.56 bb for the 75% bet. The bet you chose gave up about 1.75 bb under this estimate. That is a large gap, so betting was a mistake rather than part of a mix.
+
+Treat that verdict carefully. This is not an exact solve and there is no per-combo breakdown. The factors quote 52.3% equity while the header says 56.1%, and the range read lists draws under both "ahead" and "close," so some inputs are inconsistent. The pot also has three players, which the estimate may not model fully. No opponent type is set, so no exploit adjustment applies.

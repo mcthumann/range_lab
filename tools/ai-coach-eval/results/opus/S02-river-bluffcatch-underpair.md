@@ -1,0 +1,5 @@
+Folding was a small mistake. The solver calls 98.3% of the time (EV +0.46 bb) and folds only 1.7% (EV 0), so your fold gave up about 0.46 bb. Raising is worse than either (−0.94 bb to raise, −0.88 bb all-in).
+
+Pocket jacks are a pure bluff-catcher on Qd 7s 2c 9s 3c. You lose to every queen and overpair, but you beat the no-pair hands, which make up 43% of the big blind's polarized betting range. The price is 17 bb into 39 bb, so you need 30.4% equity. You have 31.2%, just enough. The call is thin but profitable. That is also why the line is so sensitive to small differences. Other JJ combos call about 99.8% of the time. TT has 29.6–30% equity and splits close to 50/50 between calling and folding. 88 has about 26% and folds roughly 68%. JJ is right at the point where your bluff-catchers start to call.
+
+The 31.2% is measured against ranges that are not narrowed by the earlier streets, and the edge over the price is under one percentage point. So this call depends heavily on the opponent bluffing at the expected rate. Against a tight player who rarely bluffs the river, folding JJ becomes reasonable.

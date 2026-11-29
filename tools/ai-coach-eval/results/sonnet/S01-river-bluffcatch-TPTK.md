@@ -1,0 +1,5 @@
+This is a strong bluff-catcher, not a monster. Your AQ has 88% equity against the big blind's range, far above the 30.4% you need to call 17 into 39 (17 / 56). The range is polarized and wide: 46.4% of it is no pair, and only the overpairs and sets (11.3%) beat you. So the solver never folds this hand and mostly calls (80.5%).
+
+Raising was part of the mix (17.3%), so it was not a mistake. The cost is small: raising is worth 32.03 bb against 32.26 for calling, a 0.23 bb gap. The two are close because a raise folds out the weaker pairs that would pay you and gets called mostly by hands that beat you, so it adds little over calling. Your combos behave alike here: AhQh raises 17.7% and AsQs 13.7%, so there is no sharp combo-specific trigger in the data. Sets and two pair are the hands that raise or shove nearly all the time (QQ raises 40.7% and shoves 59.3%).
+
+One caveat: the ranges are not narrowed by the earlier streets, so the 88% equity is probably flattering. Calling remains the simpler, safer default.

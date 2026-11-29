@@ -1,0 +1,5 @@
+Betting 75% was a mistake by this estimate. Checking is 100% of the strategy at EV 4.31 bb. The 6 bb bet is worth 2.56 bb, a loss of about 1.75 bb, and even the small bet (2.89 bb) is well behind checking.
+
+Top pair top kicker sounds strong, but Jd Td 9c is about as connected as flops get. The opponent range has 8.6% straights, 4.5% two pair and 2% sets, and 32% is draws. When you bet big, the worse hands that call are mostly draws with plenty of equity. Most worse one-pair hands fold, and the strong hands raise you. AJ has real showdown value but is easy to push off the pot, so it does better checking in position and seeing the turn cheaply. The board-texture factor strongly favors checking. The pot is also multiway, so it is more likely someone has the straight or two pair.
+
+Be careful with the data here. This is the app's estimate, not an exact solve, and it has no per-combo detail. The spot lists three players, but only one opponent range is shown, so it is unclear how fully the third player is modeled. The equity figures also disagree (56.1% overall versus 52.3% in the hand factor). Still, the gap is big enough to make checking the clear default.

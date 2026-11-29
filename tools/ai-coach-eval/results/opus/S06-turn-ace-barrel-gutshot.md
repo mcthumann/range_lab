@@ -1,0 +1,5 @@
+JhTh on Qd 7s 2c Ah is a semi-bluff. You have only a gutshot to broadway (any king), 25.8% equity, and almost no showdown value. The solver mixes three lines: bet 33% pot 46.4% (EV 3.22 bb), bet 75% 30.4% (3.14 bb) and check 22.9% (3.00 bb). The spread from best to worst is only 0.22 bb, so none of them is a real mistake. Only shoving (2.02 bb) clearly loses.
+
+The ace helps you, the player who c-bet. Your range holds more of the strongest hands: AA, QQ and 77 bet 75% almost every time, and AQ and A7 bet mostly large too. That lets you keep firing with some hands that have equity but cannot win at showdown. JT bets more often than other draws: KJ and KT, which have more equity (about 38–40%), check about 42–45%. Their king gives them some showdown value. JT has less, so it gains more from winning the pot now. Pure air like J9 and T9 also checks about 41%.
+
+Treat the small gaps with care. This turn solve ran only 30 iterations at 1.35% exploitability, and the ranges are not narrowed by the flop action. Against a player who overfolds to turn bets, lean toward betting with this hand every time.

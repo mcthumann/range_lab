@@ -1,0 +1,5 @@
+Your raise was fine. The solver mixes here: call 80.5% (EV 32.26 bb), raise to 53.4 bb 17.3% (32.03 bb), all-in 2.2% (32.07 bb). Raising costs only 0.23 bb against the call, so it is part of the mix, not a mistake.
+
+Ace-queen is near the top of your range on Qd 7s 2c 9s 3c. You need 30.4% equity to call 17 bb into 39 bb, and you have 88% against the big blind's polarized range. Most of that range (46.4%) is no pair, which you beat. Only overpairs and sets (11.3%) have you crushed. Calling is the main play because it keeps every bluff in. A raise makes most bluffs fold, and it gets paid mainly by the few worse made hands willing to call. The two lines end up almost equal in EV. The kicker matters: AQ offsuit and suited raise about 14–18% of the time, while KQ and QJ never raise and just call 100%. Only the best top pairs can raise for value.
+
+Keep the caveat in mind: the ranges are not narrowed by the earlier streets, so the 88% probably overstates how often you are ahead of a real river bet. That is one more reason calling is the safest default. Against a player who rarely bluffs the river, just call and skip the raise.

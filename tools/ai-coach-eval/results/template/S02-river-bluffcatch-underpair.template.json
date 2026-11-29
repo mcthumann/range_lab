@@ -1,0 +1,7 @@
+{
+ "heading": "Why calling fits here",
+ "paragraphs": [
+  "J♣J♥, an underpair, facing BB's 77% pot bet on this dry river is a clear call. Right now you are ahead of 67% of BB's range (mostly no pair and weaker pairs) and behind 32% (mostly top pair and overpairs). You have about 67% equity against the 30% the pot odds ask for. The call ends the betting, so reaching that price is what matters against the modeled range.",
+  "The modeled equity clears this closing price, so folding gives up the chance to collect your share."
+ ]
+}

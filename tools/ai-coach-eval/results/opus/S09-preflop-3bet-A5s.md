@@ -1,0 +1,5 @@
+The chart 3-bets A5s on the button against a cutoff open 79% of the time (to 7.5 bb). It folds 17% and flat-calls only 4%. Your call is in the chart, but it is the rarest option.
+
+A5s is a classic 3-bet bluff. The ace removes some of the cutoff's strongest hands (AA, AK, AQ), so a 3-bet gets folds more often. If it is called, the hand can still make flushes, wheel straights and top pair, so it does not need folds every time. Calling is less attractive. You need 38.5% equity (2.5 bb into 4 bb), and you have 46.9% against the opening range. The trouble is that calling keeps in the hands that dominate you, like stronger aces, and leaves the blinds a cheap squeeze. Position helps you play after the flop, but it doesn't fix being outkicked.
+
+The fold, call and raise EVs are all listed as 0 bb, so this chart can't tell you how much the call cost. Only the shove (−21.13 bb) is clearly bad. The hand factor also leans toward folding, which doesn't fit with 3-betting 79% of the time. Treat the numbers as a rough guide. Against an opener who folds too often to 3-bets, 3-bet this hand every time.

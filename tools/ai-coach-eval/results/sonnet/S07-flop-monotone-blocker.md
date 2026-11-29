@@ -1,0 +1,5 @@
+The estimate bets this hand large every time (4.13 bb into 5.5). Your As Qh holds the nut flush draw on a monotone Js-8s-3s board, plus a queen overcard. The large bet is worth 4.34 bb, the small bet 4.16 and checking 3.91, so betting large gains 0.43 bb over checking and 0.18 over the small bet. The app's board-texture factor points the same way: with a single suit on board, flushes and single-suit blockers decide who can bet big or call big, and your ace of spades removes the nut flush from the opponent's range.
+
+Treat this with some caution. The strategy is the app's built-in estimate, not an exact solve, and there is no per-combo data, so I cannot compare your hand with similar combos to show how much the blocker really drives the choice. A pure 100% line is also typical of an estimate rather than a full mixed solve. And the Hero hand factor quotes 69.3% equity while the headline figure is 65.3%, so those two numbers do not agree.
+
+No action was recorded, so there is nothing to grade. As a rule of thumb, a nut flush draw is a natural semi-bluff for a big bet in position.

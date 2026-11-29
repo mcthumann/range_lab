@@ -1,0 +1,5 @@
+This is a semi-bluff, and the solver mixes it because the options are close. Your JhTh has a gutshot (a king gives you broadway) plus a backdoor heart draw, and 25.8% equity. The solver bets it about 77% of the time (46.4% small, 30.4% large) and checks 22.9%. The EVs are 3.22 bb for the small bet, 3.14 for the large bet and 3.00 for checking, so checking is only 0.22 bb behind and the two bet sizes are 0.08 apart.
+
+Why bet at all: the ace helps your range more than the opponent's (the app shows you have a larger share of top-end hands), and this hand has real outs. Compare it with pure air: J9s and T9s have 17.3% and about 11% equity and check roughly 41% of the time, while JT checks only about 23%. JsTs and JhTh play the same, so suit does not matter here.
+
+The opponent still has plenty of hands that beat you (84.3% of the range, mostly pairs), so you are not betting large with it more than about 30%. Caveat: this is a rough solve (30 iterations, 1.35% exploitability), so treat the percentages as approximate. No action is recorded for this spot, so there is nothing to grade.

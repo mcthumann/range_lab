@@ -1,0 +1,5 @@
+The solver makes a small bet with this hand every single time. Your AQ is only second pair on a K-Q-9-7-2 board, but it has 82.2% equity against the big blind's range, and about 62% of that range (no pair and weaker pairs) is hands you beat. A bet of 7.26 into 22 gets called by worse pairs, so it earns 18.49 bb against 18.09 for checking.
+
+Checking was a small mistake, about 0.40 bb. The line is fine, though: hands like A9, QT and Q8 check 100%, while AQ, QJ and king-high top pairs bet. AQ sits right at the edge where the kicker still beats enough of the hands that call. The small size matters. A 16.5 bb bet is worth 18.21 and all-in only 16.8, because bigger bets fold out the weaker pairs and are called mostly by better ones. About 36% of the opponent's range (top pair, two pair and better) beats you, which is why the sizing stays small.
+
+Ranges here are not narrowed by earlier streets, so treat the exact equity loosely. Against an opponent who calls too wide, you can bet a little bigger.

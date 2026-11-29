@@ -1,0 +1,5 @@
+Ace-queen on a monotone spade flop (Js 8s 3s) is a high-card hand with the ace of spades, which gives it the nut flush draw. It has 65.3% equity against the BB's range. The solver puts it in the large bet 100% of the time: a 75% bet (4.13 bb into a 5.5 bb pot) is worth 4.34 bb, the 33% bet is worth 4.16 bb, and checking is worth 3.91 bb, so the large bet beats check by about 0.43 bb.
+
+This is not an exact solve. It is the app's built-in flop estimate (0.22% exploitability), and there is no per-combo breakdown, so I cannot confirm the ace-of-spades blocker effect against other spade combos. The factors point toward the large bet, but the hero-hand factor quotes 69.3% equity while the header says 65.3%, and the range read lists top pair and weaker pairs under both "close" and "behind," so the range picture is unreliable. The ranges are preflop profile ranges that were not narrowed by the flop action.
+
+No action is recorded for this hand, so there is nothing to grade. No opponent type is set, so there is no exploit adjustment.

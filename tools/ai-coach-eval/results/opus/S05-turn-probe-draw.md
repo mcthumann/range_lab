@@ -1,0 +1,5 @@
+Calling was the leading play. The solver calls 70.6% (EV 4.92 bb) and raises to 15.73 bb 29.4% (4.87 bb). The two lines are only 0.05 bb apart. Shoving is far worse at −7.09 bb.
+
+On Qc 9h 4s Th, KhQh has a lot going for it: top pair, a heart flush draw, and a gutshot to a straight with any jack. You face 5 bb into 11.5 bb, so you need 30.3% equity and you have 62.1%. Folding is never an option. The hearts are what make raising possible. KsQs, the same top pair with no draw, calls 99.9% and almost never raises. KhQh raises 29.4%, and AhQh and QhJh raise a similar 25–34%. With a draw behind it, the hand can build the pot and protect against the opponent's draws (27.1% of their range), and it still has outs when a straight or set (15.7% of their range is ahead) raises back. Calling keeps the pot smaller in position and keeps their worse draws in, which is why the two lines come out even.
+
+This solve is less precise than usual: 30 iterations and 0.95% exploitability. Read the 0.05 bb gap as a tie, not as a preference for calling. Ranges are also not narrowed by the flop check-through.

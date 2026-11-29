@@ -673,3 +673,5 @@ Claiming `decisionBar()`, `toggleRaise()`, `raiseSizingForm()`, and the `onClick
 Done (Antigravity, per Cole):
 - Removed the 1-tap `.act-split` (`data-quick-size` + `⋯`) shortcut from `decisionBar()` and the `quickRaise()` keyboard shortcut in `onKey` (`src/app.js`, `polish.css`) so clicking `Bet` or `Raise` (or pressing its number key) always opens the bet/raise slider popup.
 - Removed pre-populated default sizes and preset shortcut buttons from `toggleRaise()` and `raiseSizingForm()`: the sizer now opens with `S.raiseSize = null`, `.sizing-slider.is-unset`, and the submit button disabled (`"Drag slider to choose size"`) until the player actively moves the slider (or enters a BB amount).
+
+Done (Claude, per Cole): tested whether language models explain solver spots better than the templates. Report in `docs/AI_COACH_EVAL.md`; export script, prompt and all outputs in `tools/ai-coach-eval/`. No app code changed. The report lists four issues in other workstreams' files (template river equity in `src/insight.js` `numbers()`, the "close" label, the Nit and Station exploit heuristics in `src/strategy.js`) for their owners.

@@ -1,0 +1,5 @@
+The chart's main play with A5s here is a 3-bet to 7.5 bb (79%), with fold at 17% and a call at only 4%. You called, which is the rarest of the three. This is a built-in 169-hand chart estimate and every EV for fold, call and raise is shown as 0, so it cannot tell us how much the call costs. It says calling is a minor option, not a proven error. For context, you have about 46.9% estimated equity against the opener's range, comfortably above the 38.5% price (2.5 to call into 4 plus your call, so 2.5 / 6.5), so calling is not losing outright.
+
+The reason the chart prefers a 3-bet is that A5s is a classic bluff-type 3-bet. The ace blocks strong hands (your cards remove 9.4% of the opponent's range), the hand still has playability when called, and raising takes the initiative instead of leaving you exposed to the players behind you. There is no per-combo data here, so that blocker value is a general principle rather than something this data measures.
+
+Against a player who folds too much to 3-bets, raise more; against one who rarely folds, calling and playing in position is closer to fine.

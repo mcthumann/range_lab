@@ -1,0 +1,5 @@
+Folding gave up a small but real amount. Your JJ has 31.2% equity against the big blind's polarized range, just above the 30.4% price (17 to call into 39, so 17 / 56). That makes calling barely profitable: the call is worth 0.46 bb against 0 for folding, and the solver calls 98.3% of the time. Both JJ combos fold at most 0.3%.
+
+The call works because 67.1% of the opponent's range is no pair or weaker pairs that you beat, while 32.3% (top pair and overpairs) beats you. JJ also sits above underpairs that the solver does fold at this price: TT folds about 51%, 88 about 68% and 66 about 94%.
+
+So folding was a small mistake, roughly 0.46 bb. It is a thin spot, and the margin is only 0.8 points of equity (31.2 minus 30.4), so it would not take much to flip it. The data note warns that the ranges are not narrowed by earlier streets. If the opponent's real line was tighter than this range, folding becomes more reasonable. Against a player who rarely bluffs the river, folding is fine; against one who bluffs a lot, call.

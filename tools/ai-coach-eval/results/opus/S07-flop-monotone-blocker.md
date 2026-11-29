@@ -1,0 +1,5 @@
+The app's estimate bets 75% pot (4.13 bb) 100% of the time here, for EV 4.34 bb. That is ahead of the 33% bet (4.16 bb) and checking (3.91 bb). Shoving is clearly worse at 2.80 bb.
+
+On Js 8s 3s, AsQh has no pair yet but holds the ace of spades. That gives it the nut-flush draw and means the opponent can never have the nut flush. Add a queen overcard and it is a strong semi-bluff. Made flushes are only 4.3% of the big blind's range, and much of the rest (no pair, draws, single-spade pairs) can't comfortably call a big bet on this board. The board-texture factor drives the result: change the 3s to the 3c so the board is no longer monotone, and the app's lean toward the 75% bet drops away. With roughly 97 bb behind, the big bet builds a pot you can win with your draw or by making them fold.
+
+This is the app's built-in estimate, not an exact solve, and it has no per-combo data. So you can't check how much the ace of spades itself matters against hands like AhQh. Two equity numbers also disagree (65.3% overall versus 69.3% in the hand factor). Treat the 0.18 bb gap over the small bet as approximate.

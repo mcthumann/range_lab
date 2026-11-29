@@ -1,0 +1,5 @@
+Calling was the main play, and a fine one. You have top pair with the king-high heart draw on a board full of draws, and your equity is 62.1% against the opponent's range, far above the 30.3% price (5 into 11.5, so 5 / 16.5). The solver never folds this hand. It calls 70.6% of the time (4.92 bb) and raises 29.4% (4.87 bb). That 0.05 bb gap means the two actions are essentially tied, so calling costs you nothing.
+
+The draw is what moves the hand. KhQh has 62.1% equity, but KsQs, the same top pair without the heart draw, has 53.8% and calls 99.9% of the time. The heart cards give you extra outs and make raising work for both value and protection, which is why this combo mixes in raises while the spade version just calls.
+
+One caveat: this turn solve is rough (30 iterations, 0.95% exploitability), so the exact 70/30 split should not be taken too literally. Against a player who rarely folds to raises, lean toward calling.

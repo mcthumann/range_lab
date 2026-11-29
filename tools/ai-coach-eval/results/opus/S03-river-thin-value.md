@@ -1,0 +1,5 @@
+Checking back was a small mistake. The solver bets 33% pot (7.26 bb) 100% of the time for EV 18.49 bb, and checking is worth 18.09 bb, a loss of 0.40 bb. The 75% bet (18.21 bb) is also slightly better than checking. Shoving (16.8 bb) is clearly worse.
+
+The king on the river turned your queen into second pair. With the ace kicker it still beats a lot: weaker queens, nines, sevens and underpairs. This is a thin value bet. A small size gets called by those worse pairs, while a big bet would fold many of them and get called mostly by kings and two pair. Kicker strength decides who bets here. AQ and QJ bet small almost every time. QT, Q8 and the weaker queens check 100%, because fewer worse hands call them. Your exact hand is the top of the second-pair group, so it gets thin value.
+
+Your 82.2% equity is measured against a big blind range that is not narrowed by earlier streets. The real number is probably lower, which is why the solver uses the smallest size rather than a larger one. Against a calling station who pays off with any pair, a bigger bet would earn more.
