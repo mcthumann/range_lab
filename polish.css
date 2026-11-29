@@ -1348,3 +1348,27 @@ html { scrollbar-gutter: stable; }
 #app .ls-pot { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: #e8e3d4; font-size: .66rem; font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; }
 #app .at-row > .ls-pot { margin-left: 0; }
 #app .ls-share { font-style: normal; font-size: .56rem; font-weight: 700; opacity: .8; white-space: nowrap; }
+
+/* ---------- Question screens: the hand history centered and larger (Claude) ---------- */
+#app .preact-modal-backdrop .pq-panel-top { position: relative; justify-content: center; }
+#app .preact-modal-backdrop .pq-panel-top > .peek-btn { position: absolute; right: 0; top: 0; }
+#app .preact-modal-backdrop .ls-wrap { flex: 0 1 auto; justify-items: center; }
+#app .preact-modal-backdrop .line-strip { justify-content: center; max-width: 100%; }
+#app .preact-modal-backdrop .ls-legend { justify-content: center; }
+@media (min-width: 761px) {
+  #app .preact-modal-backdrop .line-strip { gap: 10px; }
+  #app .preact-modal-backdrop .ls-street { padding: 10px 12px; gap: 8px; border-radius: 12px; }
+  #app .preact-modal-backdrop .ls-head { font-size: .82rem; gap: 5px; }
+  #app .preact-modal-backdrop .ls-card { font-size: .9rem; padding: 1px 5px; }
+  #app .preact-modal-backdrop .ls-pot { font-size: .78rem; padding: 1px 8px; }
+  #app .preact-modal-backdrop .ls-moves { gap: 6px; }
+  #app .preact-modal-backdrop .ls-tile { min-width: 62px; padding: 7px 10px 8px; border-radius: 10px; gap: 3px; }
+  #app .preact-modal-backdrop .ls-tile i { font-size: .76rem; }
+  #app .preact-modal-backdrop .ls-tile b { font-size: 1.35rem; }
+  #app .preact-modal-backdrop .ls-tile b small { font-size: .95rem; }
+  #app .preact-modal-backdrop .ls-share { font-size: .68rem; }
+  #app .preact-modal-backdrop .ls-legend { font-size: .78rem; gap: 14px; }
+}
+@media (max-width: 760px) {
+  #app .preact-modal-backdrop .pq-panel-top { padding-right: 40px; }
+}
