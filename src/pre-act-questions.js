@@ -558,6 +558,17 @@ export function renderReview(questions, { compact = false } = {}) {
   }).join('');
 }
 
+// ---------- pot sizes for the history tiles ----------
+
+const bb = (n) => String(Math.round(n * 10) / 10);
+/** A bet as a share of the pot it went into ("67%"); empty for other actions. Log pots are after the action. */
+function potShare(e) {
+  if (e.type !== 'bet' || !(e.amount > 0) || !(e.pot > e.amount)) return '';
+  return `${Math.round((e.amount / (e.pot - e.amount)) * 100)}%`;
+}
+const potTag = (pot) => (pot > 0 ? `<span class="ls-pot" title="Pot at the start of the street">Pot ${bb(pot)}</span>` : '');
+const shareTag = (share) => (share ? `<em class="ls-share" title="Bet size as a share of the pot">${share} pot</em>` : '');
+
 // ---------- the table's action trail (top-left of the table), as tiles ----------
 
 const STREET_SHORT = { Preflop: 'Pre', Flop: 'Flop', Turn: 'Turn', River: 'River' };
@@ -570,21 +581,21 @@ const STREET_SHORT = { Preflop: 'Pre', Flop: 'Flop', Turn: 'Turn', River: 'River
 export function renderActionTrail(log, status = '') {
   const streets = [];
   for (const e of log ?? []) {
-    if (e.type === 'deal') { streets.push({ name: e.label, cards: e.cards.slice(e.label === 'Flop' ? 0 : -1), items: [] }); continue; }
-    if (!streets.length) streets.push({ name: 'Preflop', cards: [], items: [] });
+    if (e.type === 'deal') { streets.push({ name: e.label, cards: e.cards.slice(e.label === 'Flop' ? 0 : -1), items: [], pot: e.pot }); continue; }
+    if (!streets.length) streets.push({ name: 'Preflop', cards: [], items: [], pot: 1.5 });
     if (e.type === 'result' || e.type === 'blind' || !e.position) continue;
     const items = streets.at(-1).items;
     const kind = MOVE_KIND[e.type] ?? 'check';
     const last = items.at(-1);
     if (kind === 'fold' && !e.isHero && last?.folds) { last.folds.push(e.position); continue; }
-    items.push(kind === 'fold' && !e.isHero ? { folds: [e.position] } : { who: e.isHero ? 'YOU' : e.position, hero: e.isHero, kind, label: e.label, amount: e.amount });
+    items.push(kind === 'fold' && !e.isHero ? { folds: [e.position] } : { who: e.isHero ? 'YOU' : e.position, hero: e.isHero, kind, label: e.label, amount: e.amount, share: potShare(e) });
   }
   if (!streets.length && !status) return '';
   const tile = (m) => (m.folds
     ? `<span class="ls-tile is-fold is-others" title="${esc(m.folds.join(', '))} fold${m.folds.length > 1 ? '' : 's'}"><i>${m.folds.length > 1 ? `${m.folds.length}×` : esc(m.folds[0])}</i><b>${MOVE_GLYPH.fold}</b></span>`
-    : `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.hero ? 'You' : m.who)}: ${esc(m.label)}"><i>${esc(m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b></span>`);
+    : `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.hero ? 'You' : m.who)}: ${esc(m.label)}"><i>${esc(m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b>${shareTag(m.share)}</span>`);
   return `<div class="action-trail">${streets.map((st) => `
-    <div class="at-row"><span class="at-street">${esc(STREET_SHORT[st.name] ?? st.name)}</span>${st.cards.length ? `<span class="at-cards">${st.cards.map(miniCard).join('')}</span>` : ''}<span class="at-tiles">${st.items.map(tile).join('')}</span></div>`).join('')}
+    <div class="at-row"><span class="at-street">${esc(STREET_SHORT[st.name] ?? st.name)}</span>${st.cards.length ? `<span class="at-cards">${st.cards.map(miniCard).join('')}</span>` : ''}${potTag(st.pot)}<span class="at-tiles">${st.items.map(tile).join('')}</span></div>`).join('')}
     ${status ? `<div class="at-status">${esc(status)}</div>` : ''}
   </div>`;
 }
@@ -605,12 +616,12 @@ export function renderLineStrip(hand, villainPosition) {
   if (!hand?.log?.length) return '';
   const streets = [];
   for (const e of hand.log) {
-    if (e.type === 'deal') { streets.push({ name: e.label, cards: e.cards.slice(e.label === 'Flop' ? 0 : -1), moves: [], folds: 0 }); continue; }
-    if (!streets.length) streets.push({ name: 'Preflop', cards: [], moves: [], folds: 0 });
+    if (e.type === 'deal') { streets.push({ name: e.label, cards: e.cards.slice(e.label === 'Flop' ? 0 : -1), moves: [], folds: 0, pot: e.pot }); continue; }
+    if (!streets.length) streets.push({ name: 'Preflop', cards: [], moves: [], folds: 0, pot: 1.5 });
     if (e.type === 'result' || e.type === 'blind') continue;
     const st = streets.at(-1);
     if (e.isHero || e.position === villainPosition) {
-      st.moves.push({ who: e.isHero ? 'You' : e.position, hero: e.isHero, kind: MOVE_KIND[e.type] ?? 'check', label: e.label, amount: e.amount });
+      st.moves.push({ who: e.isHero ? 'You' : e.position, hero: e.isHero, kind: MOVE_KIND[e.type] ?? 'check', label: e.label, amount: e.amount, share: potShare(e) });
     } else if (e.type === 'fold') st.folds += 1;
   }
   // Written newest first and laid out reversed (CSS row-reverse), so when the strip is too wide for
@@ -618,7 +629,7 @@ export function renderLineStrip(hand, villainPosition) {
   const legend = '<p class="ls-legend" aria-hidden="true"><span class="is-bet">↑ bet / raise</span><span class="is-call">= call</span><span class="is-check">✓ check</span><span class="is-fold">✕ fold</span></p>';
   return `<div class="ls-wrap"><ol class="line-strip" reversed aria-label="The hand so far, latest street first">${[...streets].reverse().map((st) => `
     <li class="ls-street">
-      <div class="ls-head"><b>${esc(st.name)}</b>${st.cards.map(miniCard).join('')}</div>
-      <div class="ls-moves">${st.folds ? `<span class="ls-tile is-fold is-others" title="${st.folds} other player${st.folds > 1 ? 's' : ''} folded"><i>+${st.folds}</i><b>${MOVE_GLYPH.fold}</b></span>` : ''}${st.moves.map((m) => `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.who)}: ${esc(m.label)}"><i>${esc(m.hero ? 'YOU' : m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b></span>`).join('')}${st.moves.length || st.folds ? '' : '<span class="ls-wait">Your move</span>'}</div>
+      <div class="ls-head"><b>${esc(st.name)}</b>${st.cards.map(miniCard).join('')}${potTag(st.pot)}</div>
+      <div class="ls-moves">${st.folds ? `<span class="ls-tile is-fold is-others" title="${st.folds} other player${st.folds > 1 ? 's' : ''} folded"><i>+${st.folds}</i><b>${MOVE_GLYPH.fold}</b></span>` : ''}${st.moves.map((m) => `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.who)}: ${esc(m.label)}"><i>${esc(m.hero ? 'YOU' : m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b>${shareTag(m.share)}</span>`).join('')}${st.moves.length || st.folds ? '' : '<span class="ls-wait">Your move</span>'}</div>
     </li>`).join('')}</ol>${legend}</div>`;
 }

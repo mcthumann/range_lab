@@ -217,3 +217,19 @@ test('a range question is not asked again while that range has barely changed', 
   }
   assert.ok(checked >= 3);
 });
+
+test('the history shows the pot at the start of each street and bets as a share of it', async () => {
+  const { renderActionTrail, renderLineStrip } = await import('../src/pre-act-questions.js');
+  const log = [
+    { street: 'preflop', position: 'CO', type: 'raise', label: 'Raise 2.5', amount: 2.5, pot: 4 },
+    { street: 'preflop', position: 'BB', isHero: true, type: 'call', label: 'Call', amount: 1.5, pot: 5.5 },
+    { street: 'flop', type: 'deal', label: 'Flop', cards: ['As', '7d', '2c'], pot: 6 },
+    { street: 'flop', position: 'BB', isHero: true, type: 'check', label: 'Check', pot: 6 },
+    { street: 'flop', position: 'CO', type: 'bet', label: 'Bet 4', amount: 4, pot: 10 },
+  ];
+  for (const html of [renderActionTrail(log), renderLineStrip({ log }, 'CO')]) {
+    assert.match(html, /Pot 1\.5/);
+    assert.match(html, /Pot 6</);
+    assert.match(html, /67% pot/);
+  }
+});

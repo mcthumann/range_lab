@@ -1283,3 +1283,8 @@ html { scrollbar-gutter: stable; }
   #app .preact-modal-backdrop .pq-band-range { font-size: 1.2rem; }
   #app .preact-modal-backdrop .pq-band .pq-caption { font-size: .72rem; }
 }
+
+/* Pot sizes in the hand history: the pot at the start of each street, and bets as a share of it. */
+#app .ls-pot { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: #e8e3d4; font-size: .66rem; font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+#app .at-row > .ls-pot { margin-left: 0; }
+#app .ls-share { font-style: normal; font-size: .56rem; font-weight: 700; opacity: .8; white-space: nowrap; }
