@@ -656,3 +656,5 @@ From my playtest report in the thread: (1) opponents far too tight/passive (6-ma
 Done (Claude): (1) opponents, commit e02da45 (`villainDecision` thresholds; `aggressor` added to the decision context and the range replay). Next, claiming (2) fewer clicks: `reviewAfterAction()` in `src/app.js` plus a "Stop after every decision" checkbox in `settingsDialog()` and its `[data-setting]` branch / saved setting.
 
 Done (Claude): (2) fewer clicks, commit 642d983. Next, claiming (3) leaks: the Mistake Bank functions in `src/app.js` (`recordMistakeOutcome`, `toggleSaveMistake`, `launchMistakeDrill`, the header button, the drill banner and buttons, a new `leaksDialog()`), plus a "Leaks" CSS section at the end of `polish.css`.
+
+Done (Claude): (3) leaks, commit f2601e8. Next, claiming (4) bet sizing in `src/app.js`: a `standardSize()` helper (2.5 BB opens, 3 BB from SB, 3x/4x re-raises, 33% flop / 75% later bets, 2.5x raises), one-tap Bet/Raise at that size with a small ⋯ button for the sizer (`decisionBar`, `quickRaise`, key handler), and an "Act split" CSS block at the end of `polish.css`.

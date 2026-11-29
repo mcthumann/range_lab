@@ -350,14 +350,42 @@ function buttonActions(actions, bounds) {
   return out;
 }
 
+// The size a regular would pick without thinking: 2.5 BB opens (3 BB from the small blind), 3x a
+// raise in position and 4x out of position, 33% pot on the flop and 75% later, 2.5x a bet. It is
+// what the Bet/Raise button plays in one tap and where the custom sizer starts. It does not come
+// from the strategy, so it never gives the answer away.
+function standardSize(bounds, spot) {
+  const presets = bounds.presets ?? [];
+  const find = (label) => presets.find((p) => p.label === label)?.size;
+  let size;
+  if (spot?.street === 'preflop') {
+    size = spot.spotType === 'rfi' ? find(spot.heroPosition === 'SB' ? '3 BB' : '2.5 BB')
+      : find(['SB', 'BB'].includes(spot.heroPosition) ? '4×' : '3×');
+  } else if (bounds.isRaise) size = find('2.5×');
+  else size = find(spot?.street === 'flop' ? '33%' : '75%');
+  size = size ?? presets.find((p) => p.label !== 'Min')?.size ?? bounds.minSize;
+  return sliderPosToSize(sizeToSliderPos(size, bounds), bounds);
+}
+
+const raiseSpot = () => (S.practice && !S.practice.feedback ? S.spot : S.realSpot);
+
+/** One tap: bet or raise the standard size straight away. */
+function quickRaise() {
+  if (S.decisionBeat) return;
+  if (preActBlocking()) return nudgePreAct();
+  const bounds = activeRaiseBounds();
+  if (!bounds) return;
+  S.raiseOpen = true;
+  S.raiseSize = standardSize(bounds, raiseSpot());
+  submitRaise();
+}
+
 function toggleRaise(open) {
   const bounds = activeRaiseBounds();
   if (open && !bounds) return;
   S.raiseOpen = open;
   if (open) {
-    const def = bounds.presets?.[0]?.size ?? bounds.minSize;
-    const stopIdx = sizeToSliderPos(def, bounds);
-    S.raiseSize = sliderPosToSize(stopIdx, bounds);
+    S.raiseSize = standardSize(bounds, raiseSpot());
   } else {
     S.raiseSize = null;
   }
@@ -1305,8 +1333,7 @@ function raiseSizingForm(bounds) {
   const { committed, minSize, maxSize, presets = [] } = bounds;
   const minimum = round2(committed + minSize);
   const maximum = round2(committed + maxSize);
-  const defaultSize = presets[0]?.size ?? minSize;
-  const activeSize = S.raiseSize !== null ? S.raiseSize : sliderPosToSize(sizeToSliderPos(defaultSize, bounds), bounds);
+  const activeSize = S.raiseSize !== null ? S.raiseSize : standardSize(bounds, raiseSpot());
   S.raiseSize = activeSize;
   const total = round2(committed + activeSize);
   const verb = bounds.isRaise ? 'Raise' : 'Bet';
@@ -1412,6 +1439,15 @@ function decisionBar() {
   return `<div class="decision-bar ${locked || settling ? 'is-locked' : ''}" ${settling ? 'aria-busy="true"' : ''}>
     <div class="decision-buttons" role="group" aria-label="Your available actions${locked && !settling ? ' (answer the question first)' : ''}">${actions.map((a, i) => {
       const isRaise = (a.play ?? a.id) === 'raise';
+      const lock = settling ? 'disabled' : locked ? 'aria-disabled="true"' : '';
+      // Bet/Raise: the main button plays the standard size in one tap; ⋯ opens the sizer for any other size.
+      if (isRaise && bounds) {
+        const verb = bounds.isRaise ? 'Raise' : 'Bet';
+        const size = standardSize(bounds, practice ? S.spot : S.realSpot);
+        const total = round2(bounds.committed + size);
+        const note = bounds.isRaise ? `${total} BB` : `${total} BB · ${Math.round((size / Math.max(0.1, bounds.pot ?? 1)) * 100)}%`;
+        return `<span class="act-split"><button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-quick-size ${lock} title="${verb} ${total} BB (key ${i + 1})"><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel({ ...a, label: verb })}<small>${note}</small></button><button type="button" class="act-more" data-play="raise" ${lock} aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''} aria-label="Choose another ${verb.toLowerCase()} size" title="Other sizes">⋯</button></span>`;
+      }
       return `<button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-play="${safe(a.play ?? a.id)}" ${settling ? 'disabled' : locked ? 'aria-disabled="true"' : ''} title="${safe(a.label)} (key ${i + 1})" ${isRaise ? `aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''}` : ''}><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel(a)}${!isRaise && a.size > 0 ? `<small>${round2(a.size)} BB</small>` : ''}</button>`;
     }).join('')}</div>
     ${practice ? `<button type="button" class="btn btn-ghost" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? 'Back to hand' : 'Deal random hand'}</button>` : ''}
@@ -2158,6 +2194,7 @@ function onClick(event) {
   if (el('[data-profile-drill]')) return launchProfilePractice(el('[data-profile-drill]').dataset.profileDrill);
   if (el('[data-preact-answer]')) return answerPreAct(el('[data-preact-answer]').dataset.preactAnswer);
   if (el('[data-size-preset]')) return applySizePreset(Number(el('[data-size-preset]').dataset.sizePreset));
+  if (el('[data-quick-size]')) return quickRaise();
   if (el('[data-play]')) return play(el('[data-play]').dataset.play);
   if (el('[data-set-profile]')) {
     const b = el('[data-set-profile]');
@@ -2735,7 +2772,7 @@ function onKey(event) {
   }
   if (/^[1-9]$/.test(event.key) && (S.hand || S.practice) && !S.playing && !S.editorOpen) {
     const action = buttonActions((S.practice && !S.practice.feedback ? S.result : S.realResult)?.actions ?? [], activeRaiseBounds())[Number(event.key) - 1];
-    if (action) play(action.play ?? action.id);
+    if (action) (action.play ?? action.id) === 'raise' && activeRaiseBounds() && !S.raiseOpen ? quickRaise() : play(action.play ?? action.id);
   }
   if (event.key === ' ' && S.playing && !event.target?.closest?.('button, summary')) { event.preventDefault(); skipPlayback(); }
 }
