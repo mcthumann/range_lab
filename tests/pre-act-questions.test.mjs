@@ -25,7 +25,7 @@ function headsUpSpots(limit) {
   return out;
 }
 
-const spots = headsUpSpots(14);
+const spots = headsUpSpots(20);
 
 test('question types: opponent range, the occasional perceived range, equity, and bluff/blockers', () => {
   assert.deepEqual(QUESTION_TYPES.map((t) => t.id), ['rangeQuestions', 'perceivedQuestions', 'equityQuestions', 'bluffQuestions']);

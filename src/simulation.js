@@ -444,7 +444,13 @@ export function splitPots(hand, scored) {
 }
 
 // ---------- opponent decisions ----------
-const OPEN_BY_BEHIND = { 0: 99, 1: 4, 2: 6, 3: 7.5, 4: 8, 5: 8.5, 6: 9, 7: 9.5, 8: 10, 9: 10 };
+// Chen score needed to open, by players left to act. Calibrated to share of hands opened (Chen 4.3
+// is about 47%, 5.8 about 27%, 6.5 about 21%, 7 about 18%, 7.7 about 13%), so a balanced table plays
+// like a real one: BTN ~45%, CO ~27%, HJ ~21%, UTG ~17% at 6-max, and ~12% from early full-ring seats.
+const OPEN_BY_BEHIND = { 0: 99, 1: 4.5, 2: 4.3, 3: 5.8, 4: 6.5, 5: 7, 6: 7.4, 7: 7.7, 8: 8, 9: 8 };
+// How late an opener sits (0 early, 1 button or small blind): later opens get defended wider.
+const openerLate = (hand, position) => (position === 'BTN' || position === 'SB' ? 1 : position === 'CO' ? 0.8
+  : behindCount(hand, position) <= 3 ? 0.5 : 0);
 
 function behindCount(hand, position) {
   const index = hand.positions.indexOf(position);
@@ -471,7 +477,7 @@ export function villainDecision(hand, seat, madeHand = null) {
       if (isBB && toCall === 0) {
         return chen >= 11 + p.threeBet * 0.5 && rng() < 0.7 * p.aggression ? { type: 'raise', to: sizeTo(3 + hand.limpers) } : { type: 'check' };
       }
-      const threshold = (hu ? 2 : isSB ? 7.5 : OPEN_BY_BEHIND[behindCount(hand, seat.position)] ?? 9) + p.open;
+      const threshold = (hu ? 2 : isSB ? 4.8 : OPEN_BY_BEHIND[behindCount(hand, seat.position)] ?? 8) + p.open;
       if (chen >= threshold) return { type: 'raise', to: sizeTo((isSB ? 3 : hand.limpers ? 4 : 2.5) + hand.limpers) };
       if (p.limp && chen >= threshold - 5) return { type: 'call' };
       if (hand.limpers && chen >= threshold - 1.5 && rng() < 0.5) return { type: 'call' };
@@ -480,20 +486,23 @@ export function villainDecision(hand, seat, madeHand = null) {
     const lastRaiseTo = hand.currentBet;
     const inPosition = !isSB && !isBB;
     if (hand.raises === 1) {
-      const threeBetAt = (hu ? 9.5 : 12) + p.threeBet;
-      const callAt = (hu ? 3 : isBB ? 6.5 : isSB ? 9.5 : 8.5) + p.call + Math.max(0, (toCall - 2.5) * 0.4);
+      // About 7–9% 3-bets; the big blind defends about half its hands against a late open and a
+      // third against an early one; other seats flat a tighter range in position.
+      const late = hand.aggressor ? openerLate(hand, hand.aggressor) : 0.5;
+      const threeBetAt = (hu ? 8 : 8.2 + (1 - late) * 1.2) + p.threeBet;
+      const callAt = (hu ? 3 : isBB ? 5.6 - late * 1.4 : isSB ? 8.5 : 7.4 - late * 0.8) + p.call + Math.max(0, (toCall - 2.5) * 0.4);
       const bluff = chen >= 6 && chen < callAt && seat.cards[0][1] === seat.cards[1][1] && rng() < 0.12 * p.bluff;
       if (chen >= threeBetAt || bluff) return { type: 'raise', to: sizeTo(lastRaiseTo * (inPosition ? 3 : 3.8)) };
       if (chen >= callAt) return { type: 'call' };
       return { type: 'fold' };
     }
     if (hand.raises === 2) {
-      if (chen >= (hu ? 12 : 16) + p.threeBet * 0.4) return { type: 'raise', to: sizeTo(lastRaiseTo * 2.3) };
-      if (chen >= (hu ? 5 : 12) + p.call * 0.5) return { type: 'call' };
+      if (chen >= (hu ? 12 : 13) + p.threeBet * 0.4) return { type: 'raise', to: sizeTo(lastRaiseTo * 2.3) };
+      if (chen >= (hu ? 5 : 8.5) + p.call * 0.5) return { type: 'call' };
       return { type: 'fold' };
     }
     if (chen >= 16 + p.threeBet * 0.3) return { type: 'raise', to: stackTotal };
-    if (chen >= 14 + p.call * 0.3) return { type: 'call' };
+    if (chen >= 12 + p.call * 0.3) return { type: 'call' };
     return { type: 'fold' };
   }
 
@@ -504,9 +513,10 @@ export function villainDecision(hand, seat, madeHand = null) {
     const potOdds = toCall / (pot + toCall);
     const continueAt = 0.25 + potOdds * 0.9 - p.stickiness;
     if (s < continueAt && !(draw && hand.street !== 'river' && s > continueAt - 0.12)) {
-      return rng() < 0.03 * p.bluff ? { type: 'raise', to: sizeTo(hand.currentBet * 3) } : { type: 'fold' };
+      return rng() < 0.05 * p.bluff ? { type: 'raise', to: sizeTo(hand.currentBet * 3) } : { type: 'fold' };
     }
-    if ((s > 0.85 && rng() < 0.35 * p.aggression) || (draw && rng() < 0.1 * p.bluff)) return { type: 'raise', to: sizeTo(hand.currentBet * 3) };
+    // Strong hands raise for value and draws semi-bluff, so a c-bet meets a check-raise now and then.
+    if ((s > 0.72 && rng() < 0.4 * p.aggression) || (draw && hand.street !== 'river' && rng() < 0.2 * p.bluff)) return { type: 'raise', to: sizeTo(hand.currentBet * 3) };
     return { type: 'call' };
   }
   const cbet = hand.preflopAggressor === seat.position ? 1.5 : 1;
@@ -527,7 +537,7 @@ function decisionContext(hand, seat) {
   return {
     position: seat.position, profile: seat.profile, street: hand.street, board: [...hand.board],
     players: hand.players, positions: hand.positions, currentBet: hand.currentBet, raises: hand.raises,
-    limpers: hand.limpers, preflopAggressor: hand.preflopAggressor, pot: potTotal(hand),
+    limpers: hand.limpers, preflopAggressor: hand.preflopAggressor, aggressor: hand.aggressor, pot: potTotal(hand),
     committed: seat.committed, stack: seat.stack, minRaise: hand.minRaise, logIndex: hand.log.length,
   };
 }

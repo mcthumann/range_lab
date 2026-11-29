@@ -39,7 +39,7 @@ function actionShare(d, cards, samples) {
   let index;
   const hand = {
     rng: () => draws[index++] ?? 0.5, street: d.street, players: d.players, positions: d.positions, currentBet: d.currentBet, raises: d.raises,
-    limpers: d.limpers, preflopAggressor: d.preflopAggressor, board: d.board, pot: d.pot, seats: [],
+    limpers: d.limpers, preflopAggressor: d.preflopAggressor, aggressor: d.aggressor, board: d.board, pot: d.pot, seats: [],
   };
   const seat = { position: d.position, profile: d.profile, committed: d.committed, stack: d.stack, cards };
   const madeHand = d.street === 'preflop' ? null : postflopStrength(cards, d.board);
