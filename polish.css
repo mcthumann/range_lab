@@ -1252,3 +1252,34 @@ html { scrollbar-gutter: stable; }
 .explorer-ranges [data-weight="2"] { --range-color: #41356b; --range-border: #55488a; --range-text: #e2d9ff; }
 .explorer-ranges [data-weight="3"] { --range-color: #6652aa; --range-border: #7e68c4; --range-text: #f4f0ff; }
 .explorer-ranges [data-weight="4"] { --range-color: #8a72df; --range-border: #a88cff; --range-text: #ffffff; }
+
+/* ---------- Hand-history boxes fit their tiles; equity question in the new style (Claude) ---------- */
+#app .line-strip .ls-street { flex: 0 0 auto !important; min-width: 0 !important; }
+#app .line-strip { justify-content: flex-end; }
+
+/* Equity question: a mid-width panel (it has less to show than four range charts), an equity scale
+   with the three answer zones on it, and big answer tiles. */
+#app .preact-modal-backdrop .pq-panel:has(.pq-buckets) { width: min(100%, 880px) !important; }
+#app .pq-scale { margin: 4px 0 18px; }
+#app .pq-scale-bar { position: relative; display: flex; height: 26px; border-radius: 8px; overflow: visible; }
+#app .pq-zone { border: 0; padding: 0; cursor: pointer; min-width: 6px; flex-basis: 0; opacity: .55; transition: opacity .12s; }
+#app .pq-zone:first-child { border-radius: 8px 0 0 8px; }
+#app .pq-zone:nth-child(3) { border-radius: 0 8px 8px 0; }
+#app .pq-zone:hover, #app .pq-zone.is-picked { opacity: 1; }
+#app .pq-zone.is-below { background: #f19a8b; }
+#app .pq-zone.is-about { background: #f1cf7a; }
+#app .pq-zone.is-above { background: #7fe0ae; }
+#app .pq-scale-need { position: absolute; top: -6px; bottom: -6px; width: 2px; translate: -1px 0; background: #fff; pointer-events: none; }
+#app .pq-scale-need span { position: absolute; bottom: 100%; left: 50%; translate: -50% -2px; white-space: nowrap; font-style: normal; font-size: .72rem; font-weight: 700; color: #fff; }
+#app .pq-scale-ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: .68rem; color: var(--text-muted, #9aa3ad); }
+#app .preact-modal-backdrop .pq-buckets { gap: 12px; }
+#app .preact-modal-backdrop .pq-band { padding: 20px 10px 16px; gap: 8px; border-radius: 12px; }
+#app .preact-modal-backdrop .pq-band-range { font-size: 1.9rem; }
+#app .preact-modal-backdrop .pq-band .pq-caption { font-size: .9rem; }
+#app .preact-modal-backdrop .pq-price { font-size: 1rem; margin-bottom: 22px; }
+#app .preact-modal-backdrop .pq-price b { font-size: 1.4rem; }
+@media (max-width: 760px) {
+  #app .preact-modal-backdrop .pq-band { padding: 12px 6px 10px; }
+  #app .preact-modal-backdrop .pq-band-range { font-size: 1.2rem; }
+  #app .preact-modal-backdrop .pq-band .pq-caption { font-size: .72rem; }
+}

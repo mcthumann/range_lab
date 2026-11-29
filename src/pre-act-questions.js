@@ -422,7 +422,18 @@ const equityQuestion = {
   // only for the equity estimate, as three bands around it.
   renderAsk(q) {
     const bands = equityBands(q.needed);
+    // An equity scale from 0 to 100% with the three answer zones on it (each zone is also a button),
+    // above three large answer tiles.
+    const lo = Math.max(0, q.needed - EQUITY_MARGIN);
+    const hi = Math.min(100, q.needed + EQUITY_MARGIN);
+    const zone = (o, from, to) => `<button type="button" class="pq-zone is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" style="flex-grow:${Math.max(0.5, to - from).toFixed(1)}" data-preact-answer="${esc(q.type)}:${o.id}" tabindex="-1" aria-hidden="true"></button>`;
+    const [below, about, above] = q.options;
+    const scale = `<div class="pq-scale">
+        <div class="pq-scale-bar">${zone(below, 0, lo)}${zone(about, lo, hi)}${zone(above, hi, 100)}<i class="pq-scale-need" style="left:${q.needed}%"><span>${q.needed}% needed</span></i></div>
+        <div class="pq-scale-ends" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
+      </div>`;
     return `<p class="pq-price">Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
+      ${scale}
       <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
       <button type="button" class="pq-option pq-band is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
         <span class="pq-band-range">${bands[o.bucket]}</span>
