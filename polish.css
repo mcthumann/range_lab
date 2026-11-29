@@ -1853,3 +1853,37 @@ html, body {
   background: rgba(168, 140, 255, 0.22);
   color: #e4dbff;
 }
+
+/* ---------- History handle (Claude) ----------
+   The hand so far is tucked behind a small "History" handle: hover (or keyboard focus) pops it up on
+   desktop, a tap does on phones (the button takes focus). Range questions still show it open. */
+#app .history-peek { position: relative; display: inline-flex; z-index: 30; }
+#app .history-handle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: .78rem; font-weight: 700; letter-spacing: .02em; color: #d9ccff;
+  background: rgba(168, 140, 255, .12); border: 1px solid rgba(168, 140, 255, .35);
+}
+#app .history-handle:hover, #app .history-peek:focus-within .history-handle { background: rgba(168, 140, 255, .22); color: #fff; }
+#app .history-pop {
+  display: none; position: absolute; left: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(620px, calc(100vw - 24px));
+  padding: 10px 12px; border-radius: 12px; background: #1d1636; border: 1px solid rgba(168, 140, 255, .35);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .55); text-align: left;
+}
+/* A bridge over the gap, so the pointer can move from the handle into the popup. */
+#app .history-pop::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 10px; }
+#app .history-peek:hover .history-pop, #app .history-peek:focus-within .history-pop { display: block; }
+#app .history-pop .action-trail { justify-items: start; }
+#app .history-pop .at-row { justify-content: flex-start; }
+/* In a question popup the handle sits at the top, so it opens downward. */
+#app .pq-panel-top .history-peek { flex: 1 1 auto; justify-content: center; }
+#app .pq-panel-top .history-pop { top: calc(100% + 8px); bottom: auto; left: 50%; transform: translateX(-50%); }
+#app .pq-panel-top .history-pop::after { top: auto; bottom: 100%; }
+#app .pq-panel-top .history-pop .line-strip { justify-content: center; }
+@media (max-width: 920px) {
+  /* Phones: the status tray scrolls, so the popup is pinned to the screen instead. */
+  #app .table-status .history-pop {
+    position: fixed; left: 10px; right: 10px; bottom: auto; top: 64px; width: auto; max-width: none;
+    max-height: 55dvh; overflow-y: auto;
+  }
+  #app .table-status .history-pop::after { display: none; }
+}

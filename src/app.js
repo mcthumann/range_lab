@@ -759,11 +759,21 @@ function bindPeek(container) {
   });
 }
 
+// Questions about a range are answered from the hand so far, so the strip shows; the others keep it
+// behind the History handle (hover, or tap on phones).
+const HISTORY_QUESTIONS = new Set(['rangeQuestions', 'perceivedQuestions']);
+
+function historyPeek(content, { label = 'History' } = {}) {
+  if (!content) return '';
+  return `<div class="history-peek"><button type="button" class="history-handle" aria-label="Show the hand so far">${icon('history', 14)}<span>${label}</span></button><div class="history-pop">${content}</div></div>`;
+}
+
 function preActPanel() {
   if (S.preActDismissed) return '';
   const p = preActReady();
   if (!p || allAnswered(p.list)) return '';
-  const strip = renderLineStrip(S.hand, p.list[0]?.position);
+  const lineStrip = renderLineStrip(S.hand, p.list[0]?.position);
+  const strip = HISTORY_QUESTIONS.has(p.list.find((q) => !q.answerId)?.type ?? p.list[0]?.type) ? lineStrip : historyPeek(lineStrip);
   return `<div class="pq-panel">
     <div class="pq-panel-top">${strip}${peekButton('dismiss-preact')}</div>
     ${renderPreActAsk(p.list)}
@@ -1547,14 +1557,18 @@ function popupRestoreFloatingPill() {
   return '';
 }
 
-// The hand so far as tiles (pre-act-questions.js renderActionTrail), up to the frame on screen, with
-// the price or situation (the part of the ticker after the dash) as a pill at the end.
+// With the hand's actions behind the History handle, the ticker keeps only the price or situation
+// (the part after the dash: 'Checked to you', '3 BB to call').
+const tickerText = (text) => (S.hand && !S.whatIf && text.includes(' — ') ? text.split(' — ').at(-1) : text);
+
+// The hand so far as tiles (pre-act-questions.js renderActionTrail), up to the frame on screen. It sits
+// behind the History handle (historyPeek); the price or situation stays in the ticker.
 function actionTrailHtml() {
   if (!S.hand) return '';
   const log = S.hand.log;
   const shown = S.playing ? log.length - S.frames.reduce((n, f) => n + f.entries.length, 0) : (S.reviewReplay?.logLength ?? log.length);
-  const status = S.playing || S.hand.complete ? '' : S.ticker.includes(' — ') ? S.ticker.split(' — ').at(-1) : S.ticker;
-  return renderActionTrail(log.slice(0, Math.max(0, shown)), status);
+  // The price or situation shows in the ticker; the trail itself sits behind the History handle.
+  return renderActionTrail(log.slice(0, Math.max(0, shown)), '');
 }
 
 function tablePanelHtml() {
@@ -1574,11 +1588,11 @@ function tablePanelHtml() {
     ? 'Mistake Bank drill — your turn'
     : S.practice?.mode === 'mix'
       ? 'Your turn'
-      : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : S.ticker;
+      : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : tickerText(S.ticker);
   const trail = S.whatIf || S.practice ? '' : actionTrailHtml();
   return `<section class="panel table-shell ${questions ? 'has-preact-modal' : ''}" aria-label="${players}-handed table">
     <div id="table-host">${tableMarkup()}${questions ? `<div class="preact-modal-backdrop">${questions}</div>` : ''}${raisePopup()}</div>
-    <div class="table-status ${trail ? 'has-trail' : ''}">${trail}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
+    <div class="table-status">${historyPeek(trail)}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
     ${decisionBar()}
     ${sessionStats()}
   </section>`;
@@ -1879,7 +1893,7 @@ function renderTableOnly() {
   if (!host) return render({ animate: false });
   host.innerHTML = tableMarkup();
   const ticker = document.querySelector('.ticker');
-  if (ticker) ticker.textContent = S.ticker;
+  if (ticker) ticker.textContent = tickerText(S.ticker);
   const trail = document.querySelector('.table-status .action-trail');
   if (trail) trail.outerHTML = actionTrailHtml() || '<div class="action-trail"></div>';
   const log = document.querySelector('.log-body');
