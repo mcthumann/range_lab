@@ -765,7 +765,16 @@ const HISTORY_QUESTIONS = new Set(['rangeQuestions', 'perceivedQuestions']);
 
 function historyPeek(content, { label = 'History' } = {}) {
   if (!content) return '';
-  return `<div class="history-peek"><button type="button" class="history-handle" aria-label="Show the hand so far">${icon('history', 14)}<span>${label}</span></button><div class="history-pop">${content}</div></div>`;
+  const legend = `<div class="history-pop-head">
+    <strong>Hand History</strong>
+    <span class="history-pop-legend" aria-hidden="true">
+      <span class="is-bet">↑ Bet / Raise</span>
+      <span class="is-call">= Call</span>
+      <span class="is-check">✓ Check</span>
+      <span class="is-fold">✕ Fold</span>
+    </span>
+  </div>`;
+  return `<div class="history-peek"><button type="button" class="history-handle" aria-label="Show the hand so far">${icon('history', 14)}<span>${label}</span></button><div class="history-pop" role="region" aria-label="Hand history by street">${legend}<div class="history-pop-body">${content}</div></div></div>`;
 }
 
 function preActPanel() {
@@ -1788,7 +1797,7 @@ function workspace() {
     : '';
   return `${roomHeader(S.mode, `${seatPicker()}${mistakesBtn}${reopenBtn}${soundToggle()}`)}
     <div class="training-grid is-solo">
-      <div class="training-primary">${tablePanelHtml()}${logPanel()}</div>
+      <div class="training-primary">${tablePanelHtml()}</div>
     </div>
     ${analysisModal(revealed)}`;
 }

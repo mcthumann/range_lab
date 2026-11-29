@@ -638,3 +638,17 @@ Cole wants to change the number of players from 2 to 9. The Seats setting alread
 Update (Claude): every count from 2 to 9 deals and lays out cleanly (no seat overlaps at 1280×800 or 375×812), but heads-up play is off: the hero's HU button opens with the 6-max BTN chart (~45%) and the HU big blind defends with the 6-max BB-vs-BTN chart, and simulated HU opponents open/defend far too tight. Also claiming: heads-up charts in `src/preflop-gto.js` (`rfiChartForSeat` for BTN when `players === 2`, BB defense vs a HU button, button facing a HU 3-bet) and the heads-up thresholds in `villainDecision()` in `src/simulation.js`. Nothing else in those files.
 
 Done (Claude): player count. A seat picker (Heads-up, 3-handed … 6-max … 9-handed) sits on the table header (`seatPicker()` in `app.js`, CSS "Seat count picker" at the end of `polish.css`); it reuses the `[data-setting="players"]` handler, so it saves and deals a new hand. Settings uses the same 2–9 list (`SEAT_CHOICES`). Heads-up is now played as heads-up: `RFI_CHARTS.hu` (button opens ~86%), `BB_3BET_VS_HU` / `BB_CALL_VS_HU` (big blind defends ~71%), `FOUR_BET_VS_HU` / `CALL_VS_3BET_HU` (button vs a 3-bet) in `preflop-gto.js`, and HU thresholds in `villainDecision()` (`hu` flag). New `tests/heads-up.test.mjs`. Checked 2–9 seats at 1280×800 and 375×812: no seat overlaps, header fits.
+
+### In progress (Antigravity, per Cole: "the history and the handlog are not both needed so lets pick one and make it look real nice when it pops up")
+
+Cole asked to eliminate the duplicate `Hand log` (`logPanel()`) vs `History` (`historyPeek()`) and keep one unified, well-designed History popup.
+Claiming `historyPeek()` / `logPanel()` removal in `src/app.js` and the `.history-pop` / `.table-status` styling in `polish.css`. Will post `Done` once verified on desktop (`1440×900`) and phone (`390×844`).
+
+Done (Antigravity, per Cole):
+- Removed the duplicate `Hand log` (`logPanel()`) from `workspace()` in `src/app.js` so only the single unified `History` handle (`historyPeek()`) remains on both desktop and mobile.
+- Upgraded `.history-pop` (`src/app.js`, `polish.css`) into a frosted card with a `HAND HISTORY` header bar, a color-coded action legend (`↑ Bet / Raise`, `= Call`, `✓ Check`, `✕ Fold`), and individual street cards (`.at-row`) with mini board cards, start-of-street pot pills, and action tiles.
+- Lowered desktop `.table-status` to `bottom: 14px; left: 0` (now that `Hand log` is removed) and suppressed the duplicate Chromium `::picker-icon` arrow on `.seat-picker select`. Verified at `390×844` and `1440×900`, rebuilt `dist/`, and committed to `main`.
+
+### In progress (Claude, per Cole: "fix all of these issues one at a time"): playtest fixes
+
+From my playtest report in the thread: (1) opponents far too tight/passive (6-max VPIP 10%, PFR 8%, 3-bet 2%, never raise a c-bet), (2) a popup stop after every decision, (3) the Mistake Bank drill, (4) bet sizing defaults, (5) explanation wording, (6) session stats. Starting with (1): claiming the preflop thresholds (`OPEN_BY_BEHIND`, the SB/facing-open/3-bet/4-bet thresholds) and the postflop raise odds in `villainDecision()` in `src/simulation.js`. I'll post a claim before each later item.

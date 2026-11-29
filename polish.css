@@ -937,7 +937,7 @@ html { scrollbar-gutter: stable; }
   #app .training-grid .table-shell > #table-host { width: var(--table-w); margin-inline: auto; }
   #app .training-grid .table-shell .poker-table { width: 100% !important; max-width: none !important; margin: 0 !important; }
   #app .training-grid .table-shell > .table-status {
-    position: absolute; bottom: 52px; left: 0; z-index: 5; max-width: 340px; font-size: .86rem; color: var(--text-muted, #aab2bb);
+    position: absolute; bottom: 14px; left: 0; z-index: 5; max-width: 340px; font-size: .86rem; color: var(--text-muted, #aab2bb);
     display: grid; justify-items: start; gap: 3px; padding: 0 !important; text-align: left;
   }
   #app .training-grid .table-shell > .decision-bar { padding: 8px 0 0 !important; min-height: 0; }
@@ -1880,35 +1880,94 @@ html, body {
   color: #e4dbff;
 }
 
-/* ---------- History handle (Claude) ----------
-   The hand so far is tucked behind a small "History" handle: hover (or keyboard focus) pops it up on
-   desktop, a tap does on phones (the button takes focus). Range questions still show it open. */
-#app .history-peek { position: relative; display: inline-flex; z-index: 30; }
+/* ---------- History handle & Unified Hand History Popover ----------
+   The hand so far is tucked behind a single "History" handle (replacing the old separate Hand log):
+   hover (or keyboard focus) pops it up on desktop, a tap does on phones. Range questions still show it open. */
+#app .history-peek { position: relative; display: inline-flex; z-index: 50; }
 #app .history-handle {
-  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: .78rem; font-weight: 700; letter-spacing: .02em; color: #d9ccff;
-  background: rgba(168, 140, 255, .12); border: 1px solid rgba(168, 140, 255, .35);
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: .8rem; font-weight: 700; letter-spacing: .02em; color: #e5dcff;
+  background: rgba(168, 140, 255, .14); border: 1px solid rgba(168, 140, 255, .38);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
+  transition: background-color .14s ease, border-color .14s ease, transform .14s ease;
 }
-#app .history-handle:hover, #app .history-peek:focus-within .history-handle { background: rgba(168, 140, 255, .22); color: #fff; }
+#app .history-handle:hover, #app .history-peek:focus-within .history-handle {
+  background: rgba(168, 140, 255, .26); border-color: rgba(196, 178, 255, .6); color: #fff;
+}
 #app .history-pop {
-  display: none; position: absolute; left: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(620px, calc(100vw - 24px));
-  padding: 10px 12px; border-radius: 12px; background: #1d1636; border: 1px solid rgba(168, 140, 255, .35);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, .55); text-align: left;
+  display: none; position: absolute; left: 0; bottom: calc(100% + 10px); width: max-content;
+  min-width: 320px; max-width: min(640px, calc(100vw - 24px));
+  padding: 14px 16px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(28, 21, 50, .97), rgba(19, 14, 35, .98));
+  border: 1px solid rgba(168, 140, 255, .42);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, .72), 0 0 0 1px rgba(255, 255, 255, .06) inset;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  text-align: left;
+  animation: history-pop-in .15s cubic-bezier(.2, .9, .3, 1) both;
+}
+@keyframes history-pop-in {
+  from { opacity: 0; translate: 0 6px; scale: .98; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
 }
 /* A bridge over the gap, so the pointer can move from the handle into the popup. */
-#app .history-pop::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 10px; }
-#app .history-peek:hover .history-pop, #app .history-peek:focus-within .history-pop { display: block; }
-#app .history-pop .action-trail { justify-items: start; }
-#app .history-pop .at-row { justify-content: flex-start; }
+#app .history-pop::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 12px; }
+#app .history-peek:hover .history-pop, #app .history-peek:focus-within .history-pop { display: grid; gap: 10px; }
+
+#app .history-pop-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding-bottom: 9px; border-bottom: 1px solid rgba(168, 140, 255, .18);
+}
+#app .history-pop-head strong {
+  font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #dcd0ff;
+}
+#app .history-pop-legend {
+  display: inline-flex; align-items: center; gap: 10px; font-size: .72rem; font-weight: 650; color: #a79ec0;
+}
+#app .history-pop-legend .is-bet { color: #f6cf8a; }
+#app .history-pop-legend .is-call { color: #a9c8f2; }
+#app .history-pop-legend .is-check { color: #cfd6de; }
+#app .history-pop-legend .is-fold { color: #8a929c; }
+
+#app .history-pop-body { display: grid; gap: 8px; }
+#app .history-pop .action-trail { justify-items: stretch; gap: 7px !important; width: 100%; }
+#app .history-pop .at-row {
+  justify-content: flex-start !important; align-items: center; gap: 8px !important;
+  padding: 7px 10px; border-radius: 10px;
+  background: rgba(255, 255, 255, .035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+}
+#app .history-pop .at-street {
+  min-width: 44px !important; font-size: .72rem !important; font-weight: 800;
+  letter-spacing: .07em; color: #c4b2ff !important;
+}
+#app .history-pop .at-cards .ls-card {
+  font-size: .82rem !important; padding: 2px 5px !important; border-radius: 4px !important;
+}
+#app .history-pop .ls-pot {
+  font-size: .74rem !important; padding: 2px 8px !important;
+  background: rgba(168, 140, 255, .16) !important; color: #ece4ff !important;
+}
+#app .history-pop .at-tiles { gap: 5px !important; }
+#app .history-pop .action-trail .ls-tile {
+  min-width: 48px !important; padding: 5px 8px 6px !important; border-radius: 8px !important; gap: 2px !important;
+}
+#app .history-pop .action-trail .ls-tile i { font-size: .64rem !important; }
+#app .history-pop .action-trail .ls-tile b { font-size: 1rem !important; }
+#app .history-pop .action-trail .ls-tile b small { font-size: .78rem !important; }
+#app .history-pop .ls-share { font-size: .62rem !important; }
+/* When historyPeek wraps a line-strip inside a question popup, hide the duplicate inner legend */
+#app .history-pop .ls-legend { display: none !important; }
+
 /* In a question popup the handle sits at the top, so it opens downward. */
 #app .pq-panel-top .history-peek { flex: 1 1 auto; justify-content: center; }
-#app .pq-panel-top .history-pop { top: calc(100% + 8px); bottom: auto; left: 50%; transform: translateX(-50%); }
+#app .pq-panel-top .history-pop { top: calc(100% + 10px); bottom: auto; left: 50%; transform: translateX(-50%); }
 #app .pq-panel-top .history-pop::after { top: auto; bottom: 100%; }
 #app .pq-panel-top .history-pop .line-strip { justify-content: center; }
 @media (max-width: 920px) {
-  /* Phones: the status tray scrolls, so the popup is pinned to the screen instead. */
+  /* Phones: open as a clean floating card above the status bar & decision buttons */
   #app .table-status .history-pop {
-    position: fixed; left: 10px; right: 10px; bottom: auto; top: 64px; width: auto; max-width: none;
+    position: fixed; left: 12px; right: 12px; bottom: calc(134px + env(safe-area-inset-bottom)); top: auto;
+    width: auto; min-width: 0; max-width: none;
     max-height: 55dvh; overflow-y: auto;
   }
   #app .table-status .history-pop::after { display: none; }
@@ -1926,6 +1985,8 @@ html, body {
   background-image: linear-gradient(45deg, transparent 50%, #c4b2ff 50%), linear-gradient(135deg, #c4b2ff 50%, transparent 50%);
   background-position: calc(100% - 11px) 55%, calc(100% - 6px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
 }
+#app .seat-picker select::picker-icon { display: none; }
+#app .seat-picker select::-ms-expand { display: none; }
 #app .seat-picker select:focus-visible { outline: 2px solid #a88cff; outline-offset: 2px; border-radius: 4px; }
 #app .seat-picker select option { color: #111; }
 #app .seat-picker:hover { background: rgba(168, 140, 255, .2); }
