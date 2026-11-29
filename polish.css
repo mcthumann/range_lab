@@ -2007,25 +2007,14 @@ html, body {
 .leak-name strong { font-size: .95rem; }
 .leak-name small { color: #a99ad6; font-size: .8rem; }
 
-/* ---------- Act split: one-tap Bet/Raise plus a ⋯ sizer button (Claude) ---------- */
-#app .decision-buttons .act-split { display: flex; align-items: stretch; gap: 3px; min-width: 0; flex: 0 1 auto; }
-#app .decision-buttons .act-split > .act { flex: 1 1 auto; min-width: 0; border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
-#app .decision-buttons .act-more {
-  flex: 0 0 30px; display: grid; place-items: center; padding: 0; cursor: pointer; font: inherit; font-size: 1.1rem; font-weight: 800;
-  color: #e9e2ff; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14);
-  border-radius: 4px 10px 10px 4px;
+/* Hide slider thumb until the user actively touches/drags the slider or picks a size */
+#app .sizing-slider.is-unset::-webkit-slider-thumb {
+  opacity: 0.35;
+  border-color: #6b7280 !important;
 }
-#app .decision-buttons .act-more:hover, #app .decision-buttons .act-more[aria-expanded="true"] { background: rgba(168, 140, 255, .25); }
-#app .decision-bar.is-locked .decision-buttons .act-more { opacity: .38; }
-/* Phones: the ⋯ sizer sits as a small round badge on the button's corner, so Raise keeps its width. */
-@media (max-width: 700px) {
-  #app .decision-buttons .act-split { position: relative; display: grid; }
-  #app .decision-buttons .act-split > .act { border-radius: inherit; width: 100%; }
-  #app .decision-buttons .act-split > .act { border-top-right-radius: revert-layer; border-bottom-right-radius: revert-layer; }
-  #app .decision-buttons .act-more {
-    position: absolute; top: -9px; right: -5px; width: 24px; height: 24px; z-index: 2; font-size: .9rem; line-height: 1;
-    border-radius: 50%; background: #2b2147; border-color: rgba(168, 140, 255, .55); box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
-  }
+#app .sizing-slider.is-unset::-moz-range-thumb {
+  opacity: 0.35;
+  border-color: #6b7280 !important;
 }
 
 /* ---------- Session panel (Claude) ----------

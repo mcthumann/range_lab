@@ -386,11 +386,7 @@ function toggleRaise(open) {
   const bounds = activeRaiseBounds();
   if (open && !bounds) return;
   S.raiseOpen = open;
-  if (open) {
-    S.raiseSize = standardSize(bounds, raiseSpot());
-  } else {
-    S.raiseSize = null;
-  }
+  S.raiseSize = null;
   render({ animate: false });
   // preventScroll: the sizer is a popup over the table, so focusing it must not jump the page.
   document.querySelector(open ? '[data-raise-slider]' : '[data-play="raise"]')?.focus({ preventScroll: true });
@@ -1368,27 +1364,25 @@ function raiseSizingForm(bounds) {
   const { committed, minSize, maxSize, presets = [] } = bounds;
   const minimum = round2(committed + minSize);
   const maximum = round2(committed + maxSize);
-  const activeSize = S.raiseSize !== null ? S.raiseSize : standardSize(bounds, raiseSpot());
-  S.raiseSize = activeSize;
-  const total = round2(committed + activeSize);
+  const activeSize = S.raiseSize;
+  const total = activeSize === null ? null : round2(committed + activeSize);
   const verb = bounds.isRaise ? 'Raise' : 'Bet';
   const last = bounds.stops ? bounds.stops.length - 1 : 100;
-  const pct = `${Math.round((activeSize / Math.max(0.1, bounds.pot ?? 1)) * 100)}% pot`;
+  const pct = activeSize === null ? '' : `${Math.round((activeSize / Math.max(0.1, bounds.pot ?? 1)) * 100)}% pot`;
   const chips = presets.map((p) => {
-    const active = Math.abs(p.size - activeSize) < 0.15;
+    const active = activeSize !== null && Math.abs(p.size - activeSize) < 0.15;
     return `<button type="button" class="sizing-chip ${active ? 'is-active' : ''}" data-size-preset="${round2(p.size)}">${safe(p.label)}</button>`;
   }).join('');
   return `<form class="sizing-control" id="raise-sizing" data-raise-form aria-label="${verb} sizing">
     <div class="sizing-top-bar">
-      <div class="sizing-presets" role="group" aria-label="Quick sizes">${chips}</div>
-      <label class="sizing-amount"><input type="number" data-raise-amount inputmode="decimal" min="${minimum}" max="${maximum}" step="0.01" required value="${total}" aria-label="${verb} amount in BB"><span class="sizing-unit">BB</span><output class="sizing-pct" data-raise-pct>${pct}</output></label>
+      <label class="sizing-amount"><input type="number" data-raise-amount inputmode="decimal" min="${minimum}" max="${maximum}" step="0.01" required placeholder="${minimum}–${maximum}" value="${total ?? ''}" aria-label="${verb} amount in BB"><span class="sizing-unit">BB</span><output class="sizing-pct" data-raise-pct>${pct}</output></label>
     </div>
     <div class="sizing-scale">
-      <input type="range" class="sizing-slider" data-raise-slider min="0" max="${last}" step="1" value="${sizeToSliderPos(activeSize, bounds)}" aria-label="Choose a ${verb.toLowerCase()} size" aria-valuetext="${total} big blinds">
+      <input type="range" class="sizing-slider ${activeSize === null ? 'is-unset' : ''}" data-raise-slider min="0" max="${last}" step="1" value="${activeSize === null ? 0 : sizeToSliderPos(activeSize, bounds)}" aria-label="Choose a ${verb.toLowerCase()} size" aria-valuetext="${total === null ? `No ${verb.toLowerCase()} size selected` : `${total} big blinds`}">
     </div>
     <div class="sizing-actions">
       <button type="button" class="btn btn-ghost" data-command="cancel-raise">Cancel</button>
-      <button type="submit" class="btn act act-raise" data-command="submit-raise">${verb} ${total} BB</button>
+      <button type="submit" class="btn act act-raise" data-command="submit-raise" ${total === null ? 'disabled' : ''}>${total === null ? `Drag slider to choose size` : `${verb} ${total} BB`}</button>
     </div>
   </form>`;
 }
@@ -1474,15 +1468,6 @@ function decisionBar() {
   return `<div class="decision-bar ${locked || settling ? 'is-locked' : ''}" ${settling ? 'aria-busy="true"' : ''}>
     <div class="decision-buttons" role="group" aria-label="Your available actions${locked && !settling ? ' (answer the question first)' : ''}">${actions.map((a, i) => {
       const isRaise = (a.play ?? a.id) === 'raise';
-      const lock = settling ? 'disabled' : locked ? 'aria-disabled="true"' : '';
-      // Bet/Raise: the main button plays the standard size in one tap; ⋯ opens the sizer for any other size.
-      if (isRaise && bounds) {
-        const verb = bounds.isRaise ? 'Raise' : 'Bet';
-        const size = standardSize(bounds, practice ? S.spot : S.realSpot);
-        const total = round2(bounds.committed + size);
-        const note = bounds.isRaise ? `${total} BB` : `${total} BB · ${Math.round((size / Math.max(0.1, bounds.pot ?? 1)) * 100)}%`;
-        return `<span class="act-split"><button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-quick-size ${lock} title="${verb} ${total} BB (key ${i + 1})"><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel({ ...a, label: verb })}<small>${note}</small></button><button type="button" class="act-more" data-play="raise" ${lock} aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''} aria-label="Choose another ${verb.toLowerCase()} size" title="Other sizes">⋯</button></span>`;
-      }
       return `<button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-play="${safe(a.play ?? a.id)}" ${settling ? 'disabled' : locked ? 'aria-disabled="true"' : ''} title="${safe(a.label)} (key ${i + 1})" ${isRaise ? `aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''}` : ''}><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel(a)}${!isRaise && a.size > 0 ? `<small>${round2(a.size)} BB</small>` : ''}</button>`;
     }).join('')}</div>
     ${practice ? `<button type="button" class="btn btn-ghost" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? 'Back to hand' : 'Deal random hand'}</button>` : ''}
@@ -2807,7 +2792,7 @@ function onKey(event) {
   }
   if (/^[1-9]$/.test(event.key) && (S.hand || S.practice) && !S.playing && !S.editorOpen) {
     const action = buttonActions((S.practice && !S.practice.feedback ? S.result : S.realResult)?.actions ?? [], activeRaiseBounds())[Number(event.key) - 1];
-    if (action) (action.play ?? action.id) === 'raise' && activeRaiseBounds() && !S.raiseOpen ? quickRaise() : play(action.play ?? action.id);
+    if (action) play(action.play ?? action.id);
   }
   if (event.key === ' ' && S.playing && !event.target?.closest?.('button, summary')) { event.preventDefault(); skipPlayback(); }
 }

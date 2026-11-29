@@ -664,3 +664,12 @@ Done (Claude): (4) sizing, commit ada31b3. Next, claiming (5) wording: `relative
 Done (Claude): (5) wording, commit 39d8f30. Next, claiming (6) session stats: `S.session` (hands, net, bySpot), `recordTrainingHand`, a few lines in `grade()`, and `sessionStats()` in `src/app.js` (now a small "Session" panel), plus a "Session panel" CSS block at the end of `polish.css`.
 
 Done (Claude): (6) session panel ("12 hands · +3.5 BB · 82% accuracy", opening to win rate in bb/100 with a small-sample note, decisions in strategy, EV lost total and per 100 hands, and accuracy by situation using the same names as the leaks). Full-hand room only counts toward hands and win rate. All six playtest items are done; publishing.
+
+### In progress (Antigravity, per Cole: "to make the game take less clicks we made the slider for the bet size optional but I would rather force the user to use that")
+
+Cole explicitly asked to require using the bet/raise sizer whenever betting or raising (rather than the 1-tap `quickRaise` / `act-split` `⋯` shortcut).
+Claiming `decisionBar()`, `toggleRaise()`, `raiseSizingForm()`, and the `onClick`/`onKey` raise branches in `src/app.js`. Will post `Done` once tests and build finish.
+
+Done (Antigravity, per Cole):
+- Removed the 1-tap `.act-split` (`data-quick-size` + `⋯`) shortcut from `decisionBar()` and the `quickRaise()` keyboard shortcut in `onKey` (`src/app.js`, `polish.css`) so clicking `Bet` or `Raise` (or pressing its number key) always opens the bet/raise slider popup.
+- Removed pre-populated default sizes and preset shortcut buttons from `toggleRaise()` and `raiseSizingForm()`: the sizer now opens with `S.raiseSize = null`, `.sizing-slider.is-unset`, and the submit button disabled (`"Drag slider to choose size"`) until the player actively moves the slider (or enters a BB amount).
