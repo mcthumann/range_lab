@@ -160,6 +160,21 @@ html {
 }
 
 .account-strip p { margin: 2px 0 0; }
+.account-signin-options { display: grid; width: 100%; gap: 8px; }
+.account-signin-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-signin-form input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.account-signin-options .button { min-height: 44px; }
 .profile-learning { align-items: end; }
 .basics-course {
   position: relative;

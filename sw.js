@@ -1,7 +1,7 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
 const scopePath = new URL(self.registration.scope).pathname;
-const CACHE_NAME = `rangelab-v29:${scopePath}`;
+const CACHE_NAME = `rangelab-v30:${scopePath}`;
 const ownsCache = (key) => key.startsWith('rangelab-v')
   && (key.endsWith(`:${scopePath}`) || (scopePath === '/' && /^rangelab-v\d+$/.test(key)));
 const PRECACHE_ASSETS = [
@@ -44,6 +44,7 @@ const PRECACHE_ASSETS = [
   './src/profile-ui.js',
   './src/account.js',
   './src/account-config.js',
+  './src/supabase-account.js',
   './src/onboarding.js',
   './src/basics-course.js',
   './src/profile-practice.js',
@@ -77,7 +78,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.searchParams.has('code') || url.searchParams.has('error_code')) return;
+  if (['code', 'error', 'error_code', 'error_description'].some((name) => url.searchParams.has(name))) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')
     || ['/signin-with-chatgpt', '/signout-with-chatgpt', '/callback'].includes(url.pathname)) return;
 

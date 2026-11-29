@@ -2,6 +2,7 @@ import { cp, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'no
 import { execFileSync } from 'node:child_process';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pagesAccountConfig, writePagesAccounts } from './pages-accounts.mjs';
 
 const files = [
   'index.html',
@@ -25,10 +26,11 @@ const root = new URL('../', import.meta.url);
 const dist = new URL('dist/', root);
 const isSiteBuild = process.argv.includes('--site');
 const isPagesBuild = process.argv.includes('--pages');
+const pagesConfig = isPagesBuild ? pagesAccountConfig(process.env) : null;
 
 const sources = [
   ...files.filter((file) => !file.endsWith('.wasm')),
-  'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle', '.github/workflows/pages.yml',
+  'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle', 'supabase', '.github/workflows/pages.yml',
   'solver/Cargo.toml', 'solver/Cargo.lock', 'solver/src', 'solver/examples',
 ];
 const archive = execFileSync('tar', ['-czf', '-', ...sources], {
@@ -97,8 +99,6 @@ if (isSiteBuild) {
     ...files.map(file => cp(new URL(file, root), new URL(file, dist), { recursive: true })),
     writeFile(new URL('rangelab-source.tar.gz', dist), archive),
   ]);
-  if (isPagesBuild) {
-    await writeFile(new URL('src/account-config.js', dist), "export const accountConfig = { provider: 'guest' };\n");
-  }
+  if (pagesConfig) await writePagesAccounts(dist, pagesConfig);
   console.log('Static build is ready in dist/.');
 }

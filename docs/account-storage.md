@@ -1,5 +1,7 @@
 # RangeLab account storage
 
+The standalone website uses Supabase for accounts. See [GitHub Pages setup](github-pages.md) for its build, authentication, and database deployment. The original Sites deployment uses the account storage described below.
+
 RangeLab uses Hosted Sites sign-in so an authenticated user can open their hand history on another device. Sites supplies the stable user ID for this Site. RangeLab uses that ID for every database read and write. The browser can send its expected account ID to detect an account switch between tabs. Sites access settings control who can visit the Site.
 
 Hand history exports are parsed in the browser. The database stores accepted hand records, file labels, and onboarding progress. File contents and poker site credentials stay on the device. Local training and sample data remain separate from the account’s imported hands. Deleting the hand history removes imported records and file labels while retaining onboarding preferences.

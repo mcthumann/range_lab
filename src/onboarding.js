@@ -11,7 +11,7 @@ export const SKILL_LEVELS = Object.freeze([
 const SOURCE_CHOICES = [...SITE_GUIDES.map(({ id, name }) => [id, name]), ['live', 'Casino or home game'], ['none', 'I haven’t played yet']];
 
 export function onboardingSources({ sources, source }) {
-  return sources ?? (source ? [source] : []);
+  return Array.isArray(sources) ? sources : (typeof source === 'string' && source ? [source] : []);
 }
 
 export function toggleOnboardingSource(preferences, id, checked) {
@@ -44,20 +44,34 @@ export function renderUploadInput({ importing = false, label = 'Choose hand hist
 
 export function renderAccountPanel({ account, guestHands = 0, savedHandCount = 0, hasPending = false, preferencesPending = false } = {}) {
   if (!account) return '';
-  const { user, status, saving, loadError } = account;
+  const { user, status, saving, loadError, provider, authOpen, authBusy, authNotice } = account;
   if (status === 'loading') return '<p class="account-note" role="status">Loading your profile…</p>';
   if (status === 'unavailable' || account.provider === 'guest') return '<p class="account-note">Guest mode · imports stay on this browser</p>';
+  if (!user && provider === 'supabase') return `<div class="account-strip">
+    <span>Save your hands across devices</span>
+    <button type="button" class="button button-muted" data-command="account-signin" aria-expanded="${Boolean(authOpen)}">${authOpen ? 'Close' : 'Sign in'}</button>
+    ${authOpen ? `<div class="account-signin-options">
+      ${account.google ? `<button type="button" class="button button-muted" data-command="account-google" ${authBusy ? 'disabled' : ''}>Continue with Google</button>` : ''}
+      ${account.email ? `<form class="account-signin-form" data-account-email>
+        <label class="sr-only" for="account-email">Email address</label>
+        <input id="account-email" name="email" type="email" autocomplete="email" required value="${safe(account.emailAddress)}" placeholder="Email address" ${authBusy ? 'disabled' : ''}>
+        <button type="submit" class="button button-primary" ${authBusy ? 'disabled' : ''}>Send sign-in link</button>
+      </form>` : ''}
+      ${authNotice ? `<p class="account-note" role="${authNotice.error ? 'alert' : 'status'}">${safe(authNotice.text)}</p>` : ''}
+    </div>` : ''}
+  </div>`;
   if (!user) return `<div class="account-strip"><span>Save your hands across devices</span><a class="button button-muted" href="${accountLink('signin')}" target="_top">Sign in with ChatGPT</a></div>`;
   return `<div class="account-strip">
     <div>
       <strong>${safe(user.name || 'Your account')}</strong>
-      <p class="account-note" role="status">${loadError ? 'Your saved hands could not load.' : saving ? 'Saving to your account…' : hasPending ? 'Some imports still need to be saved.' : preferencesPending ? 'Some setup choices still need to be saved.' : savedHandCount ? 'Hand history saved to your account' : 'Signed in with ChatGPT'}</p>
+      <p class="account-note" role="status">${loadError ? 'Your saved hands could not load.' : saving ? 'Saving to your account…' : hasPending ? 'Some imports still need to be saved.' : preferencesPending ? 'Some setup choices still need to be saved.' : savedHandCount ? 'Hand history saved to your account' : provider === 'supabase' ? 'Signed in' : 'Signed in with ChatGPT'}</p>
+      ${authNotice?.error ? `<p class="account-note" role="alert">${safe(authNotice.text)}</p>` : ''}
     </div>
     <div class="setup-actions">
       ${loadError ? '<button type="button" class="button button-muted" data-command="retry-account-load">Try again</button>' : ''}
       ${!loadError && guestHands ? `<button type="button" class="button button-muted" data-command="save-guest-hands" ${saving || hasPending ? 'disabled' : ''}>Save ${guestHands} browser hand${guestHands === 1 ? '' : 's'}</button>` : ''}
       ${!saving && (hasPending || preferencesPending) ? '<button type="button" class="button button-muted" data-command="retry-account-save">Retry saving</button>' : ''}
-      ${saving ? '' : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
+      ${saving ? '' : provider === 'supabase' ? `<button type="button" class="button button-ghost" data-command="account-signout" ${hasPending || authBusy ? 'disabled' : ''}>Sign out</button>` : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
     </div>
   </div>`;
 }

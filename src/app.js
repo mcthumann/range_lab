@@ -206,7 +206,12 @@ const S = {
   sampleHands: oldSampleHands,
   trainingHands: readStoredJson(STORAGE_TRAINING_HANDS_KEY, []),
   profileFiles: [...guestFiles],
-  account: { provider: accountClient.provider, status: 'loading', user: null, loadError: false, saving: false, browserHands: guestHands.length },
+  account: {
+    provider: accountClient.provider, email: accountClient.email, google: accountClient.google,
+    status: 'loading', user: null, loadError: false, saving: false, browserHands: guestHands.length,
+    authOpen: false,
+    authBusy: false, authNotice: null, emailAddress: '',
+  },
   preferences: readStoredJson(STORAGE_ONBOARDING_KEY, {}),
   onboardingStage: null,
   basicsCourse: null,
@@ -241,6 +246,32 @@ function setupView() {
 
 function refreshProfile() {
   if (S.mode === 'profile') render({ animate: false });
+}
+
+async function standaloneAuth(action) {
+  const { account } = S;
+  if (account.provider !== 'supabase' || account.authBusy) return;
+  account.authBusy = true;
+  account.authNotice = null;
+  refreshProfile();
+  try {
+    if (action === 'signout') {
+      await accountClient.signOut();
+      window.location.reload();
+      return;
+    }
+    if (action === 'google') {
+      await accountClient.signInGoogle(window.location.href);
+      return;
+    }
+    await accountClient.signInEmail(account.emailAddress, window.location.href);
+    account.authNotice = { text: 'Check your email. Open the link in this browser to finish signing in.' };
+  } catch {
+    account.authNotice = { error: true, text: action === 'signout' ? 'Could not sign out. Try again.' : 'Sign-in could not start. Try again.' };
+  } finally {
+    account.authBusy = false;
+    refreshProfile();
+  }
 }
 
 async function syncPreferences() {
@@ -288,10 +319,16 @@ async function loadSavedHands() {
 }
 
 async function initializeAccount(room) {
+  const search = new URLSearchParams(window.location.search);
+  const authReturn = S.account.provider === 'supabase' && ['code', 'error', 'error_code'].some((name) => search.has(name));
   try {
     const { user, preferences } = await accountClient.getAccount();
     S.account.user = user;
     S.account.status = 'ready';
+    if (authReturn && !user) {
+      S.account.authOpen = true;
+      S.account.authNotice = { error: true, text: 'Your sign-in link could not be used. Try signing in again.' };
+    }
     if (user) {
       S.preferences = preferences ?? {};
       S.profileHands = [];
@@ -2573,6 +2610,11 @@ function onClick(event) {
       return renderSetup(cmd === 'basics-answer' ? '[data-command="basics-next"]' : '#basics-course-title');
     }
     case 'save-guest-hands': return importBrowserHands();
+    case 'account-signin':
+      S.account.authOpen = !S.account.authOpen;
+      return renderSetup(S.account.authOpen ? '#account-email, [data-command="account-google"]' : '[data-command="account-signin"]');
+    case 'account-google': return standaloneAuth('google');
+    case 'account-signout': return standaloneAuth('signout');
     case 'retry-account-load': return loadSavedHands().then(refreshProfile);
     case 'retry-account-save': return Promise.all([syncCloudImports(), syncPreferences()]).then(refreshProfile);
     case 'next-spot': S.activePatternId = null; startHand(); break;
@@ -3068,6 +3110,12 @@ function init() {
   bindPeek(container);
   container.addEventListener('change', onChange);
   container.addEventListener('submit', (event) => {
+    if (event.target.matches('[data-account-email]')) {
+      event.preventDefault();
+      S.account.emailAddress = String(new FormData(event.target).get('email') || '').trim();
+      if (S.account.emailAddress) void standaloneAuth('email');
+      return;
+    }
     if (!event.target.matches('[data-raise-form]')) return;
     event.preventDefault();
     submitRaise();

@@ -1,4 +1,5 @@
 import { accountConfig } from './account-config.js';
+import { createSupabaseAccountClient } from './supabase-account.js';
 
 const BATCH_SIZE = 50;
 
@@ -7,6 +8,7 @@ export function accountLink(action, returnTo = '/?room=profile') {
 }
 
 export function createAccountClient(fetcher = globalThis.fetch) {
+  if (accountConfig.provider === 'supabase') return createSupabaseAccountClient(accountConfig);
   if (accountConfig.provider === 'guest') {
     return { provider: 'guest', getAccount: async () => ({ user: null, preferences: {} }) };
   }
