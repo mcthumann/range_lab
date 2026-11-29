@@ -51,7 +51,7 @@ test('the perceived-range question reads the hero line and never stacks with the
         const perceived = qs.find((q) => q.type === 'perceivedQuestions');
         if (perceived) {
           assert.equal(qs.some((q) => q.type === 'equityQuestions'), false);
-          assert.equal(perceived.options.length, 4);
+          assert.equal(perceived.options.length, 3);
           assert.match(perceived.prompt, /put you on/);
           asked = perceived;
         }
@@ -78,12 +78,13 @@ test('no questions with two or more opponents left', () => {
   assert.equal(headsUpOpponent({ seats: [{ isHero: true }, { position: 'CO' }, { position: 'BTN' }], decisions: [] }), null);
 });
 
-test('range question: four distinct ranges, exactly one correct', () => {
+test('range question: three distinct ranges, exactly one correct', () => {
   const asked = spots.map((s) => s.questions.find((q) => q.type === 'rangeQuestions')).filter(Boolean);
   assert.ok(asked.length >= 5, `enough heads-up spots got a range question (${asked.length})`);
   for (const q of asked) {
-    assert.equal(q.options.length, 4);
-    assert.deepEqual(q.options.map((o) => o.id), ['A', 'B', 'C', 'D']);
+    assert.equal(q.options.length, 3);
+    assert.deepEqual(q.options.map((o) => o.id), ['A', 'B', 'C']);
+    assert.equal(renderAsk([{ ...q, answerId: null }]).match(/role="radio"/g)?.length, 3);
     assert.equal(q.options.filter((o) => o.kind === 'correct').length, 1);
     assert.equal(q.options.find((o) => o.id === q.correctId).kind, 'correct');
     const kinds = q.options.map((o) => o.kind).sort();

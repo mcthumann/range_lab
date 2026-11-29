@@ -15,7 +15,7 @@ import { chenScore, heroDecisionPrice, postflopStrength, PROFILES } from './simu
 import { classWeights, equityVsRange, lineRange } from './range-recap.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const LETTERS = ['A', 'B', 'C', 'D'];
+const LETTERS = ['A', 'B', 'C'];
 const GRID_RANKS = 'AKQJT98765432';
 
 // ---------- range question ----------
@@ -100,39 +100,11 @@ function loosen(range, all, factor) {
   return all.filter((u) => (w.get(keyOf(u.cards)) ?? 0) > 0).map((u) => ({ cards: u.cards, weight: w.get(keyOf(u.cards)) }));
 }
 
-/** Same size, other shape: no strong hands (capped) for a strong range, nuts plus air (polarized) otherwise. */
-function reshape(range, all) {
-  const W = total(range);
-  const topCut = all[Math.floor(all.length * 0.2)]?.s ?? 0;
-  const strengthOf = new Map(all.map((u) => [keyOf(u.cards), u.s]));
-  const topShare = range.reduce((n, x) => n + ((strengthOf.get(keyOf(x.cards)) ?? 0) >= topCut ? x.weight : 0), 0) / (W || 1);
-  const take = (list, amount) => {
-    const out = [];
-    let left = amount;
-    for (const u of list) { if (left <= 0) break; const w = Math.min(1, left); out.push({ cards: u.cards, weight: w }); left -= w; }
-    return out;
-  };
-  if (topShare >= 0.35) {
-    // Drop the range's strongest 30% and fill from the hands just below them: slightly narrower, no nuts.
-    const ranked = range.map((x) => ({ w: x.weight, s: strengthOf.get(keyOf(x.cards)) ?? 0 })).sort((a, b) => b.s - a.s);
-    let acc = 0;
-    let cut = ranked[0]?.s ?? 0;
-    for (const x of ranked) { acc += x.w; cut = x.s; if (acc >= W * 0.3) break; }
-    return { kind: 'capped', range: take(all.filter((u) => u.s < cut), W * 0.88) };
-  }
-  // Bluffs from the weaker-than-average but playable-looking hands (not the very worst trash),
-  // weakest of those first.
-  const bluffs = all.slice(0, Math.floor(all.length * 0.6)).reverse();
-  return { kind: 'polar', range: [...take(all, W * 0.56), ...take(bluffs, W * 0.56)] };
-}
-
 const KIND_TEXT = {
   tight: 'This range leaves out hands the simulator takes along this line.',
   loose: 'This range includes more hands than the simulator takes along this line.',
-  capped: 'This range gives too little weight to stronger hands in the model.',
-  polar: 'This range puts too much weight on the extremes for this line.',
 };
-const KIND_LABEL = { correct: 'Best match', tight: 'Narrower', loose: 'Wider', capped: 'Capped', polar: 'Polarized' };
+const KIND_LABEL = { correct: 'Best match', tight: 'Narrower', loose: 'Wider' };
 
 /** The hero's only live opponent, when exactly one is left and they have made a decision. */
 /** The heads-up opponent and their range for the line so far (shared cache with the questions). */
@@ -150,8 +122,8 @@ export function headsUpOpponent(hand) {
 }
 
 /**
- * The correct range for the opponent's line so far plus three distractors, or null when three
- * clearly different distractors can't be made (e.g. a line that hardly narrows the range).
+ * The modeled range plus one narrower and one wider alternative.
+ * Skip the question when either alternative is too similar to an existing choice.
  */
 export function rangeOptions(hand, position, { rng = Math.random, correct } = {}) {
   const hero = hand.seats.find((s) => s.isHero);
@@ -164,7 +136,6 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
   const all = universe(new Set(deadList), strength);
   const villainProfile = hand.decisions.find((d) => d.position === position)?.profile ?? 'gto';
   const asProfile = (profile) => cachedLine(hand, position, profile, deadList);
-  const shaped = reshape(correct, all);
 
   // Candidates per slot, best first. Engine ranges (how a tighter or looser player takes the same
   // line) are the most believable; the reshaped ranges are the fallback.
@@ -178,7 +149,6 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
       ...['lag', 'maniac'].filter((p) => p !== villainProfile).map((p) => () => ({ range: asProfile(p), as: p })),
       () => ({ range: loosen(correct, all, 2.2) }),
     ] },
-    { kind: shaped.kind, fits: () => true, make: [() => ({ range: shaped.range })] },
   ];
   const chosen = [{ kind: 'correct', range: correct }];
   for (const slot of slots) {
@@ -190,7 +160,7 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
       break;
     }
   }
-  if (chosen.length < 4) return null;
+  if (chosen.length !== LETTERS.length) return null;
   // Shuffle so the correct answer's letter tells nothing.
   for (let i = chosen.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
@@ -274,7 +244,7 @@ const rangeQuestion = {
         ${miniGrid(o.weights, { labels: o.kind === 'correct' })}
         <figcaption><b>${o.id}</b> ${o.kind === 'correct' ? (correct ? 'Correct · yours' : 'Correct') : `Yours · ${KIND_LABEL[o.kind]}`}<span>≈${o.combos} combos</span></figcaption>
       </figure>`).join('')}</div>`;
-    const html = `${pair}<details class="pq-compare"><summary>All four ranges</summary><div class="pq-options pq-ranges is-review">${q.options.map((o) => `
+    const html = `${pair}<details class="pq-compare"><summary>Compare ranges</summary><div class="pq-options pq-ranges is-review">${q.options.map((o) => `
       <div class="pq-option is-${o.kind === 'correct' ? 'right' : o.id === q.answerId ? 'wrong' : 'other'} ${o.id === q.answerId ? 'is-picked' : ''}">
         ${miniGrid(o.weights, { labels: false })}
         <span class="pq-caption"><b>${o.id}</b> ${KIND_LABEL[o.kind]}${o.id === q.answerId ? ' · yours' : ''}</span>

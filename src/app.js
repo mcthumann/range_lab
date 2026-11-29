@@ -2420,7 +2420,7 @@ function onKey(event) {
   if (event.key === 'Enter' && S.reviewReplay && !event.target?.closest?.('button, summary')) return continueHand();
   if (event.key === 'n' || event.key === 'N' || (event.key === 'Enter' && S.hand?.complete && !S.playing && ROOMS.includes(S.mode) && !(event.target instanceof HTMLButtonElement))) startHand();
   // A–D answer the first open pre-act question (A–C on a three-option one).
-  if (/^[a-dA-D]$/.test(event.key) && !S.preActDismissed) {
+  if (/^[a-c]$/i.test(event.key) && !S.preActDismissed) {
     const q = preActReady()?.list.find((x) => x.answerId == null);
     if (q && !event.repeat) {
       event.preventDefault();

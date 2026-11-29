@@ -468,12 +468,11 @@ html { scrollbar-gutter: stable; }
 #app .pq-head strong { font-size: var(--fs-body, .92rem); }
 #app .pq-step { font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); opacity: .8; }
 #app .pq-options { display: grid; gap: 8px; }
-#app .pq-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#app .pq-ranges { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #app .pq-buckets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-/* Phones: the popup has to fit inside the table, so the four ranges stay in one row. */
+/* Keep all three range choices in one row on phones. */
 @container (max-width: 460px) {
   #app .pq-options { gap: 5px; }
-  #app .pq-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #app .pq-option { padding: 4px; gap: 3px; }
   #app .pq-buckets .pq-caption { font-size: .66rem; }
   #app .pq-band { padding: 7px 4px 6px; }
@@ -1210,10 +1209,7 @@ html { scrollbar-gutter: stable; }
   }
 }
 
-/* ---------- Labeled range grids (Claude) ----------
-   Range-question options and the review use the standard 13×13 chart with the hand in every
-   square, in purple. The question popup covers the screen so the four charts are big enough to
-   read: four across on wide screens, a swipeable row of full-width charts on phones. */
+/* Labeled 13×13 range grids for questions and review. */
 #app .pq-grid { grid-template-columns: repeat(13, minmax(0, 1fr)) !important; grid-template-rows: repeat(13, minmax(0, 1fr)) !important; gap: 1px; }
 #app .pq-grid.is-labeled { container-type: inline-size; max-width: none !important; }
 #app .pq-grid.is-labeled i {
@@ -1224,22 +1220,37 @@ html { scrollbar-gutter: stable; }
 #app .pq-grid.is-labeled i.is-in { color: #f4efff; background: color-mix(in srgb, #a88cff calc(var(--w) * 85% + 15%), rgba(255, 255, 255, .05)); }
 #app .pq-grid.is-thumb { max-width: 110px !important; }
 
-/* The question popup: full screen, the charts as large as the screen allows. */
+/* The equity popup uses the viewport to fit the scale and answer tiles. */
 #app .preact-modal-backdrop { position: fixed !important; inset: 0 !important; z-index: 50 !important; overflow-y: auto; padding: 16px !important; place-items: center; }
-#app .preact-modal-backdrop .pq-panel { width: min(100%, 1480px) !important; }
-#app .preact-modal-backdrop .pq-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 12px; }
-#app .preact-modal-backdrop .pq-ranges .pq-grid { width: min(100%, 360px, calc(100dvh - 290px)) !important; max-width: none !important; margin-inline: auto; }
-#app .preact-modal-backdrop .pq-ranges .pq-option { padding: 8px; gap: 6px; }
-#app .preact-modal-backdrop .pq-ranges .pq-caption { font-size: .9rem; }
 @media (max-width: 760px) {
   #app .preact-modal-backdrop { padding: 8px !important; }
-  #app .preact-modal-backdrop .pq-ranges {
-    grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: 86%;
-    overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px;
-  }
-  #app .preact-modal-backdrop .pq-ranges .pq-option { scroll-snap-align: center; }
-  #app .preact-modal-backdrop .pq-ranges .pq-grid { width: 100% !important; }
-  #app .preact-modal-backdrop .pq-ranges .pq-grid.is-labeled i { font-size: 2.7cqi; }
+}
+
+/* Keep the three range cards together over the felt. */
+#app .preact-modal-backdrop:has(.pq-ranges) {
+  position: absolute !important;
+  padding: 6px !important;
+  overflow: visible;
+  background: rgba(11, 13, 15, .28);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#app .preact-modal-backdrop:has(.pq-ranges):hover:not(.is-peeking) {
+  background: rgba(11, 13, 15, .28) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#app .preact-modal-backdrop .pq-panel:has(.pq-ranges) { width: min(100%, 590px) !important; }
+#app .preact-modal-backdrop .pq-ranges .pq-grid {
+  width: min(100%, 164px, 29dvh) !important;
+  max-width: none !important;
+}
+#app .preact-modal-backdrop .pq-ranges .pq-caption {
+  white-space: normal;
+  text-align: center;
+}
+@media (max-width: 420px) {
+  #app .preact-modal-backdrop .pq-ranges .pq-caption { font-size: .64rem; }
 }
 
 /* Review: the correct range large and labeled; your pick as a thumbnail beside it. */
@@ -1257,8 +1268,7 @@ html { scrollbar-gutter: stable; }
 #app .line-strip .ls-street { flex: 0 0 auto !important; min-width: 0 !important; }
 #app .line-strip { justify-content: flex-end; }
 
-/* Equity question: a mid-width panel (it has less to show than four range charts), an equity scale
-   with the three answer zones on it, and big answer tiles. */
+/* Equity question: a mid-width panel with a scale and three answer zones. */
 #app .preact-modal-backdrop .pq-panel:has(.pq-buckets) { width: min(100%, 880px) !important; }
 #app .pq-scale { margin: 4px 0 18px; }
 #app .pq-scale-bar { position: relative; display: flex; height: 26px; border-radius: 8px; overflow: visible; }
