@@ -28,4 +28,6 @@ test('keeps every selected guide and the file chooser available after an import'
   assert.match(html, /GGPoker · 1/);
   assert.match(html, /Add more hand history files/);
   assert.match(html, /View my profile/);
+  assert.ok(html.indexOf('Add more hand history files') < html.indexOf('Where have you played?'));
+  assert.ok(html.indexOf('View my profile') < html.indexOf('Where have you played?'));
 });

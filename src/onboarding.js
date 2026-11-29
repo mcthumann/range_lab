@@ -97,6 +97,15 @@ export function renderOnboarding({ stage, preferences, account, guestHands, hasP
       <p>Bring in hands from every room you play. A larger sample helps recurring patterns stand out.</p>
     </div>
     ${accountPanel}
+    ${!newPlayer || count ? `<div class="setup-upload">
+      ${count ? `<div class="setup-import-count" id="setup-import-count" tabindex="-1" role="status">
+        <strong>${count.toLocaleString()} ${count === 1 ? 'hand' : 'hands'} imported</strong>
+        <ul aria-label="Hands by poker room">${[...roomCounts].map(([site, total]) => `<li>${safe(site)} · ${total.toLocaleString()}</li>`).join('')}</ul>
+      </div>` : ''}
+      ${renderUploadInput({ importing, heroName, label: count ? 'Add more hand history files' : 'Choose hand history files', needsName: sources.includes('pokernow') || notice?.issues?.some(({ text }) => text.includes('display name')) })}
+      ${errors}
+      ${count ? `<button type="button" class="button button-primary setup-finish" data-command="onboarding-finish">View my profile ${icon('chevron', 14)}</button>` : ''}
+    </div>` : ''}
     <fieldset class="setup-sources">
       <legend>Where have you played?</legend>
       <div class="setup-room-choices">${SOURCE_CHOICES.map(([id, label]) => `<label class="setup-room-choice">
@@ -109,16 +118,8 @@ export function renderOnboarding({ stage, preferences, account, guestHands, hasP
     </details>`).join('')}</div>` : ''}
     ${live ? '<p class="setup-context">Casino and home games rarely provide downloadable hand histories. If you have a hand-by-hand export, you can add it here.</p>' : ''}
     ${newPlayer ? '<p class="setup-context">Your first practice decisions will give you a starting point.</p>' : ''}
-    ${!newPlayer || count ? `<div class="setup-upload">
-      ${count ? `<div class="setup-import-count" id="setup-import-count" tabindex="-1" role="status">
-        <strong>${count.toLocaleString()} ${count === 1 ? 'hand' : 'hands'} imported</strong>
-        <ul aria-label="Hands by poker room">${[...roomCounts].map(([site, total]) => `<li>${safe(site)} · ${total.toLocaleString()}</li>`).join('')}</ul>
-      </div>` : ''}
-      ${renderUploadInput({ importing, heroName, label: count ? 'Add more hand history files' : 'Choose hand history files', needsName: sources.includes('pokernow') || notice?.issues?.some(({ text }) => text.includes('display name')) })}
-      ${errors}
-    </div>` : ''}
     <div class="setup-actions">
-      ${count ? `<button type="button" class="button button-primary" data-command="onboarding-finish">View my profile ${icon('chevron', 14)}</button>` : practice}
+      ${count ? '' : practice}
       ${(live && !guides.length) || newPlayer || count ? basics : ''}
       <button type="button" class="button button-ghost" data-command="onboarding-back">Back</button>
     </div>
