@@ -571,11 +571,11 @@ const bluffQuestion = {
         position: villain.position,
         street: hand.street,
         blockerNote: blockerText,
-        prompt: `On the river facing ${villain.position}’s polarized bet, what differentiates the best bluff-catchers?`,
+        prompt: `If ${villain.position}’s river bet is polarized, what makes one bluff-catcher better than another?`,
         options: [
-          { id: 'A', role: 'wrong-odds', label: 'Pot odds calculations alone', caption: 'Every bluff-catcher faces the same price' },
-          { id: 'B', role: 'correct', label: `Blockers to ${villain.position}’s value & unblocking bluffs`, caption: 'Removes nut hands while leaving missed draws' },
-          { id: 'C', role: 'wrong-tier', label: 'Raw hand rank within the bluff-catcher tier', caption: 'One pair and two pair both lose to nut value' },
+          { id: 'A', role: 'wrong-odds', label: 'The pot odds alone' },
+          { id: 'B', role: 'correct', label: 'Cards that block value and leave bluffs available' },
+          { id: 'C', role: 'wrong-tier', label: 'The hand’s rank within the bluff-catching range' },
         ],
         correctId: 'B',
         answerId: null,
@@ -595,11 +595,11 @@ const bluffQuestion = {
         position: villain.position,
         street: hand.street,
         blockerNote: blockerText,
-        prompt: `With low showdown equity (${equity}%) against ${villain.position}, what makes a hand a strong bluff candidate here?`,
+        prompt: `Which hands make the best bluffs against ${villain.position} here?`,
         options: [
-          { id: 'A', role: 'correct', label: `Blocking ${villain.position}’s continuing value & unblocking folds`, caption: 'Fewer strong calls in their range, more folds left' },
-          { id: 'B', role: 'wrong-bluff-block', label: 'Holding the same low cards as missed draws', caption: 'Blocks the very hands you want to fold' },
-          { id: 'C', role: 'wrong-showdown', label: 'Having middle showdown value that beats some pairs', caption: 'Medium hands prefer to check and realize equity' },
+          { id: 'A', role: 'correct', label: 'Hands that block calls and leave folds available' },
+          { id: 'B', role: 'wrong-bluff-block', label: 'Hands that block the opponent’s missed draws' },
+          { id: 'C', role: 'wrong-showdown', label: 'Hands with decent showdown value' },
         ],
         correctId: 'A',
         answerId: null,
@@ -608,10 +608,9 @@ const bluffQuestion = {
     return null;
   },
   renderAsk(q) {
-    return `<div class="pq-options pq-buckets pq-bluff-options" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
-      <button type="button" class="pq-option pq-band ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
-        <span class="pq-band-range pq-bluff-title"><b>${o.id}</b> ${esc(o.label)}</span>
-        <span class="pq-caption">${esc(o.caption)}</span>
+    return `<div class="pq-options pq-bluff-options" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
+      <button type="button" class="pq-option ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}">
+        <span class="pq-bluff-key">${o.id}</span><span class="pq-bluff-title">${esc(o.label)}</span>
       </button>`).join('')}</div>`;
   },
   review(q) {

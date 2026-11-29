@@ -175,6 +175,8 @@ test('bluff & blocker question triggers on polarized river bluff-catch or low-eq
   assert.equal(found.options.length, 3);
   const askHtml = renderAsk([found]);
   assert.match(askHtml, /pq-bluff-options/);
+  assert.equal((askHtml.match(/class="pq-bluff-title"/g) ?? []).length, 3);
+  assert.doesNotMatch(askHtml, /pq-band|pq-caption|showdown equity|\d+%/);
   assert.equal(answerQuestion([found], `bluffQuestions:${found.correctId}`), true);
   const revHtml = renderReview([found]);
   assert.match(revHtml, /is-correct/);
