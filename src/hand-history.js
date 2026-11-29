@@ -933,7 +933,7 @@ export function parseHandHistory(text, options = {}) {
 
   const firstLine = content.split(/\r\n?|\n/, 1)[0];
   if (/(?:^|,)\s*"?entry"?\s*(?:,|$)/i.test(firstLine) && /^--\s*(?:starting|ending) hand\s+#/im.test(content.replace(/^"/gm, ''))) {
-    return parsePokerNowCsv(parseCsvRows(content), options.heroName);
+    return parsePokerNowCsv(parseCsvRows(content), options.pokerNowHeroName ?? options.heroName);
   }
 
   const blocks = splitStandardHands(content);

@@ -67,7 +67,7 @@ import { isSampleHand, nextProfileDrill, profileDrillSpot } from './profile-prac
 import { buildProfileSummary, generateProfileSummary } from './profile-summary.js';
 import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
-import { renderOnboarding, SKILL_LEVELS } from './onboarding.js';
+import { renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
 
 const STORAGE_KEY = 'rangelab.settings.v2';
 const STORAGE_DRILLS_KEY = 'rangelab.drillHistory';
@@ -225,6 +225,7 @@ if (S.coachEndpoint) { try { S.coach = createCoachingProvider(S.coachEndpoint); 
 
 const root = () => document.getElementById('app-root');
 const handKey = (hand) => `${hand.site}:${hand.id}`;
+const importFileKey = (file) => `${file.site}:${file.name}`;
 const localProfileKey = (key) => S.account.user ? `${key}.${S.account.user.id}` : key;
 
 function setupView() {
@@ -308,7 +309,7 @@ async function initializeAccount(room) {
   }
 
   if (S.mode !== 'profile') return;
-  if (!S.account.loadError && !S.profileHands.length && !S.preferences.onboardingCompleted
+  if (!S.account.loadError && (!S.profileHands.length || S.preferences.skillLevel) && !S.preferences.onboardingCompleted
     && (S.account.user || !readStoredJson(STORAGE_PRACTICE_FIRST, false))) {
     S.onboardingStage = S.preferences.skillLevel ? 'source' : 'level';
   } else if (!room && !S.account.loadError) {
@@ -363,11 +364,12 @@ function importBrowserHands() {
     records.set(key, hand);
     pendingHands.set(key, hand);
   }
-  const files = new Map(S.profileFiles.map((file) => [file.name, file]));
+  const files = new Map(S.profileFiles.map((file) => [importFileKey(file), file]));
   for (const file of guestFiles) {
-    if (files.has(file.name)) continue;
-    files.set(file.name, file);
-    pendingFiles.set(file.name, file);
+    const key = importFileKey(file);
+    if (files.has(key)) continue;
+    files.set(key, file);
+    pendingFiles.set(key, file);
   }
   S.profileHands = [...records.values()];
   S.profileFiles = [...files.values()];
@@ -2094,7 +2096,8 @@ function workspace() {
     if (S.onboardingStage) return renderOnboarding({
       ...setupView(),
       stage: S.onboardingStage,
-      count: S.profileHands.length,
+      hands: S.profileHands,
+      activeGuide: S.activeSiteGuide,
       heroName: S.heroFilter,
       importing: S.importing || S.account.saving,
       notice: S.uploadNotice,
@@ -2480,7 +2483,10 @@ function onClick(event) {
   }
   if (el('[data-range-reset]')) return whatIf({ [`${el('[data-range-reset]').dataset.rangeReset}RangeWeights`]: {} }, 'Range reset');
   if (el('[data-profile-site]')) { S.activeSiteGuide = el('[data-profile-site]').dataset.profileSite; return renderSetup(`[data-profile-site="${S.activeSiteGuide}"]`); }
-  if (el('[data-replay-hand]')) return replayHandInTrainer(el('[data-replay-hand]').dataset.replayHand);
+  if (el('[data-replay-hand]')) {
+    const { replayHand, replaySite } = el('[data-replay-hand]').dataset;
+    return replayHandInTrainer(replayHand, replaySite);
+  }
   if (el('[data-graph-view]')) {
     S.graphView = el('[data-graph-view]').dataset.graphView;
     return render({ animate: false });
@@ -2701,10 +2707,11 @@ function onChange(event) {
     setPreferences({ skillLevel: t.value });
     return renderSetup('[data-profile-skill]');
   }
-  if (t.matches('[data-onboarding-source]') && t.value) {
-    setPreferences({ source: t.value });
-    S.activeSiteGuide = t.value;
-    return renderSetup('[data-onboarding-source]');
+  if (t.matches('[data-onboarding-source]') && t instanceof HTMLInputElement) {
+    const id = t.dataset.onboardingSource;
+    setPreferences({ sources: toggleOnboardingSource(S.preferences, id, t.checked) });
+    if (t.checked) S.activeSiteGuide = id;
+    return renderSetup(`[data-onboarding-source="${id}"]`);
   }
   if (t.matches('[data-learn-spot]')) {
     S.learnNodeId = t.value;
@@ -2859,7 +2866,7 @@ async function requestProfileAi() {
 
 function ingestHandHistoryFiles(entries) {
   const positions = new Map(S.profileHands.map((hand, index) => [handKey(hand), index]));
-  const files = new Map(S.profileFiles.map(file => [file.name, file]));
+  const files = new Map(S.profileFiles.map(file => [importFileKey(file), file]));
   const issues = [];
   let added = 0;
   let updated = 0;
@@ -2870,13 +2877,15 @@ function ingestHandHistoryFiles(entries) {
       issues.push({ name, text: 'Could not read this file.' });
       continue;
     }
-    const parsed = parseHandHistory(text, { heroName: S.heroFilter || undefined });
+    const parsed = parseHandHistory(text, { pokerNowHeroName: S.heroFilter || undefined });
     const recognized = new Set();
+    const fileCounts = new Map();
     for (const { legacyId, ...hand } of parsed.hands) {
       if (isSampleHand(hand)) continue;
       const key = handKey(hand);
       if (recognized.has(key)) continue;
       recognized.add(key);
+      fileCounts.set(hand.site, (fileCounts.get(hand.site) ?? 0) + 1);
       let index = positions.get(key);
       if (index === undefined && legacyId) {
         const legacyKey = hand.site + ':' + legacyId;
@@ -2902,12 +2911,13 @@ function ingestHandHistoryFiles(entries) {
         updated += 1;
       }
     }
-    if (recognized.size) {
-      const file = { name, count: recognized.size, site: parsed.site };
-      files.set(name, file);
-      if (S.account.user) pendingFiles.set(name, file);
-      recognizedFiles += 1;
+    for (const [site, count] of fileCounts) {
+      const file = { name, count, site };
+      const key = importFileKey(file);
+      files.set(key, file);
+      if (S.account.user) pendingFiles.set(key, file);
     }
+    if (recognized.size) recognizedFiles += 1;
     if (parsed.needsHero) {
       needsHero = true;
       issues.push({ name, text: 'Enter your PokerNow display name and try this file again.' });
@@ -2959,13 +2969,13 @@ async function handleFileListUpload(fileList) {
   } finally {
     S.importing = false;
     render({ animate: false });
-    if (imported && S.mode === 'profile') document.querySelector('#setup-heading, #profile-drill-heading')?.focus();
+    if (imported && S.mode === 'profile') document.querySelector('#setup-import-count, #profile-drill-heading')?.focus({ preventScroll: true });
   }
 }
 
 // Opens an imported hand's key decision as a study spot in the matching room.
-function replayHandInTrainer(handId) {
-  const hand = [...S.profileHands, ...S.trainingHands, ...S.sampleHands].find((h) => String(h.id) === String(handId));
+function replayHandInTrainer(handId, site) {
+  const hand = [...S.profileHands, ...S.trainingHands, ...S.sampleHands].find((h) => h.site === site && String(h.id) === handId);
   if (!hand) return;
   const hasBoard = hand.board.length >= 3;
   const street = hand.board.length >= 5 ? 'river' : hand.board.length === 4 ? 'turn' : hasBoard ? 'flop' : 'preflop';
@@ -3079,6 +3089,9 @@ function init() {
   container.addEventListener('toggle', (event) => {
     if (event.target instanceof HTMLDetailsElement && event.target.classList.contains('import-drawer')) {
       S.importOpen = event.target.open;
+    }
+    if (event.target instanceof HTMLDetailsElement && event.target.open && event.target.dataset.setupGuide) {
+      S.activeSiteGuide = event.target.dataset.setupGuide;
     }
   }, true);
   container.addEventListener('drop', (event) => {

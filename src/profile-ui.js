@@ -57,14 +57,14 @@ function renderImportArea(uiState) {
       ${renderUploadInput({ importing: uploadBlocked, label: hasUploaded ? 'Choose more files' : 'Choose hand history files' })}
       <div class="upload-controls">
         <label class="upload-hero-filter">
-          <span class="sr-only">Hero screen name override</span>
-          <input type="text" data-profile-hero-filter value="${safe(heroFilter)}" placeholder="Screen name (optional)">
+          <span class="sr-only">PokerNow display name</span>
+          <input type="text" data-profile-hero-filter value="${safe(heroFilter)}" placeholder="PokerNow display name (optional)">
         </label>
         ${hasUploaded ? '' : `<button type="button" class="button button-ghost" data-command="load-sample-hands" ${sampleLoaded ? 'disabled' : ''}>Sample session</button>`}
         ${hasUploaded ? `<button type="button" class="button button-ghost" data-command="clear-profile-hands" ${uploadBlocked ? 'disabled' : ''}>Clear uploads</button>` : ''}
       </div>
       ${uploadedFiles.length ? `<div class="upload-files-list">
-        ${uploadedFiles.map((file) => `<span class="upload-file-pill">${safe(file.name)} · ${file.count} hands</span>`).join('')}
+        ${uploadedFiles.map((file) => `<span class="upload-file-pill">${safe(file.site)} · ${safe(file.name)} · ${file.count} ${file.count === 1 ? 'hand' : 'hands'}</span>`).join('')}
       </div>` : ''}
       ${hasUploaded ? '' : renderUploadNotice(uploadNotice)}
     </div>
@@ -428,7 +428,7 @@ function renderHandReviewTab(profile) {
         </div>
         <div class="notable-hand-right">
           <span class="notable-hand-net ${hand.netBB > 0 ? 'positive' : 'negative'}">${signed(hand.netBB)} BB</span>
-          <button type="button" class="button button-subtle" data-replay-hand="${safe(hand.id)}">Analyze ${icon('chevron', 13)}</button>
+          <button type="button" class="button button-subtle" data-replay-hand="${safe(hand.id)}" data-replay-site="${safe(hand.site)}">Analyze ${icon('chevron', 13)}</button>
         </div>
       </div>`).join('')}
     </div>

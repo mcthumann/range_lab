@@ -8,6 +8,13 @@
       "when": 1795910400000,
       "tag": "0000_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795969229244,
+      "tag": "0001_import_file_rooms",
+      "breakpoints": true
     }
   ]
 }

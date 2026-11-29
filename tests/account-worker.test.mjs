@@ -8,15 +8,18 @@ import { HAND_HISTORY_IMPORT_VERSION, parseHandHistory } from '../src/hand-histo
 const worker = createWorker();
 const origin = 'https://rangelab.example';
 const migration = readFileSync(new URL('../drizzle/0000_accounts.sql', import.meta.url), 'utf8');
+const roomMigration = readFileSync(new URL('../drizzle/0001_import_file_rooms.sql', import.meta.url), 'utf8');
 const sample = readFileSync(new URL('../data/sample-hands/sample-6max-session.txt', import.meta.url), 'utf8');
 const fixture = parseHandHistory(sample).hands[0];
 const importedHand = (id, changes = {}) => ({ ...fixture, id, source: 'import', importVersion: 2, ...changes });
 const file = { name: 'session.txt', count: 1, site: 'PokerStars' };
 
-function requestWithDatabase(t) {
+function requestWithDatabase(t, beforeRoomMigration = () => {}) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(migration);
+  beforeRoomMigration(db);
+  db.exec(roomMigration);
   const DB = {
     prepare(sql) {
       const statement = db.prepare(sql);
@@ -76,6 +79,28 @@ test('identifies only signed-in accounts and merges independent preference updat
   } }), [200, { user: { id: 'alice', name: 'Prénom' }, preferences: { ...initial, ...update } }]);
   assert.deepEqual((await request(path, bob))[1].preferences, {});
   assert.equal((await request(path, { ...alice, method: 'PUT', body: { preferences: { skillLevel: 'alien' } } }))[0], 400);
+  const sources = ['pokernow', 'ggpoker', 'live'];
+  assert.deepEqual(await request(path, { ...alice, method: 'PUT', body: { preferences: { sources } } }), [200, { preferences: { ...initial, ...update, sources } }]);
+  for (const invalid of [['none', 'live'], ['ggpoker', 'ggpoker'], ['unknown'], 'pokerstars']) {
+    assert.equal((await request(path, { ...alice, method: 'PUT', body: { preferences: { sources: invalid } } }))[0], 400);
+  }
+});
+
+test('keeps old file labels and deduplicates imports by room when names and hand IDs overlap', async t => {
+  const request = requestWithDatabase(t, (db) => {
+    db.prepare('INSERT INTO profile_import_files (account_id, name, count, site) VALUES (?, ?, ?, ?)')
+      .run('alice', file.name, file.count, file.site);
+  });
+  const path = '/api/hands';
+  const common = { user: 'alice' };
+  const first = importedHand('same-id');
+  const second = importedHand('same-id', { site: 'GGPoker', heroName: 'Another name' });
+  const secondFile = { ...file, site: second.site };
+  assert.deepEqual((await request(path, common))[1].files, [file]);
+  const body = { hands: [first, second], files: [file, secondFile] };
+  assert.deepEqual(await request(path, { ...common, method: 'POST', body }), [200, { count: 2 }]);
+  assert.deepEqual(await request(path, { ...common, method: 'POST', body }), [200, { count: 0 }]);
+  assert.deepEqual((await request(path, common))[1], { hands: [first, second], files: [secondFile, file], nextCursor: null });
 });
 
 test('saving and deleting imported hands are account-scoped even when site IDs match', async t => {

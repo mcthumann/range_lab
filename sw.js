@@ -1,6 +1,6 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
-const CACHE_NAME = 'rangelab-v27';
+const CACHE_NAME = 'rangelab-v28';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

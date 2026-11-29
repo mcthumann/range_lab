@@ -8,6 +8,19 @@ export const SKILL_LEVELS = Object.freeze([
   { id: 'regular', label: 'I play regularly' },
 ]);
 
+const SOURCE_CHOICES = [...SITE_GUIDES.map(({ id, name }) => [id, name]), ['live', 'Casino or home game'], ['none', 'I haven’t played yet']];
+
+export function onboardingSources({ sources, source }) {
+  return sources ?? (source ? [source] : []);
+}
+
+export function toggleOnboardingSource(preferences, id, checked) {
+  const sources = onboardingSources(preferences);
+  if (!checked) return sources.filter((source) => source !== id);
+  if (id === 'none') return ['none'];
+  return [...new Set([...sources.filter((source) => source !== 'none'), id])];
+}
+
 export function renderExportGuide(guide) {
   return `<div class="site-guide-body">
     <ol class="site-steps">${guide.steps.map((step) => `<li>${safe(step)}</li>`).join('')}</ol>
@@ -49,49 +62,65 @@ export function renderAccountPanel({ account, guestHands = 0, savedHandCount = 0
   </div>`;
 }
 
-export function renderOnboarding({ stage, preferences, account, guestHands, hasPending, preferencesPending, count, heroName, importing, notice }) {
-  const { skillLevel, source, basicsCompleted } = preferences;
-  const level = SKILL_LEVELS.find((item) => item.id === skillLevel);
-  const guide = SITE_GUIDES.find((site) => site.id === source);
-  const choices = [...SITE_GUIDES.map(({ id, name }) => [id, name]), ['live', 'Casino or home game'], ['none', 'I haven’t played yet']];
+export function renderOnboarding({ stage, preferences, account, guestHands, hasPending, preferencesPending, hands, activeGuide, heroName, importing, notice }) {
+  const count = hands.length;
+  const level = SKILL_LEVELS.find((item) => item.id === preferences.skillLevel);
   const accountPanel = renderAccountPanel({ account, guestHands, savedHandCount: count, hasPending, preferencesPending });
   const practice = '<button type="button" class="button button-ghost" data-command="onboarding-practice">Practice first</button>';
-  const basics = level?.id === 'new' && !basicsCompleted
-    ? '<button type="button" class="button button-primary" data-command="basics-start">Learn the basics</button>' : '';
+  if (stage === 'level') {
+    return `<section class="panel setup-panel" aria-labelledby="setup-heading">
+      <div class="setup-intro">
+        <h1 id="setup-heading" tabindex="-1">Train with your own hands</h1>
+        <p>Your hand history shows which decisions keep coming up in your play. Import it to find patterns and practice the spots where you may be leaking chips.</p>
+      </div>
+      ${accountPanel}
+      <h2>How much Hold’em have you played?</h2>
+      <div class="setup-levels">${SKILL_LEVELS.map((item) => `<button type="button" class="setup-level" data-onboarding-level="${item.id}">${safe(item.label)} ${icon('chevron', 15)}</button>`).join('')}</div>
+      <div class="setup-actions">${practice}</div>
+    </section>`;
+  }
+
+  const sources = onboardingSources(preferences);
+  const guides = SITE_GUIDES.filter(({ id }) => sources.includes(id));
+  const openGuide = guides.find(({ id }) => id === activeGuide) ?? guides[0];
+  const live = sources.includes('live');
+  const newPlayer = sources.includes('none');
+  const basics = level?.id === 'new' && !preferences.basicsCompleted
+    ? '<button type="button" class="button button-muted" data-command="basics-start">Learn the basics</button>' : '';
   const errors = notice?.type !== 'ok' && notice ? `<div class="upload-notice" role="alert">${safe(notice.text)}${notice.issues?.length ? `<ul>${notice.issues.map(({ name, text }) => `<li><strong>${safe(name)}</strong> ${safe(text)}</li>`).join('')}</ul>` : ''}</div>` : '';
+  const roomCounts = new Map();
+  for (const { site } of hands) roomCounts.set(site, (roomCounts.get(site) ?? 0) + 1);
 
   return `<section class="panel setup-panel" aria-labelledby="setup-heading">
-    ${stage === 'level' ? `<div class="setup-intro">
-      <h1 id="setup-heading" tabindex="-1">Train with your own hands</h1>
-      <p>Your hand history shows which decisions keep coming up in your play. Import it to find patterns and practice the spots where you may be leaking chips.</p>
+    <div class="setup-intro">
+      <h1 id="setup-heading" tabindex="-1">Find your hand histories</h1>
+      <p>Bring in hands from every room you play. A larger sample helps recurring patterns stand out.</p>
     </div>
     ${accountPanel}
-    <h2>How much Hold’em have you played?</h2>
-    <div class="setup-levels">${SKILL_LEVELS.map((item) => `<button type="button" class="setup-level" data-onboarding-level="${item.id}">${safe(item.label)} ${icon('chevron', 15)}</button>`).join('')}</div>
-    <div class="setup-actions">${practice}</div>` : `<div class="setup-intro">
-      <h1 id="setup-heading" tabindex="-1">${count ? 'Your hands are ready' : 'Find your hand history'}</h1>
-      ${count ? `<p>${count.toLocaleString()} ${count === 1 ? 'hand' : 'hands'} imported. Your profile uses them to find spots worth practicing.</p>` : ''}
-    </div>
-    ${accountPanel}
-    ${count ? `${errors}<div class="setup-actions">${basics}<button type="button" class="button ${basics ? 'button-muted' : 'button-primary'}" data-command="onboarding-finish">View my profile ${icon('chevron', 14)}</button></div>` : `
-      <label class="setup-field"><span>Where have you played?</span><select data-onboarding-source>
-        <option value="" disabled ${source ? '' : 'selected'}>Choose a poker room</option>
-        ${choices.map(([id, label]) => `<option value="${id}" ${source === id ? 'selected' : ''}>${safe(label)}</option>`).join('')}
-      </select></label>
-      ${guide ? `<section class="setup-guide" aria-label="${safe(guide.name)} export guide">
-        ${renderExportGuide(guide)}
-      </section>` : ''}
-      ${source === 'live' ? '<p class="setup-context">Casino and home games rarely provide a downloadable record of every hand. If you have a hand-by-hand export, you can try it below. For future review, jot down positions, stacks, cards, and bet sizes after play.</p>' : ''}
-      ${source === 'none' ? '<p class="setup-context">Your first practice decisions will give you a starting point.</p>' : ''}
-      ${source !== 'none' ? `<div class="setup-upload">
-        ${renderUploadInput({ importing, heroName, needsName: guide?.id === 'pokernow' || notice?.issues?.some(({ text }) => text.includes('display name')) })}
-        ${errors}
+    <fieldset class="setup-sources">
+      <legend>Where have you played?</legend>
+      <div class="setup-room-choices">${SOURCE_CHOICES.map(([id, label]) => `<label class="setup-room-choice">
+        <input type="checkbox" data-onboarding-source="${id}" ${sources.includes(id) ? 'checked' : ''}>${safe(label)}
+      </label>`).join('')}</div>
+    </fieldset>
+    ${guides.length ? `<div class="setup-guides">${guides.map((guide) => `<details class="setup-guide" name="setup-guides" data-setup-guide="${guide.id}" ${guide === openGuide ? 'open' : ''}>
+      <summary>${safe(guide.name)} export steps</summary>
+      ${renderExportGuide(guide)}
+    </details>`).join('')}</div>` : ''}
+    ${live ? '<p class="setup-context">Casino and home games rarely provide downloadable hand histories. If you have a hand-by-hand export, you can add it here.</p>' : ''}
+    ${newPlayer ? '<p class="setup-context">Your first practice decisions will give you a starting point.</p>' : ''}
+    ${!newPlayer || count ? `<div class="setup-upload">
+      ${count ? `<div class="setup-import-count" id="setup-import-count" tabindex="-1" role="status">
+        <strong>${count.toLocaleString()} ${count === 1 ? 'hand' : 'hands'} imported</strong>
+        <ul aria-label="Hands by poker room">${[...roomCounts].map(([site, total]) => `<li>${safe(site)} · ${total.toLocaleString()}</li>`).join('')}</ul>
       </div>` : ''}
-      <div class="setup-actions">
-        ${(source === 'none' || source === 'live') && basics ? basics : ''}
-        ${practice}
-        <button type="button" class="button button-ghost" data-command="onboarding-back">Back</button>
-      </div>`}
-    `}
+      ${renderUploadInput({ importing, heroName, label: count ? 'Add more hand history files' : 'Choose hand history files', needsName: sources.includes('pokernow') || notice?.issues?.some(({ text }) => text.includes('display name')) })}
+      ${errors}
+    </div>` : ''}
+    <div class="setup-actions">
+      ${count ? `<button type="button" class="button button-primary" data-command="onboarding-finish">View my profile ${icon('chevron', 14)}</button>` : practice}
+      ${(live && !guides.length) || newPlayer || count ? basics : ''}
+      <button type="button" class="button button-ghost" data-command="onboarding-back">Back</button>
+    </div>
   </section>`;
 }

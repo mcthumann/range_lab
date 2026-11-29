@@ -1,6 +1,8 @@
+const sourceChoices = new Set(['pokerstars', 'ggpoker', 'acr', 'ignition', '888poker', 'partypoker', 'pokernow', 'live', 'none']);
 const preferencesSchema = {
   skillLevel: new Set(['new', 'learning', 'regular']),
-  source: new Set(['pokerstars', 'ggpoker', 'acr', 'ignition', '888poker', 'partypoker', 'pokernow', 'live', 'none']),
+  source: sourceChoices,
+  sources: sourceChoices,
   onboardingCompleted: null,
   basicsCompleted: null,
 };
@@ -47,7 +49,11 @@ function validatePreferences(value) {
   }
   for (const [key, setting] of Object.entries(value)) {
     const choices = preferencesSchema[key];
-    if (choices ? !choices.has(setting) : typeof setting !== 'boolean') {
+    const valid = key === 'sources'
+      ? Array.isArray(setting) && setting.length < sourceChoices.size && new Set(setting).size === setting.length
+        && setting.every(source => sourceChoices.has(source)) && (!setting.includes('none') || setting.length === 1)
+      : choices ? choices.has(setting) : typeof setting === 'boolean';
+    if (!valid) {
       throw new ApiError(400, 'Invalid account preference.');
     }
   }
@@ -173,7 +179,7 @@ async function listHands(db, id, url) {
       SELECT name, count, site
       FROM profile_import_files
       WHERE account_id = ?
-      ORDER BY name
+      ORDER BY name, site
     `).bind(id).all();
     response.files = files.results;
   }
@@ -208,7 +214,7 @@ async function saveHands(request, db, id) {
     SELECT ?, value ->> 'name', value ->> 'count', value ->> 'site'
     FROM json_each(?)
     WHERE true
-    ON CONFLICT (account_id, name) DO UPDATE SET count = excluded.count, site = excluded.site
+    ON CONFLICT (account_id, site, name) DO UPDATE SET count = excluded.count
   `).bind(id, JSON.stringify(files)));
 
   const changes = await db.batch(statements);
