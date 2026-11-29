@@ -24,10 +24,11 @@ const files = [
 const root = new URL('../', import.meta.url);
 const dist = new URL('dist/', root);
 const isSiteBuild = process.argv.includes('--site');
+const isPagesBuild = process.argv.includes('--pages');
 
 const sources = [
   ...files.filter((file) => !file.endsWith('.wasm')),
-  'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle',
+  'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle', '.github/workflows/pages.yml',
   'solver/Cargo.toml', 'solver/Cargo.lock', 'solver/src', 'solver/examples',
 ];
 const archive = execFileSync('tar', ['-czf', '-', ...sources], {
@@ -96,5 +97,8 @@ if (isSiteBuild) {
     ...files.map(file => cp(new URL(file, root), new URL(file, dist), { recursive: true })),
     writeFile(new URL('rangelab-source.tar.gz', dist), archive),
   ]);
+  if (isPagesBuild) {
+    await writeFile(new URL('src/account-config.js', dist), "export const accountConfig = { provider: 'guest' };\n");
+  }
   console.log('Static build is ready in dist/.');
 }

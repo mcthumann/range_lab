@@ -46,7 +46,7 @@ export function renderAccountPanel({ account, guestHands = 0, savedHandCount = 0
   if (!account) return '';
   const { user, status, saving, loadError } = account;
   if (status === 'loading') return '<p class="account-note" role="status">Loading your profile…</p>';
-  if (status === 'unavailable') return '<p class="account-note">Guest mode · imports stay on this browser</p>';
+  if (status === 'unavailable' || account.provider === 'guest') return '<p class="account-note">Guest mode · imports stay on this browser</p>';
   if (!user) return `<div class="account-strip"><span>Save your hands across devices</span><a class="button button-muted" href="${accountLink('signin')}" target="_top">Sign in with ChatGPT</a></div>`;
   return `<div class="account-strip">
     <div>

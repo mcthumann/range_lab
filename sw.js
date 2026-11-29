@@ -1,6 +1,9 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
-const CACHE_NAME = 'rangelab-v28';
+const scopePath = new URL(self.registration.scope).pathname;
+const CACHE_NAME = `rangelab-v29:${scopePath}`;
+const ownsCache = (key) => key.startsWith('rangelab-v')
+  && (key.endsWith(`:${scopePath}`) || (scopePath === '/' && /^rangelab-v\d+$/.test(key)));
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -40,6 +43,7 @@ const PRECACHE_ASSETS = [
   './src/hand-history.js',
   './src/profile-ui.js',
   './src/account.js',
+  './src/account-config.js',
   './src/onboarding.js',
   './src/basics-course.js',
   './src/profile-practice.js',
@@ -63,7 +67,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME && ownsCache(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -73,6 +77,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.searchParams.has('code') || url.searchParams.has('error_code')) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')
     || ['/signin-with-chatgpt', '/signout-with-chatgpt', '/callback'].includes(url.pathname)) return;
 
@@ -86,6 +91,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html'))),
+      .catch(() => caches.open(CACHE_NAME).then(async (cache) => (await cache.match(request)) || cache.match('./index.html'))),
   );
 });

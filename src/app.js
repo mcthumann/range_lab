@@ -206,7 +206,7 @@ const S = {
   sampleHands: oldSampleHands,
   trainingHands: readStoredJson(STORAGE_TRAINING_HANDS_KEY, []),
   profileFiles: [...guestFiles],
-  account: { status: 'loading', user: null, loadError: false, saving: false, browserHands: guestHands.length },
+  account: { provider: accountClient.provider, status: 'loading', user: null, loadError: false, saving: false, browserHands: guestHands.length },
   preferences: readStoredJson(STORAGE_ONBOARDING_KEY, {}),
   onboardingStage: null,
   basicsCourse: null,

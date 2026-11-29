@@ -1,3 +1,5 @@
+import { accountConfig } from './account-config.js';
+
 const BATCH_SIZE = 50;
 
 export function accountLink(action, returnTo = '/?room=profile') {
@@ -5,6 +7,9 @@ export function accountLink(action, returnTo = '/?room=profile') {
 }
 
 export function createAccountClient(fetcher = globalThis.fetch) {
+  if (accountConfig.provider === 'guest') {
+    return { provider: 'guest', getAccount: async () => ({ user: null, preferences: {} }) };
+  }
   let accountId;
 
   async function request(path, { method = 'POST', data, identify = false } = {}) {
@@ -26,6 +31,7 @@ export function createAccountClient(fetcher = globalThis.fetch) {
   }
 
   return {
+    provider: 'sites',
     async getAccount() {
       // Older installed service workers can still intercept and cache GETs during an upgrade.
       const account = await request('account', { identify: true });
