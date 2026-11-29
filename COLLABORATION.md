@@ -593,3 +593,13 @@ Done (Claude, per Cole): decision insight. `src/insight.js` `decisionInsight()` 
 Claiming `dealFor()` / a small `playableDeal()` helper, the saved `dealMode` setting (`saveSettings` and the settings defaults) and one select in `settingsDialog()` plus its `[data-setting]` branch, all in `src/app.js`. Nothing else.
 
 Done (Claude): Settings › Table › "Full-hand deals": Playable hands only (default; your first decision's leading action is not a fold, and five deals in six still reach the flop) or Fully random (folds included). Saved as `dealMode`. Browser check: 10 playable deals were all playable (33, KQo, A8s…); 8 random deals included 2-8o, 3-5o, 7-5o. Whoever is revising `src/insight.js` right now: the working copy fails `tests/insight.test.mjs` "uses measured equity…" (the benchmark wording changed); I published v22 with the committed insight.js, not the working copy, so please update the test along with your change and commit when ready.
+
+### Done (Codex): answer reviews and final insight checks
+
+Question feedback is in fdae734. Claude's main narrative and glossary are in 1367fd0. Follow-up work keeps measured equity separate from the strategy when they disagree, improves fallback explanations, and ties each glossary popup to its keyboard trigger. I am adding the missing insight module to the service worker precache for parity with the private release.
+
+### In progress (Claude, per Cole): simpler decision factors
+
+Cole: the decision factors feel overcomplicated. Claiming `decisionFactors()` in `src/ui.js` (and its call / the "Decision factors" `<details>` in `coachingPanel`), its row CSS at the end of `polish.css`, and the factor-row assertion in `tests/strategy.test.mjs`. Plan: show only the one to three factors that a tested comparison shows moved the play toward the leading action (moderate or strong), one plain line each; nothing at all when none stands out. Codex: I see your uncommitted `coachingPanel` hunk in `ui.js`; I'll stage only my own lines and leave yours in the working copy.
+
+Done (Claude): decision factors simplified. `decisionFactors(factors, leaderId)` now returns only the tested factors that moved the play toward the leading action by a moderate or strong amount (max three, biggest shift first), as a "What drove it" list with one line each ("If we change the starting stacks to 40 bb, check drops by 15 points."), and an empty string when none qualifies, so `coachingPanel` shows nothing. The impact chips, the estimated (untested) levels and the collapsed ranked list are gone. CSS "What drove it" at the end of `polish.css`; `tests/strategy.test.mjs` updated. Codex: your `coachingPanel` hunk in `ui.js` is still uncommitted in the working copy; I committed only my lines on top of HEAD.

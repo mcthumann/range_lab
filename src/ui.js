@@ -64,64 +64,20 @@ export function actionReasons(action, takeaway) {
   </div>`;
 }
 
-// Ranked by how much each factor moved the play in its tested comparison (strongest first; factors
-// that are only context come last), and coloured by that impact: high, medium, low, none.
-const IMPACT = ['none', 'low', 'medium', 'high'];
-const IMPACT_LABEL = { none: 'No effect', low: 'Low', medium: 'Medium', high: 'High', context: 'Context' };
-// When a factor wasn't tested (no comparison spot was solved), estimate its weight from the spot's
-// own numbers: a big range or nut edge, heavy blockers, a low SPR or a close price matter more.
-const num = (text) => { const m = /(-?[\d.]+)/.exec(String(text ?? '').replace('−', '-')); return m ? Number(m[1]) : null; };
-function estimatedImpact({ label, value }) {
-  const v = num(value);
-  switch (label) {
-    case 'Range advantage': return v == null ? 0 : Math.abs(v - 50) >= 8 ? 3 : Math.abs(v - 50) >= 3 ? 2 : 1;
-    case 'Nut advantage': return v == null ? 0 : Math.abs(v) >= 5 ? 3 : Math.abs(v) >= 2 ? 2 : 1;
-    case 'Blockers': return v == null ? 0 : v >= 15 ? 3 : v >= 5 ? 2 : 1;
-    case 'Stack & SPR': { const spr = num(String(value).split('·')[1]); return spr == null ? 1 : spr <= 2 ? 3 : spr <= 4 ? 2 : 1; }
-    case 'Pot odds & MDF': return /pot odds/.test(value) ? 2 : 1;
-    case 'Hero hand': return 2;
-    case 'Board texture': return /wet|monotone|paired/i.test(value) ? 2 : 1;
-    default: return 1;
-  }
-}
-function factorImpact(f) {
-  const lean = f.lean ?? {};
-  if (lean.reference) return { level: lean.strength ?? 0, tested: true, delta: lean.delta ?? 0 };
-  // A factor marked inactive for this spot (e.g. board texture preflop) can't matter.
-  return { level: lean.applies === false ? 0 : estimatedImpact(f), tested: false, delta: 0 };
-}
-function factorRank(f) {
-  const { level, tested, delta } = factorImpact(f);
-  return level * 1000 + (tested ? 500 : 0) + delta;
-}
-
-export function decisionFactors(factors) {
-  const strengths = ['Little effect', 'Slight', 'Moderate', 'Strong'];
-  const ranked = [...(factors || [])].sort((a, b) => factorRank(b) - factorRank(a));
-  return `<div class="factor-list">${ranked.map(({ label, value, detail, lean }) => {
-    const { level, tested } = factorImpact({ label, value, lean });
-    const impact = IMPACT[level];
-    const strength = lean?.strength ?? 0;
-    const tone = actionTones[lean?.actionId] || 'neutral';
-    const direction = strength ? lean.actionLabel : lean?.applies === false ? 'Inactive' : lean?.reference ? 'Little change' : 'Context';
-    const comparison = lean?.reference
-      ? `${strength
-        ? `Compared with "${lean.reference}", this spot favors ${lean.actionLabel} by +${lean.delta} percentage points.`
-        : `${lean.reference}. Frequencies stay close in the two spots.`}`
-      : '';
-    return `<details class="factor-row is-${impact} ${tested ? 'is-tested' : 'is-estimated'}">
-      <summary>
-        <span class="factor-impact" title="${tested ? 'Tested: how much changing this factor moved the play' : 'Estimated from the numbers in this spot'}">${IMPACT_LABEL[impact]}</span>
-        <span class="factor-name"><strong>${safe(label)}</strong><small>${safe(value)}</small></span>
-        <span class="factor-lean tone-${tone}" data-strength="${strength}">
-          ${lean?.reference ? '<span class="factor-meter" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
-          ${strength ? `<span class="sr-only">${strengths[strength]} tested shift toward </span>` : ''}<span>${safe(direction)}</span>
-        </span>
-        <span class="factor-chevron" aria-hidden="true"></span>
-      </summary>
-      <div class="factor-detail"><p>${safe(detail)}</p>${comparison ? `<p>${safe(comparison)}</p>` : ''}</div>
-    </details>`;
-  }).join('')}</div>`;
+// The factors that drove this decision: only those a tested comparison shows moved the play toward
+// the leading action by a moderate or strong amount (at most three, biggest first), each as one plain
+// line. Untested, weak and context-only factors are left out; with none, nothing is shown, since the
+// write-up above already says why. The hero's own cards are never a "factor".
+export function decisionFactors(factors, leaderId) {
+  const drivers = (factors ?? [])
+    .filter(({ label, lean }) => label !== 'Hero hand' && lean?.reference && lean.strength >= 2 && (!leaderId || lean.actionId === leaderId))
+    .sort((a, b) => b.lean.delta - a.lean.delta)
+    .slice(0, 3);
+  if (!drivers.length) return '';
+  return `<ul class="factor-drivers">${drivers.map(({ label, value, lean }) => {
+    const ref = lean.reference[0].toLowerCase() + lean.reference.slice(1);
+    return `<li><b>${safe(label)}</b> <span class="factor-value">${safe(value)}</span><p>If we ${safe(ref)}, ${safe(String(lean.actionLabel).toLowerCase())} drops by ${Math.round(lean.delta)} points.</p></li>`;
+  }).join('')}</ul>`;
 }
 export const roomData = {
   preflop: { nav:'Preflop', name:'Preflop Room', title:'Preflop', icon:'cards' },
@@ -308,6 +264,7 @@ export function coachingPanel(result, status, { read = null, compact = false, re
     ? (result.takeaway ?? '').split(/(?<=\.)\s+/).filter((s) => !/comparison/i.test(s)).join(' ')
     : result.takeaway;
   const exploitHtml = exploitBlock(result.exploit, result.exploitActive);
+  const drivers = decisionFactors(result.factors, recommendation.id);
   // insight (insight.js): the plain-English write-up replaces the deciding-factor card and takeaway;
   // the range read bar stays under it as the picture of the same numbers.
   const body = status === 'ready'
@@ -327,10 +284,7 @@ export function coachingPanel(result, status, { read = null, compact = false, re
     <div class="coaching-body">
       ${status === 'error' ? '<p class="coach-error" role="status">Live coaching is unavailable. Showing the built-in analysis.</p>' : ''}
       ${body}
-      ${result.factors?.length ? `<details class="coach-factors">
-        <summary class="factor-heading">Decision factors <span class="factor-heading-note">most impact first</span></summary>
-        ${decisionFactors(result.factors)}
-      </details>` : ''}
+      ${drivers ? `<div class="coach-factors is-drivers"><div class="factor-heading">What drove it</div>${drivers}</div>` : ''}
     </div>
   </section>`;
 }

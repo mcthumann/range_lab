@@ -18,9 +18,10 @@ test('coaching shows the recommendation and its factors while the graphics repor
   const decided = /class="decider"/.test(coach);
   assert.ok(decided || coach.includes(safe(best.pro)));
   assert.doesNotMatch(coach, /<b>For<\/b>|<b>Against<\/b>/);
-  assert.match(coach, /Decision factors/);
-  // Rows carry their impact (is-high / is-medium / is-low / is-none) and whether it was tested.
-  assert.equal(coach.match(/<details class="factor-row is-(?:high|medium|low|none) is-(?:tested|estimated)">/g)?.length, result.factors.length);
+  // Only factors a tested comparison shows moved the play toward the leading action, at most three.
+  const drivers = result.factors.filter((f) => f.label !== 'Hero hand' && f.lean?.reference && f.lean.strength >= 2 && f.lean.actionId === best.id);
+  assert.equal(coach.match(/<li><b>/g)?.length ?? 0, Math.min(3, drivers.length));
+  assert.doesNotMatch(coach, /factor-row|Decision factors|No effect/);
   if (!decided) assert.match(coach, /decision-takeaway/);
   assert.equal(coach.match(/class="action-reasons"/g)?.length, 1);
   assert.doesNotMatch(coach, /Other actions|leads at \d|EV gap|is played \d/);

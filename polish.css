@@ -1794,3 +1794,13 @@ html, body {
 .gl-pop p { margin: 0; }
 @keyframes gl-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (max-width: 700px) { .decision-insight p { font-size: 15.5px; } }
+
+/* ---------- What drove it: the few factors that moved the play (Claude) ----------
+   Replaces the ranked factor list: at most three tested factors, one plain line each. */
+.coach-factors.is-drivers { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.coach-factors.is-drivers .factor-heading { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #a99ad6; margin-bottom: 6px; }
+.factor-drivers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.factor-drivers li { padding: 8px 10px; border-radius: 8px; background: rgba(168, 140, 255, .07); border-left: 3px solid #a88cff; }
+.factor-drivers b { color: #ece8ff; font-size: 13.5px; }
+.factor-drivers .factor-value { color: #a99ad6; font-size: 12.5px; margin-left: 4px; }
+.factor-drivers p { margin: 3px 0 0; font-size: 13.5px; line-height: 1.45; color: #d6cff0; }
