@@ -50,7 +50,7 @@ import {
   getNextPatternId,
 } from './knowledge-graph.js';
 import {
-  PROFILES, PROFILE_IDS, advanceFrames, applyHeroAction, applyHeroActionFrames, chenScore, heroSeat, heroToAct, newHand, snapshot, toSpot,
+  PROFILES, PROFILE_IDS, advance, advanceFrames, applyHeroAction, applyHeroActionFrames, chenScore, heroSeat, heroToAct, newHand, snapshot, toSpot,
 } from './simulation.js';
 import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table.js';
 import { classWeights, handRecap } from './range-recap.js';
@@ -563,18 +563,20 @@ function withLineRange(hand, spot) {
   }
 }
 
+function recordTrainingHand(hand) {
+  if (!hand.complete || hand._profileRecorded) return;
+  hand._profileRecorded = true;
+  const record = handToProfileRecord(hand);
+  if (!record) return;
+  S.trainingHands = [...S.trainingHands.slice(-499), record];
+  writeStoredJson(STORAGE_TRAINING_HANDS_KEY, S.trainingHands);
+}
+
 function toDecision(reason) {
   const hand = S.hand;
   S.view = snapshot(hand);
   if (hand.complete) {
-    if (!hand._profileRecorded) {
-      hand._profileRecorded = true;
-      const rec = handToProfileRecord(hand);
-      if (rec) {
-        S.trainingHands = [...S.trainingHands.slice(-499), rec];
-        writeStoredJson(STORAGE_TRAINING_HANDS_KEY, S.trainingHands);
-      }
-    }
+    recordTrainingHand(hand);
     S.ticker = hand.result;
     // Keep the last graded decision's distribution on screen for review.
     S.previous = null;
@@ -876,7 +878,7 @@ function reviewAfterAction(action) {
   }
   // Every live action is reviewed before the simulator moves, including actions that end the hand.
   pauseAtTable(() => {
-    S.reviewReplay = { action, alternative };
+    S.reviewReplay = { action, alternative, nextHand: action.id === 'fold' && tone === 'good' };
     showBurst(S.feedback);
     requestCoaching();
     render();
@@ -892,6 +894,13 @@ function continueHand(choice) {
   S.editorOpen = false;
   S.analysisDismissed = true;
   document.querySelectorAll('.verdict-burst-layer').forEach((layer) => layer.remove());
+  if (review.nextHand) {
+    applyHeroAction(S.hand, action);
+    advance(S.hand);
+    recordTrainingHand(S.hand);
+    startHand();
+    return;
+  }
   const frames = [...applyHeroActionFrames(S.hand, action), ...advanceFrames(S.hand)];
   queuePreAct(S.hand, 350);
   playFrames(frames, () => toDecision(describe(frames.flatMap((frame) => frame.entries))));
@@ -1127,7 +1136,8 @@ function raisePopup() {
 }
 
 function continuationButtons() {
-  const { action, alternative } = S.reviewReplay;
+  const { action, alternative, nextHand } = S.reviewReplay;
+  if (nextHand) return `<button type="button" class="btn btn-primary" data-command="continue-hand">${icon('shuffle', 15)} Next hand</button>`;
   if (!alternative) return '<button type="button" class="btn btn-primary" data-command="continue-hand">Continue hand →</button>';
   const spot = S.feedback.spot;
   const label = (choice) => {

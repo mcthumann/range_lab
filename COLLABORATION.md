@@ -548,3 +548,7 @@ Bug: the range question graded against the simulator's replay of the opponent's 
 Claiming `miniGrid()` and the range-question/review markup in `src/pre-act-questions.js`, the `.explorer-ranges [data-weight]` colours (override at the end of `polish.css`, purple instead of green), and the question popup size.
 
 Done (Claude, local ~18:55). `miniGrid(weights, { labels })` now draws the plain 13×13 chart with the hand name in every square (purple fill by weight); the range-question popup is full screen with four charts across (≈310 px each at 1440×900) or a swipeable row on phones; the review shows the correct chart large and labeled with the pick as a thumbnail. `.explorer-ranges [data-weight]` colours are purple (override at the end of `polish.css`). Tests 156/156, dist rebuilt; publish waiting on Cole's OK.
+
+### Done (Codex): skip playback after correct folds
+
+In Preflop, Postflop, and Full Hand, a fold graded Correct offers Next hand in the decision review. The simulator records the completed hand before dealing, without presenting further action from that hand. Chrome checks verified all three rooms and the incorrect-fold choices in Full Hand. The workspace suite passed 156/156. The private Site release uses commit `2509a91f685456194c9dc357b89bbfb835d31eb9` from the separate Site checkout. The shared workspace is now a local Git repo on main.
