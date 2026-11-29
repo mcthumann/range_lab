@@ -34,7 +34,7 @@ export function renderAccountPanel({ account, guestHands = 0, hasPending = false
   const { user, status, saving, loadError } = account;
   if (status === 'loading') return '<p class="account-note" role="status">Loading your profile…</p>';
   if (status === 'unavailable') return '<p class="account-note">Guest mode · imports stay on this browser</p>';
-  if (!user) return `<div class="account-strip"><span>Save your hands across devices</span><a class="button button-muted" href="${accountLink('signin')}">Sign in with ChatGPT</a></div>`;
+  if (!user) return `<div class="account-strip"><span>Save your hands across devices</span><a class="button button-muted" href="${accountLink('signin')}" target="_top">Sign in with ChatGPT</a></div>`;
   return `<div class="account-strip">
     <div>
       <strong>${safe(user.name || 'Your account')}</strong>
@@ -44,7 +44,7 @@ export function renderAccountPanel({ account, guestHands = 0, hasPending = false
       ${loadError ? '<button type="button" class="button button-muted" data-command="retry-account-load">Try again</button>' : ''}
       ${!loadError && guestHands ? `<button type="button" class="button button-muted" data-command="save-guest-hands" ${saving || hasPending ? 'disabled' : ''}>Save ${guestHands} browser hand${guestHands === 1 ? '' : 's'}</button>` : ''}
       ${!saving && (hasPending || preferencesPending) ? '<button type="button" class="button button-muted" data-command="retry-account-save">Retry saving</button>' : ''}
-      ${saving ? '' : `<a class="button button-ghost" href="${accountLink('signout')}">Sign out</a>`}
+      ${saving ? '' : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
     </div>
   </div>`;
 }
