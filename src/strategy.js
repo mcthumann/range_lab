@@ -656,7 +656,10 @@ export function calculateExploitStrategy(state, baseResult, profileId = state?.o
   const pot = Math.max(0.5, state?.pot ?? 1.5);
   const toCall = Math.max(0, state?.toCall ?? 0);
   const facing = toCall > 0;
-  const equity = Number.isFinite(baseResult.equity) ? baseResult.equity : 50;
+  // An exact solve's equity is against the hands that reach this decision (a bet's range), which is
+  // what a call or raise is up against; the engine's equity is against the whole range.
+  const solvedEquity = baseResult.exact && Number.isFinite(baseResult.solverMeta?.equity) ? baseResult.solverMeta.equity : null;
+  const equity = solvedEquity ?? (Number.isFinite(baseResult.equity) ? baseResult.equity : 50);
   const potOdds = Number.isFinite(baseResult.potOdds) ? baseResult.potOdds : (facing ? (toCall / (pot + toCall)) * 100 : 0);
   const isWager = (id) => !['fold', 'check', 'call'].includes(id);
 
@@ -676,8 +679,10 @@ export function calculateExploitStrategy(state, baseResult, profileId = state?.o
       }
     } else if (profileId === 'nit') {
       if (facing) {
-        if (a.id === 'call') dEv = equity >= 68 ? 0.01 * pot : -0.10 * pot;
-        else if (isWager(a.id)) dEv = equity >= 76 ? 0.05 * pot : -0.12 * pot;
+        // A nit's bet is mostly value: their real range is stronger than the modeled one, so calls
+        // need a big cushion and raises get called mainly by better hands. Only near-nuts raise.
+        if (a.id === 'call') dEv = equity >= potOdds + 40 ? 0 : equity >= potOdds + 20 ? -0.04 * pot : -0.10 * pot;
+        else if (isWager(a.id)) dEv = equity >= 95 ? 0.03 * pot : -0.12 * pot;
       } else if (isWager(a.id)) {
         if (equity < 55) dEv = (a.id === 'bet-small' || a.id === 'raise' ? 0.08 : 0.03) * pot;
         else dEv = (a.id === 'bet-small' ? 0.04 : -0.03) * pot;
@@ -736,12 +741,16 @@ export function calculateExploitStrategy(state, baseResult, profileId = state?.o
     ev: roundBB(a.ev + (evDeltas.get(a.id) ?? 0)),
   }));
   const maxEv = Math.max(...shifted.map((a) => a.ev));
-  const scale = Math.max(0.08, pot * 0.06);
-  const rawWeights = shifted.map((a) => {
-    const baseW = Math.max(a.ev >= maxEv - 0.03 ? 30 : 6, a.frequency);
-    const boost = Math.exp((a.ev - maxEv) / scale);
-    return baseW * boost;
-  });
+  const scale = Math.max(0.08, pot * 0.03);
+  // Frequencies follow the shifted EVs; the baseline mix only breaks near-ties. A lower-EV play
+  // never gets more weight than a higher-EV one (so the best exploit size is also the most played).
+  const prior = (a) => 0.75 + Math.min(100, Math.max(0, a.frequency)) / 200;
+  const rawWeights = shifted.map((a) => Math.exp((a.ev - maxEv) / scale) * prior(a));
+  const byEv = shifted.map((a, i) => i).sort((i, j) => shifted[j].ev - shifted[i].ev);
+  for (let k = 1; k < byEv.length; k += 1) {
+    const [hi, lo] = [byEv[k - 1], byEv[k]];
+    if (shifted[lo].ev < shifted[hi].ev && rawWeights[lo] >= rawWeights[hi]) rawWeights[lo] = rawWeights[hi] * 0.9;
+  }
   const wSum = rawWeights.reduce((s, w) => s + w, 0) || 1;
   const actions = shifted.map((a, i) => ({
     ...a,
