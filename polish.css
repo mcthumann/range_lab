@@ -1496,7 +1496,7 @@ html, body {
     display: flex !important;
     flex-direction: column !important;
     gap: 0 !important;
-    padding: calc(2px + env(safe-area-inset-top)) 4px calc(48px + env(safe-area-inset-bottom)) !important;
+    padding: calc(4px + env(safe-area-inset-top)) 6px calc(56px + env(safe-area-inset-bottom)) !important;
   }
 
   /* Float header action pills in the top-right corner over the empty space outside the oval curve;
@@ -1532,11 +1532,11 @@ html, body {
 
   #app .workspace:has(> .training-grid) > .room-header .heading-actions .button,
   #app .workspace:has(> .training-grid) > .room-header .header-actions .btn {
-    min-height: 26px !important;
-    padding: 2px 7px !important;
-    font-size: 0.68rem !important;
-    border-radius: 7px !important;
-    background: rgba(18, 14, 30, 0.76) !important;
+    min-height: 28px !important;
+    padding: 3px 8px !important;
+    font-size: 0.72rem !important;
+    border-radius: 8px !important;
+    background: rgba(18, 14, 30, 0.78) !important;
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
   }
@@ -1584,7 +1584,7 @@ html, body {
     align-items: stretch !important;
     justify-content: flex-start !important;
     gap: 0 !important;
-    padding: 0 !important;
+    padding: 0 0 10px !important;
     background: transparent !important;
     border: 0 !important;
     box-shadow: none !important;
@@ -1593,10 +1593,10 @@ html, body {
   /* Lock #table-host and .poker-table to a fixed viewport-derived height so the table NEVER
      shifts or resizes as street history tiles, Range question buttons, or bet options appear */
   #app .table-shell > #table-host {
-    flex: 0 0 calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
-    height: calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    flex: 0 0 calc(100dvh - 178px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    height: calc(100dvh - 178px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
     min-height: 300px !important;
-    max-height: calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    max-height: calc(100dvh - 178px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
     width: 100% !important;
     max-width: none !important;
     display: flex !important;
@@ -1617,7 +1617,7 @@ html, body {
   }
 
   #app .poker-table .rail {
-    inset: 5.5% 9.5% 7% !important;
+    inset: 6% 9.5% 7.5% !important;
     padding: 8px !important;
     border-radius: 999px !important;
   }
@@ -1633,101 +1633,122 @@ html, body {
     right: 2% !important;
   }
 
-  /* Center board & pot inside the tall vertical felt */
+  /* Center board & pot inside the tall vertical felt — slightly larger cards & pot pill for easy reading */
   #app .poker-table .table-center {
     top: 47.5% !important;
-    width: 74% !important;
-    gap: 4px !important;
+    width: 82% !important;
+    gap: 6px !important;
   }
 
   #app .poker-table .board-row {
-    gap: 3px !important;
-    min-height: 46px !important;
+    gap: 4px !important;
+    min-height: 54px !important;
   }
 
+  #app .poker-table .pc-board,
   #app .poker-table .board-row .playing-card {
-    width: 34px !important;
-    height: 47px !important;
+    width: 39px !important;
+    height: 54px !important;
+    font-size: 0.9rem !important;
+    border-radius: 6px !important;
+  }
+
+  #app .poker-table .pc-lg {
+    width: 44px !important;
+    height: 61px !important;
+    font-size: 1rem !important;
+    border-radius: 7px !important;
+  }
+
+  #app .poker-table .pc-sm {
+    width: 22px !important;
+    height: 30px !important;
   }
 
   #app .poker-table .pot-pill {
-    padding: 2px 9px !important;
-    font-size: 0.74rem !important;
+    padding: 4px 12px !important;
+    font-size: 0.84rem !important;
   }
 
   #app .poker-table .table-caption {
-    font-size: 0.68rem !important;
-    line-height: 1.15 !important;
+    font-size: 0.75rem !important;
+    line-height: 1.2 !important;
   }
 
-  /* Seat positioning and compact plates around the tall vertical stadium */
+  /* Larger, easier-to-read seat plates, position badges, and stack amounts */
   #app .poker-table .seat {
-    width: 68px !important;
+    width: 76px !important;
+  }
+
+  #app .poker-table .seat .seat-plate {
+    width: 72px !important;
+    padding: 5px 6px 6px !important;
+    border-radius: 10px !important;
   }
 
   #app .poker-table .seat.is-hero {
-    width: 114px !important;
+    width: 126px !important;
   }
 
-  /* Keep bet chips tucked comfortably inside the vertical oval without hitting the board */
-  #app .poker-table .seat-bet {
-    transform: translate(-50%, -50%) scale(0.92) !important;
+  #app .poker-table .seat.is-hero .seat-plate {
+    width: 96px !important;
+    padding: 6px 9px 7px !important;
   }
 
-  /* Ultra-compact action trail & street status strip in a fixed bottom tray so adding streets
-     or changing bet options never pushes or resizes the table */
+  #app .poker-table .seat-pos {
+    font-size: 0.76rem !important;
+  }
+
+  #app .poker-table .seat-stack {
+    font-size: 0.74rem !important;
+  }
+
+  #app .poker-table .seat-plate .seat-badge {
+    font-size: 0.68rem !important;
+    padding: 1px 7px !important;
+  }
+
+  /* Keep bet chips clear and readable */
+  #app .poker-table .seat-bet,
+  #app .poker-table .bet-stack {
+    font-size: 0.78rem !important;
+  }
+
+  /* Status strip between the table and the lifted decision buttons */
   #app .table-status {
     flex: 1 1 0 !important;
     min-height: 0 !important;
     width: 100% !important;
-    padding: 0 4px !important;
-    gap: 2px 6px !important;
-    align-content: flex-start !important;
-    overflow-y: auto !important;
-    scrollbar-width: none !important;
+    padding: 4px 8px !important;
+    gap: 4px 10px !important;
+    align-items: center !important;
+    align-content: center !important;
+    justify-content: center !important;
+    overflow: visible !important;
   }
 
-  #app .table-status::-webkit-scrollbar {
-    display: none !important;
+  #app .table-status .ticker {
+    font-size: 0.82rem !important;
+    font-weight: 600 !important;
   }
 
   #app .table-status .metrics {
-    font-size: 0.66rem !important;
-    line-height: 1.1 !important;
+    font-size: 0.76rem !important;
+    line-height: 1.2 !important;
   }
 
-  #app .action-trail {
-    gap: 2px !important;
+  #app .table-status .history-handle {
+    padding: 5px 12px !important;
+    font-size: 0.78rem !important;
   }
 
-  #app .at-row {
-    font-size: 0.65rem !important;
-    gap: 3px !important;
-  }
-
-  #app .action-trail .ls-tile {
-    min-width: 28px !important;
-    padding: 1px 4px 2px !important;
-  }
-
-  #app .action-trail .ls-tile b {
-    font-size: 0.74rem !important;
-  }
-
-  #app .at-status {
-    margin-top: 0 !important;
-    padding: 1px 8px !important;
-    font-size: 0.68rem !important;
-  }
-
-  /* Fixed-height decision bar at the bottom of the non-scrolling viewport so the action buttons
-     never jump up or down between dealing, range questions, and bet/raise options */
+  /* Comfortable, lifted, well-spread decision bar with generous breathing room above the bottom nav */
   #app .table-shell > #action-host,
   #app .decision-bar {
-    flex: 0 0 46px !important;
-    height: 46px !important;
-    min-height: 46px !important;
-    max-height: 46px !important;
+    flex: 0 0 60px !important;
+    height: 60px !important;
+    min-height: 60px !important;
+    max-height: 60px !important;
     width: 100% !important;
     display: flex !important;
     align-items: center !important;
@@ -1735,24 +1756,29 @@ html, body {
   }
 
   #app .decision-bar {
-    padding: 2px 2px !important;
-    gap: 4px !important;
+    padding: 4px 10px 8px !important;
+    gap: 8px !important;
   }
 
   #app .decision-buttons,
   #app .action-buttons {
     display: grid !important;
-    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)) !important;
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)) !important;
     width: 100% !important;
-    gap: 5px !important;
+    gap: 9px !important;
   }
 
   #app .decision-buttons .act,
   #app .action-buttons .action-btn {
-    min-height: 40px !important;
-    max-height: 42px !important;
-    padding: 3px 6px !important;
-    font-size: 0.78rem !important;
+    min-height: 48px !important;
+    max-height: 50px !important;
+    padding: 6px 8px !important;
+    font-size: 0.88rem !important;
+    border-radius: 12px !important;
+  }
+
+  #app .decision-buttons .act small {
+    font-size: 0.74rem !important;
   }
 
   #app .sizing-strip {
