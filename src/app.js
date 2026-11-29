@@ -102,7 +102,7 @@ function readSettings() {
 function saveSettings() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode,
+      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode, dealMode: S.dealMode,
       ...S.questions,
     }));
   } catch { /* storage unavailable */ }
@@ -122,6 +122,8 @@ const S = {
   showSeatTags: saved.showSeatTags ?? true,
   fourColorDeck: Boolean(saved.fourColorDeck),
   exploitMode: Boolean(saved.exploitMode),
+  // Full-hand room deals: 'playable' (your first decision is not a fold) or 'random' (any deal).
+  dealMode: saved.dealMode === 'random' ? 'random' : 'playable',
   mistakeBank: readStoredJson(STORAGE_MISTAKES_KEY, []),
   // Pre-act question types (pre-act-questions.js), each on unless switched off in Settings.
   questions: Object.fromEntries(QUESTION_TYPES.map((t) => [t.id, saved[t.id] !== false])),
@@ -446,6 +448,15 @@ function profileFor(position) {
   return PROFILE_IDS.includes(S.profiles[position]) ? S.profiles[position] : 'gto';
 }
 
+/** True when, on a throwaway copy of the deal, the strategy's leading action at your first decision is not a fold. */
+function playableDeal(options) {
+  const probe = newHand(options);
+  advanceFrames(probe);
+  if (probe.complete || !heroToAct(probe)) return false;
+  const result = calculateStrategy(toSpot(probe, 'hand'));
+  return result.actions.reduce((a, b) => (b.frequency > a.frequency ? b : a)).id !== 'fold';
+}
+
 /** Plays a throwaway copy of the deal with the hero taking the leading action each time; true if it sees a flop. */
 function reachesFlop(options) {
   const probe = newHand(options);
@@ -470,7 +481,9 @@ function dealFor(room) {
   // is so tight that nothing reaches the flop, let the opponents call more often preflop.
   const started = performance.now();
   const looseProfiles = Object.fromEntries(Object.keys(profiles).map((p) => [p, 'station']));
-  const wantFlop = room === 'hand' && Math.random() < 5 / 6;
+  // Full hands: 'random' deals anything; 'playable' deals only hands you play at your first decision.
+  const playable = room === 'hand' && S.dealMode !== 'random';
+  const wantFlop = playable && Math.random() < 5 / 6;
   for (let attempt = 0; attempt < 4000; attempt += 1) {
     const late = performance.now() - started > 300;
     if (late && room === 'preflop') break;
@@ -478,8 +491,9 @@ function dealFor(room) {
     const seed = Math.floor(Math.random() * 2 ** 32);
     // Full-hand room: with correct play most deals end preflop (you fold, or everyone folds to
     // your raise), which feels like the preflop drill. Five deals in six are ones where playing
-    // the leading action reaches the flop; the sixth is any deal, so preflop folds still come up.
+    // the leading action reaches the flop; the sixth is any playable deal (it may still end preflop).
     if (wantFlop && !late && !reachesFlop({ ...base, seed })) continue;
+    if (playable && !wantFlop && !late && !playableDeal({ ...base, seed })) continue;
     const hand = newHand({ ...base, seed, profiles: late ? looseProfiles : profiles, stopAfter: room === 'preflop' ? 'preflop' : null });
     if (late) for (const seat of hand.seats) if (!seat.isHero) seat.profile = profiles[seat.position] ?? 'gto';
     const frames = advanceFrames(hand);
@@ -1768,6 +1782,10 @@ function settingsDialog() {
           <label class="explorer-field"><span>Speed</span><select data-setting="speed">
             ${[[800, 'Slow'], [480, 'Normal'], [240, 'Fast'], [0, 'Instant']].map(([v, l]) => `<option value="${v}" ${replaySpeed() === v ? 'selected' : ''}>${l}</option>`).join('')}
           </select></label>
+          <label class="explorer-field settings-deal-mode"><span>Full-hand deals</span><select data-setting="dealMode">
+            <option value="playable" ${S.dealMode !== 'random' ? 'selected' : ''}>Playable hands only</option>
+            <option value="random" ${S.dealMode === 'random' ? 'selected' : ''}>Fully random (folds included)</option>
+          </select></label>
         </div>
         <label class="settings-checkbox"><input type="checkbox" data-setting="fourColorDeck" ${S.fourColorDeck ? 'checked' : ''}><span>4-color deck (blue ♦, green ♣)</span></label>
         <label class="settings-checkbox"><input type="checkbox" data-setting="exploitMode" ${S.exploitMode ? 'checked' : ''}><span>Grade against opponent’s style (Exploitative mode)</span></label>
@@ -2289,6 +2307,7 @@ function onChange(event) {
       saveSettings();
     }
     if (key === 'showSeatTags' && t instanceof HTMLInputElement) { S.showSeatTags = t.checked; saveSettings(); render({ animate: false }); }
+    if (key === 'dealMode') { S.dealMode = t.value === 'random' ? 'random' : 'playable'; saveSettings(); if (S.mode === 'hand') startHand(); else render({ animate: false }); }
     if (key === 'fourColorDeck' && t instanceof HTMLInputElement) { S.fourColorDeck = t.checked; saveSettings(); render({ animate: false }); }
     if (key === 'exploitMode' && t instanceof HTMLInputElement) {
       S.exploitMode = t.checked;
