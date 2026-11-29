@@ -2010,7 +2010,15 @@ function explanationHtml(result) {
     const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null, reasoning });
     return insight ? { heading: insight.heading, html: insightHtml(insight) } : null;
   };
-  if (need.show || result?.exploit) return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor, insight: write(true) });
+  // An exploit note alone is no reason to explain a spot: only when it changes the play.
+  if (need.show || result?.exploit?.flipped) {
+    const full = write(true);
+    // Nothing specific to say about a pick that was fine: the verdict and the mix bar are enough.
+    if (!full && f?.tone && f.tone !== 'miss') return '';
+    return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor, insight: full });
+  }
+  // An easy spot played right gets no note, unless one reason is sharp enough to be worth a line
+  // (a thin call, a mistake that is easy to make).
   if (f?.tone === 'good') {
     const brief = write(false, true);
     return brief ? coachingPanel(result, S.coachStatus, { compact: true, insight: brief }) : '';

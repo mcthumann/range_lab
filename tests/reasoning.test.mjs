@@ -57,17 +57,19 @@ test('turn probe: K♥Q♥ raises because of the heart draw, K♠Q♠ only calls
   const line = reasoning.lines.find((l) => l.startsWith('K♠Q♠'));
   assert.match(line, /without the heart flush draw, calls every time/);
   assert.match(line, /heart flush draw is what lets K♥Q♥ raise/);
-  const out = decisionInsight({ spot, result, reasoning }).paragraphs.map(text).join(' ');
-  assert.match(out, /Calling and raising are worth almost the same here \(4\.92 BB and 4\.87 BB\)/);
+  const insight = decisionInsight({ spot, result, reasoning });
+  assert.match(text(insight.key), /^K♠Q♠, the same hand without the heart flush draw/);
+  const out = insight.paragraphs.map(text).join(' ');
+  assert.match(out, /Calling and raising are worth the same here \(4\.92 BB and 4\.87 BB\)/);
 });
 
 test('river: a missed draw bluffs because it has no showdown value, and the bluff break-even is given', async () => {
   const spot = { ...createSpot('river-thin-value'), heroCards: ['Js', 'Ts'], board: ['Qd', '7s', '2c', '9s', '3c'] };
   const { result, reasoning } = await reasoned(spot);
-  const out = decisionInsight({ spot, result, reasoning, chosen: result.actions.find((a) => a.id === 'check') }).paragraphs.map(text).join(' ');
+  const insight = decisionInsight({ spot, result, reasoning, chosen: result.actions.find((a) => a.id === 'check') });
+  const out = [insight.key, ...insight.paragraphs].map(text).join(' ');
   assert.match(out, /has more showdown value and checks every time/);
   assert.match(out, /only has to make them fold 43% of the time/);
-  assert.match(out, /checking is worth 1\.12 BB and a big bet 2\.61 BB, so it gives up about 1\.49 BB/);
 });
 
 test('river bluff-catch: JJ is near the bottom of the hands that call', async () => {

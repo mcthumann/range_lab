@@ -88,6 +88,10 @@ export function comboFeatures(cards, board) {
   const blocker = flushSuit && made.category !== 5 ? cards.filter((c) => c[1] === flushSuit).sort((a, b) => rv(b) - rv(a))[0] ?? null : null;
   return {
     kind: handKind(cards, board),
+    // The rank that makes your pair (a pocket pair, or the hole card that pairs the board): two hands
+    // with the same pair rank differ only by kicker or suits, so a comparison changes one thing.
+    pairRank: cards[0][0] === cards[1][0] ? cards[0][0]
+      : cards.filter((c) => board.some((b) => b[0] === c[0])).map((c) => c[0]).sort((a, b) => RANKS.indexOf(b) - RANKS.indexOf(a))[0] ?? null,
     score: made.score,
     category: made.category,
     flushDraw: Boolean(drawSuit) && made.category < 5,
@@ -243,11 +247,14 @@ export function contrastLines({ spot, result, neighbors, oppCombos = null }) {
       const [has, lacks] = withDraw === 'mine' ? [m, f] : [f, m];
       // Name only the draw that differs (both may share a gutshot).
       const draw = drawName({ ...has, flushDraw: has.flushDraw && !lacks.flushDraw, straight: has.straight !== lacks.straight ? has.straight : null }) || 'draw';
-      const same = f.kind === m.kind ? `the same ${m.kind === 'top pair' ? 'top pair' : 'hand'}` : `a hand of the same strength`;
+      // Only a like-for-like hand isolates the draw: the same class, or the same pair with another kicker.
+      const sameClass = classOf(n.cards) === classOf(mine.cards);
+      if (!sameClass && !(f.kind === m.kind && f.pairRank && f.pairRank === m.pairRank)) continue;
+      const same = sameClass ? 'the same hand' : `the same ${m.kind === 'top pair' ? 'top pair' : m.kind === 'overpairs' ? 'overpair' : 'pair'}`;
       if (withDraw === 'mine') {
         say(n, `${name}, ${same} without the ${draw}, ${theirs}. The ${draw} is what ${myAgg > nAgg ? `lets ${myName} ${aggressiveVerb(spot) === 'raises' ? 'raise' : 'bet'}: it still has outs when called` : `changes the play`}.`, 'draw');
       } else {
-        say(n, `${name}, ${same} with a ${draw}, ${theirs}. Without that draw, ${myName} ${nAgg > myAgg ? `has less to gain from ${facing ? 'raising' : 'betting'}` : 'plays differently'}.`, 'draw');
+        say(n, `${name}, ${same} with ${/^[aeiou]/.test(draw) ? 'an' : 'a'} ${draw}, ${theirs}. Without that draw, ${myName} ${nAgg > myAgg ? `has less to gain from ${facing ? 'raising' : 'betting'}` : 'plays differently'}.`, 'draw');
       }
       continue;
     }
@@ -267,12 +274,10 @@ export function contrastLines({ spot, result, neighbors, oppCombos = null }) {
         say(n, `${myName} is near the bottom of the hands that call: ${name}${eq}, a little weaker, already ${theirs}.`, 'threshold');
       } else if (!facing && m.kind === 'no pair' && myLead === 'aggressive' && nLead === 'check') {
         say(n, `${name}${eq} has more showdown value and ${theirs}: it wins often enough without betting. ${myName} almost never wins at showdown, so betting is how it wins the pot.`, 'showdown');
-      } else if (!facing && myLead === 'aggressive' && nLead === 'check' && weaker) {
+      } else if (!facing && myLead === 'aggressive' && nLead === 'check' && weaker && f.pairRank && f.pairRank === m.pairRank) {
         say(n, `${name}${eq}, the same kind of hand with a weaker kicker, ${theirs}. Your kicker is what makes the bet: it still beats enough of the hands that call.`, 'kicker');
-      } else if (!facing && myLead === 'check' && nLead === 'aggressive' && !weaker) {
-        say(n, `${name}${eq}, a stronger hand of the same kind, ${theirs}. ${myName} is just below the hands that can bet for value here.`, 'kicker');
-      } else if (myLead !== nLead) {
-        say(n, `${name}${eq}, ${weaker ? 'a little weaker' : 'a little stronger'}, ${theirs}.`, 'other');
+      } else if (!facing && myLead === 'check' && nLead === 'aggressive' && !weaker && f.pairRank && f.pairRank === m.pairRank) {
+        say(n, `${name}${eq}, the same pair with a better kicker, ${theirs}. ${myName} is just below the hands that can bet for value here.`, 'kicker');
       }
       continue;
     }
@@ -359,4 +364,85 @@ export function createReasoner({ solve, max = { river: 6, turn: 3 }, onReady = n
     return null;
   }
   return { get, cache };
+}
+
+/**
+ * What the last card changed, in one sentence, when it changed something that matters: a third card
+ * of a suit (flushes now possible), a card that makes straights possible, a card that pairs the
+ * board, or an overcard to your pair. Says whether it helped or hurt you. '' on the flop or when
+ * the card changed nothing worth naming.
+ */
+export function boardChangeLine(spot) {
+  const board = spot.board ?? [];
+  const hero = spot.heroCards ?? [];
+  if (board.length < 4 || hero.length !== 2) return '';
+  const card = board[board.length - 1];
+  const before = board.slice(0, -1);
+  const name = cardText(card);
+  const suitOf = (cards, s) => cards.filter((c) => c[1] === s).length;
+  const madeBefore = evaluateHand([...hero, ...before]).category;
+  const madeNow = evaluateHand([...hero, ...board]).category;
+  // A third (or fourth) card of a suit.
+  const s = card[1];
+  if (suitOf(board, s) >= 3 && suitOf(before, s) === suitOf(board, s) - 1) {
+    const suitWord = { s: 'spade', h: 'heart', d: 'diamond', c: 'club' }[s];
+    if (madeNow === 5 && madeBefore < 5) return `The ${name} completes your flush.`;
+    const mine = hero.filter((c) => c[1] === s);
+    const note = madeNow >= 5 ? '' : mine.length
+      ? ` You hold the ${cardText(mine.sort((a, b) => rv(b) - rv(a))[0])}, so some of their flushes are blocked.`
+      : ' You have no card of that suit.';
+    return `The ${name} puts ${suitOf(board, s) === 3 ? 'a third' : 'a fourth'} ${suitWord} on the board, so flushes are now possible.${note}`;
+  }
+  // Straights that two cards can make, before and after.
+  const straightPairs = (b) => {
+    let n = 0;
+    for (let i = 0; i < 13; i += 1) for (let j = i; j < 13; j += 1) {
+      const probe = [`${RANKS[i]}x`, `${RANKS[j]}y`];
+      const ranks = new Set([...b.map(rv), ...probe.map(rv)]);
+      if (ranks.has(14)) ranks.add(1);
+      for (let low = 1; low <= 10; low += 1) if ([0, 1, 2, 3, 4].every((k) => ranks.has(low + k))) { n += 1; break; }
+    }
+    return n;
+  };
+  if (madeNow === 4 && madeBefore < 4) return `The ${name} gives you a straight.`;
+  if (madeNow < 4 && straightPairs(board) > straightPairs(before) + 1 && straightPairs(before) <= 1) {
+    return `The ${name} makes straights possible for the first time.`;
+  }
+  // A pair on the board.
+  if (before.some((c) => c[0] === card[0])) {
+    if (madeNow >= 6 && madeBefore < 6) return `The ${name} pairs the board and gives you a full house.`;
+    if (hero.some((c) => c[0] === card[0])) return `The ${name} pairs the board and gives you trips.`;
+    return `The ${name} pairs the board: trips and full houses are now possible, and two pair is worth less.`;
+  }
+  // An overcard to your pair.
+  const mine = comboFeatures(hero, before);
+  if (mine.pairRank && rv(card) > rv(`${mine.pairRank}x`) && ['top pair', 'overpairs'].includes(mine.kind)) {
+    return `The ${name} is an overcard to your ${mine.kind === 'overpairs' ? 'overpair' : 'pair'}: hands with a ${card[0] === 'T' ? '10' : card[0]} now beat you.`;
+  }
+  return '';
+}
+
+/**
+ * Preflop, first in: is the hand inside this position's opening range, and how wide is that range?
+ * From the app's own opening chart (rangeMatrix for the hero's position and profile).
+ */
+export function openRangeLine(spot) {
+  const hero = spot.heroCards ?? [];
+  if (hero.length !== 2) return '';
+  const mine = classOf(hero);
+  let total = 0;
+  let weight = 0;
+  for (const row of rangeMatrix(spot.heroRange ?? 'balanced', spot.heroPosition, spot.heroRangeWeights ?? {}, spot.players)) {
+    for (const cell of row) {
+      const combos = cell.hand.length === 2 ? 6 : cell.hand[2] === 's' ? 4 : 12;
+      total += combos * cell.weight;
+      if (cell.hand === mine) weight = cell.weight;
+    }
+  }
+  const width = Math.round((total / 1326) * 100);
+  const name = comboText(hero);
+  const pos = spot.heroPosition ? `the ${spot.heroPosition}` : 'this seat';
+  if (weight >= 0.9) return `${name} is a standard open: ${pos} opens about ${width}% of hands, and this one is well inside that range.`;
+  if (weight >= 0.15) return `${name} is at the edge of ${pos}'s opening range (about ${width}% of hands), so it is opened only some of the time.`;
+  return `${name} is outside ${pos}'s opening range: ${pos} opens about ${width}% of hands, and this one is not among them.`;
 }

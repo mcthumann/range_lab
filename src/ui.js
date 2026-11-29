@@ -267,8 +267,14 @@ export function coachingPanel(result, status, { read = null, compact = false, re
   const drivers = decisionFactors(result.factors, recommendation.id);
   // insight (insight.js): the plain-English write-up replaces the deciding-factor card and takeaway;
   // the range read bar stays under it as the picture of the same numbers.
+  // With a write-up, its key line stays visible. The range bar, what drove it, and an exploit note
+  // that did not change the play go behind its "Why?" with the rest of the reasons.
+  const extra = `${result.exploit?.flipped ? '' : exploitHtml}${read ? readBlock(read) : ''}${drivers ? `<div class="coach-factors is-drivers"><div class="factor-heading">What drove it</div>${drivers}</div>` : ''}`;
+  const insightBody = insight
+    ? insight.html.replace('<!--more-->', extra).replace(/<details class="insight-more"><summary>Why\?<\/summary><div class="insight-more-body"><\/div><\/details>/, '')
+    : '';
   const body = insight
-    ? `<div class="action-reasons has-insight">${exploitHtml}${insight.html}${read ? readBlock(read) : ''}</div>`
+    ? `<div class="action-reasons has-insight">${result.exploit?.flipped ? exploitHtml : ''}${insightBody}</div>`
     : status === 'ready' ? actionReasons(recommendation, result.takeaway) + exploitHtml
     : `<div class="action-reasons">
       <strong>${actionLabel(recommendation)}</strong>
@@ -285,7 +291,7 @@ export function coachingPanel(result, status, { read = null, compact = false, re
       ${status === 'error' ? '<p class="coach-error" role="status">Live coaching is unavailable. Showing the built-in analysis.</p>' : ''}
       ${body}
       ${insight && status === 'ready' && result.summary ? `<details class="coach-factors"><summary class="factor-heading">AI coach note</summary><p>${safe(result.summary)}</p></details>` : ''}
-      ${drivers ? `<div class="coach-factors is-drivers"><div class="factor-heading">What drove it</div>${drivers}</div>` : ''}
+      ${drivers && !insight ? `<div class="coach-factors is-drivers"><div class="factor-heading">What drove it</div>${drivers}</div>` : ''}
     </div>
   </section>`;
 }

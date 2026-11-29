@@ -5,6 +5,7 @@
 import { safe } from './ui.js';
 import { decidingFactor, handKind, relativeKinds } from './hand-read.js';
 import { getBoardTexture } from './game.js';
+import { boardChangeLine, openRangeLine } from './reasoning.js';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]] ?? ''}`;
@@ -85,14 +86,7 @@ function handPhrase(spot) {
 
 const kinds = (part, fallback, side = '', heroKind = '') => (part?.kinds?.length ? list(relativeKinds(part.kinds, side, heroKind)) : fallback);
 
-/** The equity-versus-price sentence, when equity was measured. Before the river it is a benchmark. */
-function priceLine({ need, equity, closes, solved }) {
-  if (need == null || equity == null) return '';
-  const later = closes ? '' : ' More betting can follow, so the price is a benchmark for reaching showdown.';
-  return solved
-    ? `You have about ${equity}% equity against the hands that take this line; the pot odds ask for ${need}%.${later}`
-    : `You have about ${equity}% equity against the ${need}% the pot odds ask for.${later}`;
-}
+
 
 /** Shares by kind of play: two bet sizes are one decision to bet, split across sizes. */
 function kindShares(actions) {
@@ -112,105 +106,165 @@ function sizeName(action, spot) {
 }
 const kindKey = (id) => (AGGRESSIVE.has(kindOf(id)) ? 'aggressive' : kindOf(id));
 
-function actionTradeoff(kind, spot) {
-  const [first, second] = spot.heroCards ?? [];
-  const pocketPair = spot.street === 'preflop' && first && second && first[0] === second[0];
-  const suitedAce = spot.street === 'preflop' && first && second && first[1] === second[1] && (first[0] === 'A' || second[0] === 'A');
-  if (kind === 'call') {
-    if (pocketPair) return 'Calling plays this pocket pair for the current price, with a chance to flop a set.';
-    if (suitedAce) return 'Calling takes the suited ace to the flop at the current price. It can pick up a draw to the nut flush.';
-    return 'Calling keeps the hands that made the wager in the pot at the current price.';
-  }
-  if (kind === 'fold') return 'Folding saves the chips needed to continue against the range taking this line.';
-  if (kind === 'check') return spot.street === 'river'
-    ? 'Checking gives you a chance to show down at the current pot size.'
-    : 'Checking keeps the pot smaller while there are still cards to come.';
-  if (kind === 'shove') return spot.effectiveStack <= spot.pot
-    ? 'With at most a pot-sized stack left, moving all-in puts the whole decision on this street.'
-    : 'Going all-in puts the decision on the opponent now and takes later betting out of play.';
-  return 'A wager can win the pot immediately or build it when worse hands continue.';
-}
 
 /**
- * Why the leading action is right here. Claims stay to what is known: the hand, the spot, the
- * opponent's range as it reached this decision, the measured price, and the tested factor.
- * Nothing about which hands would call or fold to a raise (there is no response data for that).
+ * The reasons for a decision as tagged sentences, each with a weight: how much it explains this
+ * spot rather than any spot. The heaviest one becomes the key line shown under the verdict; the
+ * others go behind "Why?". Generic filler ("a bigger pot helps", "betting puts the decision on
+ * them") is not written at all: every sentence names something about this hand, board or price.
  */
-function whyBest(best, second, { spot, result, read, nums, opp }) {
+function reasonPool(best, ctx, { reasoning = null, other = null, accepted = false, sized = null, tone = null } = {}) {
+  const { spot, result, read, nums, opp } = ctx;
+  const pool = [];
+  const add = (text, weight, tag) => { if (text) pool.push({ text, weight, tag }); };
   const kind = kindOf(best.id);
   const priced = nums.equity != null && nums.need != null;
   const conflicts = priced && nums.closes && ((kind === 'call' && nums.equity < nums.need) || (kind === 'fold' && nums.equity > nums.need));
-  // How clear the play is counts every size of it: 59% big bet + 36% small bet is a 95% bet.
+  // What the play is: first behind "Why?", and the key line only when nothing else explains it.
   const share = kindShares(result.actions ?? [best]).get(kindKey(best.id)) ?? best.frequency;
   const clear = share >= 90 ? 'a clear' : share >= 60 ? 'mostly a' : 'a close';
   const hand = `${handPhrase(spot)} ${situation(spot, opp)}`;
-  const out = [conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}.` : `${hand} is ${clear} ${NOUN[kind]}.`];
-  if (conflicts) out.push('At this price, the equity estimate and the strategy recommendation point in different directions.');
-  const who = opp ? `${opp}'s range` : 'their range';
+  add(conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}, even though the equity is just short of the price.` : `${hand} is ${clear} ${NOUN[kind]}.`, 1, 'what');
+
+  // Where you stand against their range (the bar under the text shows the same split).
   if (read) {
-    const parts = [];
+    const who = opp ? `${opp}'s range` : 'their range';
     const mineKind = (spot.board ?? []).length >= 3 && (spot.heroCards ?? []).length === 2 ? handKind(spot.heroCards, spot.board) : '';
+    const parts = [];
     if (read.ahead.share >= 0.05) parts.push(`ahead of ${pct(read.ahead.share)} of ${who}${read.ahead.kinds.length ? ` (mostly ${kinds(read.ahead, '', 'ahead', mineKind)})` : ''}`);
     if (read.behind.share >= 0.05) parts.push(`behind ${pct(read.behind.share)}${read.behind.kinds.length ? ` (mostly ${kinds(read.behind, '', 'behind', mineKind)})` : ''}`);
-    if (parts.length) out.push(`Right now you are ${parts.join(' and ')}.`);
-    // The read covers their whole range; a bet narrows it. Say so when the solve shows it matters.
+    if (parts.length) add(`You are ${parts.join(' and ')}.`, 5, 'read');
     if (nums.solved && nums.rangeEquity != null && (spot.toCall ?? 0) > 0 && nums.rangeEquity - nums.equity >= 15) {
-      out.push('That counts their whole range, but this bet comes mostly from the hands that beat you.');
+      add(`That is their whole range; this bet comes mostly from the hands that beat you, so you win only about ${nums.equity}% against it.`, 58, 'narrow');
     }
   }
-  const price = priceLine(nums);
-  if ((kind === 'call' || kind === 'fold') && price) {
-    out.push(price);
+
+  // The price, for calls and folds.
+  if ((kind === 'call' || kind === 'fold') && priced) {
     const margin = nums.equity - nums.need;
+    const against = nums.solved ? ' against the hands that bet' : '';
     if (nums.closes && !conflicts && Math.abs(margin) <= 3) {
-      out.push(kind === 'call'
-        ? `It is a thin call: your equity clears the price by only ${Math.max(1, Math.round(margin))} point${Math.round(margin) > 1 ? 's' : ''}, so a little less bluffing from them would make it a fold.`
-        : `It is a thin fold: your equity is only ${Math.max(1, Math.round(-margin))} point${Math.round(-margin) > 1 ? 's' : ''} short of the price.`);
-    } else if (nums.closes && !conflicts) out.push(kind === 'call'
-      ? 'The call ends the betting, so reaching that price is what matters against the modeled range.'
-      : 'The call ends the betting. Folding saves the chips you would have paid for this showdown.');
-  } else if (AGGRESSIVE.has(kind)) {
-    const draw = (spot.board ?? []).length >= 3 && handKind(spot.heroCards ?? [], spot.board) === 'draws';
-    if (draw) out.push('A bet with this draw can win the pot now if they fold and still has a way to improve when called.');
-    else if (read && read.ahead.share >= 0.5) {
-      const bets = (result.actions ?? []).filter((a) => a.id === 'bet-small' || a.id === 'bet-large');
-      const small = bets.find((a) => a.id === 'bet-small');
-      const large = bets.find((a) => a.id === 'bet-large');
-      out.push(result.exact && small && large && best.id === 'bet-small' && small.ev > large.ev
-        ? 'This is thin value: a small bet still gets called by enough worse hands, while a big one would fold most of them.'
-        : 'A bigger pot helps here when enough worse hands continue.');
+      add(kind === 'call'
+        ? `Thin call: you need ${nums.need}% and have about ${nums.equity}%${against}, so a little less bluffing from them would make it a fold.`
+        : `Thin fold: you need ${nums.need}% and have about ${nums.equity}%${against}.`, 80, 'thin');
+    } else if (nums.closes) {
+      add(`You need ${nums.need}% equity to call and have about ${nums.equity}%${against}.`, kind === 'fold' ? 52 : 40, 'price');
+    } else {
+      add(`You need ${nums.need}% equity at this price and have about ${nums.equity}%${against}, with more betting still to come.`, 30, 'price');
     }
-    else if (read && read.behind.share >= 0.5) out.push('A bet can earn its keep if it makes enough better hands fold.');
+  }
+
+  // Bets: a semi-bluff, thin value, or a bluff that needs folds.
+  const exact = Boolean(result?.exact);
+  if (AGGRESSIVE.has(kind)) {
+    const draw = (spot.board ?? []).length >= 3 && handKind(spot.heroCards ?? [], spot.board) === 'draws';
+    const small = (result.actions ?? []).find((a) => a.id === 'bet-small');
+    const large = (result.actions ?? []).find((a) => a.id === 'bet-large');
+    if (draw) add('A bet with this draw wins the pot when they fold and can still improve when called (a semi-bluff).', 30, 'semi');
+    else if (exact && read && read.ahead.share >= 0.5 && small && large && best.id === 'bet-small' && small.ev > large.ev) {
+      add('Thin value: a small bet still gets called by enough worse hands, while a big one would fold most of them.', 50, 'thin-value');
+    }
+    if (spot.street === 'river' && !(spot.toCall > 0) && exact && Number.isFinite(result.solverMeta?.equity) && result.solverMeta.equity <= 15 && best.size > 0) {
+      const need = Math.round((best.size / ((spot.pot ?? 0) + best.size)) * 100);
+      const bet = best.id === 'all-in' ? 'going all-in' : `a ${sizeName(best, spot)} bet`;
+      add(`Pure bluff: you almost never win at showdown, and ${bet} only has to make them fold ${need}% of the time to break even (${BB(best.size)} to win ${BB(spot.pot)}).`, 62, 'bluff');
+    }
   } else if (kind === 'check' && read && read.behind.share >= 0.4) {
-    out.push('Much of their range beats you, so checking keeps the pot small on the way to showdown (pot control).');
+    add('Much of their range beats you, so checking keeps the pot small on the way to showdown (pot control).', 22, 'control');
   }
-  const factor = decidingFactor(result.factors, best.id);
-  if (factor?.lean?.reference) {
-    const ref = factor.lean.reference;
-    out.push(`${cap(GERUND[kind])} loses support in the tested comparison where we ${ref[0].toLowerCase()}${ref.slice(1)}.`);
+
+  // A real mix: the two most-played kinds of play are worth the same.
+  if (exact && !result.exploitActive) {
+    const byKind = new Map();
+    for (const a of result.actions ?? []) {
+      const k = kindKey(a.id);
+      const prev = byKind.get(k);
+      if (!prev || a.frequency > prev.frequency) byKind.set(k, { ...a, share: (prev?.share ?? 0) + a.frequency });
+      else prev.share += a.frequency;
+    }
+    const played = [...byKind.values()].filter((a) => a.share >= 10).sort((a, b) => b.share - a.share);
+    if (played.length >= 2 && Math.abs(played[0].ev - played[1].ev) <= Math.max(0.15, (spot.pot ?? 0) * 0.01)) {
+      const [x, y] = played;
+      add(`${cap(gerundFor(x.id, spot))} and ${gerundFor(y.id, spot)} are worth the same here (${BB(x.ev)} and ${BB(y.ev)}), so the solver mixes them and either is fine.`, accepted ? 72 : 45, 'mix');
+    }
   }
-  if (out.length === 1 && spot.street === 'preflop' && spot.spotType === 'rfi') {
-    out.push(kind === 'fold' ? 'You can pass for free here. An open would risk chips with players still to act.'
-      : 'Opening gives you a chance to win the blinds immediately and takes the initiative if someone calls.');
-  }
-  if (out.length === 1) out.push(actionTradeoff(kind, spot));
-  if (second && best.frequency < 90 && second.frequency >= 10) {
-    out.push(kindKey(second.id) === kindKey(best.id) && second.id !== best.id
+  // The split between sizes, or the other play in the mix.
+  const second = [...(result.actions ?? [])].sort((a, b) => b.frequency - a.frequency).find((a) => a.id !== best.id);
+  if (second && best.frequency < 90 && second.frequency >= 10 && !pool.some((x) => x.tag === 'mix')) {
+    add(kindKey(second.id) === kindKey(best.id)
       ? `The ${NOUN[kind]} is split between sizes: ${sizeName(best, spot)} ${Math.round(best.frequency)}% of the time and ${sizeName(second, spot)} ${Math.round(second.frequency)}%.`
-      : `It is a mix, so ${gerund(second)} is fine some of the time too.`);
+      : `It is a mix: ${gerund(second, spot)} ${Math.round(second.frequency)}% of the time is fine too.`, 12, 'split');
   }
-  return out.join(' ');
+
+  // A board card that decides it (a tested comparison from the strategy engine).
+  const factor = decidingFactor(result.factors, best.id);
+  const swap = /^Change (\S+) to (\S+)$/.exec(factor?.lean?.reference ?? '');
+  if (swap) add(`Suits matter here: with the ${swap[2]} instead of the ${swap[1]}, the strategy would play this hand differently.`, 18, 'factor');
+
+  // Preflop facing a raise: your equity against the raiser's range, and what that supports.
+  if (spot.street === 'preflop' && (spot.toCall ?? 0) > 0 && spot.spotType !== 'rfi' && Number.isFinite(result?.equity)) {
+    const eq = Math.round(result.equity);
+    const name = (spot.heroCards ?? []).map(cardText).join('');
+    const pair = (spot.heroCards ?? [])[0]?.[0] === (spot.heroCards ?? [])[1]?.[0];
+    const what = kind === 'raise' || kind === 'shove'
+      ? (eq >= 58 ? 'strong enough to reraise for value' : 'short of a value reraise, but it plays well when called and gets folds from better hands, so it reraises as a bluff')
+      : kind === 'call' ? (pair && eq < 55 ? 'enough to call and try to flop a set, not enough to reraise' : 'enough to continue, not enough to reraise for value')
+      : 'not enough to continue at this price';
+    add(`${name} has about ${eq}% equity against ${opp ? `${opp}'s` : 'their'} raising range: ${what}.`, other && !accepted ? 60 : 24, 'pre');
+  }
+
+  // Preflop first in: where the hand sits against the position's opening range.
+  if (spot.street === 'preflop' && spot.spotType === 'rfi') add(openRangeLine(spot), other && !accepted ? 60 : 25, 'open');
+
+  // What the last card changed, and how nearby hands in your range play (reasoning.js).
+  const change = boardChangeLine(spot);
+  if (change) add(change, kind === 'check' || kind === 'fold' ? 48 : 34, 'board');
+  (reasoning?.lines ?? []).forEach((line, i) => add(result?.exploitActive ? `In the baseline solve, ${line}` : line, 70 - i * 6, 'neighbor'));
+  if (reasoning?.blocker) add(reasoning.blocker, 36, 'blocker');
+
+  // The opponent-type adjustment: what it changed against the baseline.
+  if (result?.exploitActive && result.exploit) {
+    const base = [...(result.gtoActions ?? [])].sort((a, b) => b.frequency - a.frequency)[0];
+    const ex = result.exploit;
+    const playName = (a) => (kindKey(a.id) === 'aggressive' && a.id !== 'all-in' && a.size > 0 && !(spot.toCall > 0) ? `a ${sizeName(a, spot)} bet` : gerundFor(a.id, spot));
+    const moved = base && base.id !== best.id ? ` The baseline plays ${playName(base)} most; against this player it moves to ${playName(best)} (${Math.round(best.frequency)}%).` : '';
+    add(`Against a ${ex.profileLabel}: ${ex.note}${moved}`, moved ? 85 : 30, 'exploit');
+  }
+
+  // The right play at the wrong size: what the size cost, and the usual reason for the better one.
+  if (sized && exact && Number.isFinite(sized.ev) && best.ev - sized.ev >= 0.05) {
+    const better = (result.actions ?? []).filter((a) => kindKey(a.id) === kindKey(best.id)).reduce((m, a) => (a.ev > m.ev ? a : m), best);
+    const smaller = better.size < sized.size;
+    const why = smaller
+      ? (read && read.ahead.share >= 0.5 ? ' The smaller size keeps in the weaker hands that would fold to a big bet.' : ' The smaller size risks less for the same fold equity here.')
+      : ' The bigger size gets more from the hands that call and charges draws more.';
+    add(`Right play, wrong size: ${sizeName(sized, spot)} is worth ${BB(sized.ev)} against ${BB(better.ev)} for ${sizeName(better, spot)}.${why}`, 88, 'size');
+  }
+
+  // Your own pick.
+  if (other && accepted && other.frequency >= 5) {
+    for (let i = pool.length - 1; i >= 0; i -= 1) if (pool[i].tag === 'split') pool.splice(i, 1);
+    add(`${cap(gerund(other, spot))} is part of the strategy here too.`, 20, 'also');
+  }
+  else if (other) {
+    const why = whyNot(other, best, ctx);
+    add(why.text, why.specific ? 90 : why.costOnly ? 55 : 15, why.costOnly ? 'cost' : 'whynot');
+  }
+  return pool;
 }
 
-/** The one trade-off worth naming: why your play was worse than the leading one. */
+/** Why your play was worse than the leading one: { text, specific } (generic lines rank low). */
 function whyNot(alt, best, ctx) {
-  const text = whyNotText(alt, best, ctx);
   const { result, spot } = ctx;
+  const { text, specific } = whyNotText(alt, best, ctx);
   const top = (result?.actions ?? []).reduce((m, a) => (!m || a.ev > m.ev ? a : m), null);
-  if (!result?.exact || !top || !Number.isFinite(alt.ev)) return text;
+  const real = (result?.actions ?? []).some((a) => a.id !== 'all-in' && Math.abs(a.ev) > 0.001);
+  if (!real || !top || !Number.isFinite(alt.ev) || top.id === alt.id) return { text, specific };
   const lost = Math.round((top.ev - alt.ev) * 100) / 100;
-  if (lost < 0.05) return text;
-  return `${result.exploitActive ? 'With the adjustment' : 'By the solve'}, ${gerund(alt, spot)} is worth ${BB(alt.ev)} and ${gerund(top, spot)} ${BB(top.ev)}, so it gives up about ${BB(lost)}. ${text}`;
+  if (lost < 0.05) return { text, specific };
+  const cost = `${cap(gerund(alt, spot))} is worth ${BB(alt.ev)} against ${BB(top.ev)} for ${gerund(top, spot)}.`;
+  // The verdict already shows what the pick cost; the EVs are only the reason when nothing else is.
+  return text ? { text, specific } : { text: cost, specific: false, costOnly: true };
 }
 
 function whyNotText(alt, best, { spot, read, nums }) {
@@ -218,46 +272,44 @@ function whyNotText(alt, best, { spot, read, nums }) {
   const b = kindOf(best.id);
   const name = cap(gerund(alt, spot));
   const mineKind = (spot.board ?? []).length >= 3 && (spot.heroCards ?? []).length === 2 ? handKind(spot.heroCards, spot.board) : '';
-  const ahead = kinds(read?.ahead, 'weaker hands', 'ahead', mineKind);
-  const behind = kinds(read?.behind, 'stronger hands', 'behind', mineKind);
+  const ahead = kinds(read?.ahead, '', 'ahead', mineKind);
+  const behind = kinds(read?.behind, '', 'behind', mineKind);
+  const yes = (text) => ({ text, specific: true });
+  const no = (text) => ({ text, specific: false });
   if (isLimp(alt.id, spot) && AGGRESSIVE.has(b)) {
-    return 'Limping into an unopened pot lets the blinds see a cheap flop and gives up the chance to take the pot right away. Raising first in wins the blinds when everyone folds and gives you the initiative when someone calls.';
+    return yes('Limping lets the blinds see a cheap flop; raising first in wins the blinds when everyone folds and takes the initiative when someone calls.');
   }
   const { need, equity } = nums;
-  if (AGGRESSIVE.has(a) && AGGRESSIVE.has(b)) return `${name} is close; the strategy prefers ${gerund(best)} in this spot.`;
+  if (AGGRESSIVE.has(a) && AGGRESSIVE.has(b)) return no(`${name} is close; the strategy prefers ${gerund(best, spot)} here.`);
   if (AGGRESSIVE.has(a)) {
-    return read && read.behind.share >= 0.15
-      ? `${name} puts more money in while ${pct(read.behind.share)} of their range (${behind}) already beats you; ${GERUND[b]} keeps the pot in line with your hand.`
-      : `${name} commits more chips here. ${actionTradeoff(b, spot)}`;
+    return read && read.behind.share >= 0.15 && behind
+      ? yes(`${name} puts more money in while ${pct(read.behind.share)} of their range (${behind}) already beats you.`)
+      : no('');
   }
   if (a === 'fold') {
-    if (b === 'check') return 'Folding when you can check for free is never right.';
-    if (nums.closes && need != null && equity != null && equity > need) return 'The modeled equity clears this closing price, so folding gives up the chance to collect your share.';
-    if (read) return `Folding is too weak: you are ahead of ${pct(read.ahead.share)} of their range, mostly ${ahead}.`;
-    return `Folding gives up the pot with ${handPhrase(spot).replace(/,$/, '')}. ${actionTradeoff(b, spot)}`;
+    if (b === 'check') return yes('Folding when you can check for free is never right.');
+    if (nums.closes && need != null && equity != null && equity > need) return yes(`Folding gives up a profitable call: you need ${need}% and have about ${equity}%.`);
+    if (read && ahead) return yes(`Folding is too weak: you are ahead of ${pct(read.ahead.share)} of their range, mostly ${ahead}.`);
+    if (mineKind === 'draws') return yes('Folding throws away a draw that can still improve, at a price the strategy is happy to pay.');
+    return no('');
   }
   if (a === 'call' && b === 'fold') {
-    if (need != null && equity != null) return `Calling pays ${need}% of the pot for about ${equity}% equity.`;
-    return read ? `Calling puts more in when ${pct(read.behind.share)} of their range (${behind}) has the edge.`
-      : `Calling would put in another ${spot.toCall} BB with ${handPhrase(spot).replace(/,$/, '')}. ${actionTradeoff(b, spot)}`;
+    if (need != null && equity != null) return yes(`Calling needs ${need}% equity and you have about ${equity}%.`);
+    return read && behind ? yes(`Calling puts more in when ${pct(read.behind.share)} of their range (${behind}) has the edge.`) : no('');
   }
-  if (a === 'call') {
-    return read && read.ahead.share >= 0.5
-      ? `Calling is too passive: you are ahead of ${pct(read.ahead.share)} of their range, and a ${NOUN[b]} builds the pot while you are ahead.`
-      : `Calling is worth less here than ${GERUND[b]}, by the strategy's numbers.`;
+  if (a === 'call' || a === 'check') {
+    return read && read.ahead.share >= 0.5 && ahead
+      ? yes(`${name} is too passive: you are ahead of ${pct(read.ahead.share)} of their range (${ahead}), and a ${NOUN[b]} gets value from them.`)
+      : no('');
   }
-  if (a === 'check') {
-    return read && read.ahead.share >= 0.5
-      ? `Checking keeps the pot small when you are ahead of ${pct(read.ahead.share)} of their range (${ahead}).`
-      : `Checking leaves the pot at its current size. ${actionTradeoff(b, spot)}`;
-  }
-  return `${name} is worse here.`;
+  return no('');
 }
 
 /**
- * The write-up: { heading, paragraphs } with paragraphs already glossary-marked HTML, or null.
- * The leading play, then one trade-off: your own pick, when it was not the leading play. `chosen`
- * is the hero's action, when graded. Frequencies and EV are left to the action graphic.
+ * The write-up: { heading, key, paragraphs } (HTML, glossary-marked), or null. `key` is the one line
+ * that explains this spot best; `paragraphs` are the rest, shown behind "Why?". `full: false` (an
+ * obvious spot played wrong) keeps only why your pick was worse plus the basics. `brief` returns
+ * the key line alone, and nothing when no reason is specific enough to be worth a line.
  */
 export function decisionInsight({ spot, result, read = null, chosen = null, questions = null, full = true, brief = false, tone = null, reasoning = null }) {
   const actions = [...(result?.actions ?? [])].sort((x, y) => y.frequency - x.frequency);
@@ -269,85 +321,27 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   const other = mine && kindOf(mine.id) !== kindOf(best.id) ? mine : null;
   // Your pick counts as part of a mix (not a mistake) when the verdict accepted it, or the
   // strategy plays it a real share of the time.
-  const accepted = other && (tone ? tone !== 'miss' : other.frequency >= 10);
-  const paragraphs = [];
-  // brief: an obvious spot played right gets just what it is and where you stand.
-  if (brief && !other) return { heading: `Why ${GERUND[kindOf(best.id)]}`, paragraphs: glossify([whyBest(best, null, ctx).split(/(?<=\.)\s+/).slice(0, 2).join(' ')]) };
-  if (full) paragraphs.push(whyBest(best, accepted ? null : actions[1], ctx));
-  if (accepted) paragraphs.push(alsoFine(other, best));
-  else if (other) paragraphs.push(whyNot(other, best, ctx));
-  if (full) {
-    const deeper = reasonedParagraph(best, ctx, reasoning);
-    if (deeper) paragraphs.push(deeper);
-  }
-  if (!paragraphs.length) return null;
+  const accepted = Boolean(other && (tone ? tone !== 'miss' : other.frequency >= 10));
+  const sized = mine && !other && mine.id !== best.id && tone === 'miss' ? mine : null;
+  let pool = reasonPool(best, ctx, { reasoning: full ? reasoning : null, other, accepted, sized, tone });
+  if (!full) pool = pool.filter((x) => ['what', 'read', 'price', 'thin', 'whynot', 'cost', 'size', 'open', 'pre'].includes(x.tag));
+  if (tone === 'miss') for (const x of pool) if (['split', 'mix', 'also'].includes(x.tag)) x.weight = Math.min(x.weight, 3);
+  const ranked = [...pool].sort((x, y) => y.weight - x.weight);
+  const key = ranked[0];
+  // A pick that was fine gets a note only when something specific explains the spot.
+  const fine = tone ? tone !== 'miss' : !other || accepted;
+  if (!key || (brief && key.weight < 75) || (fine && key.weight < 30)) return null;
+  // Behind "Why?": what the play is, then the reasons by weight, then where you stand.
+  const order = ['what', ...ranked.filter((x) => !['what', 'read'].includes(x.tag)).map((x) => x.tag), 'read'];
+  // The verdict already shows what a pick cost, so a bare EV line only appears as the key line.
+  const rest = brief ? [] : pool.filter((x) => x !== key && x.tag !== 'cost').sort((x, y) => order.indexOf(x.tag) - order.indexOf(y.tag));
+  const [keyHtml, ...more] = glossify([key.text, ...rest.map((x) => x.text)]);
   const B = gerundFor(best.id, spot);
-  const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B} fits here`;
-  return { heading, paragraphs: glossify(paragraphs) };
+  const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B}`;
+  return { heading, key: keyHtml, paragraphs: more };
 }
 
 const BB = (x) => `${Math.round(x * 100) / 100} BB`;
-
-/**
- * The deeper "why" from the solve itself: why a mix is a mix (the EVs are level), what a bluff has
- * to achieve, how nearby hands in your range play the same spot and what your cards block
- * (reasoning.js), and what the opponent-type adjustment changed. Exact solves only for EV claims.
- */
-function reasonedParagraph(best, { spot, result }, reasoning) {
-  const out = [];
-  const acts = result?.actions ?? [];
-  // A real mix: the best EV of each kind of play is within a fraction of a big blind.
-  if (result?.exact && !result.exploitActive) {
-    const byKind = new Map();
-    for (const a of acts) {
-      const k = kindKey(a.id);
-      const prev = byKind.get(k);
-      if (!prev || a.frequency > prev.frequency) byKind.set(k, { ...a, share: (prev?.share ?? 0) + a.frequency });
-      else prev.share += a.frequency;
-    }
-    const played = [...byKind.values()].filter((a) => a.share >= 10).sort((a, b) => b.share - a.share);
-    if (played.length >= 2 && Math.abs(played[0].ev - played[1].ev) <= Math.max(0.15, (spot.pot ?? 0) * 0.01)) {
-      const [x, y] = played;
-      out.push(`${cap(gerundFor(x.id, spot))} and ${gerundFor(y.id, spot)} are worth almost the same here (${BB(x.ev)} and ${BB(y.ev)}), which is why the solver mixes them: either is fine, and mixing keeps your range hard to read.`);
-    }
-  }
-  // A river bluff: the fold rate the bet needs, from the price alone.
-  if (spot.street === 'river' && !(spot.toCall > 0) && AGGRESSIVE.has(kindOf(best.id)) && result?.exact
-    && Number.isFinite(result.solverMeta?.equity) && result.solverMeta.equity <= 15 && best.size > 0) {
-    const need = Math.round((best.size / ((spot.pot ?? 0) + best.size)) * 100);
-    const bet = best.id === 'all-in' ? 'going all-in' : `a ${sizeName(best, spot)} bet`;
-    out.push(`As a bluff, ${bet} risks ${BB(best.size)} to win ${BB(spot.pot)}, so it only has to make them fold ${need}% of the time to break even.`);
-  }
-  const lines = reasoning?.lines ?? [];
-  if (lines.length) out.push(result?.exploitActive ? `In the baseline solve, ${lines[0]}` : lines[0], ...lines.slice(1));
-  if (reasoning?.blocker) out.push(reasoning.blocker);
-  // The opponent-type adjustment: what it changed against the baseline.
-  if (result?.exploitActive && result.exploit) {
-    const base = [...(result.gtoActions ?? [])].sort((a, b) => b.frequency - a.frequency)[0];
-    const ex = result.exploit;
-    const playName = (a) => (kindKey(a.id) === 'aggressive' && a.id !== 'all-in' && a.size > 0 && !(spot.toCall > 0) ? `a ${sizeName(a, spot)} bet` : gerundFor(a.id, spot));
-    const moved = base && base.id !== best.id
-      ? ` The baseline plays ${playName(base)} most (${Math.round(base.frequency)}%); against this player the adjustment moves to ${playName(best)} (${Math.round(best.frequency)}%).`
-      : base ? ` The baseline already prefers ${playName(base)}; the adjustment only shifts the mix.` : '';
-    out.push(`Against a ${ex.profileLabel}: ${ex.note}${moved}`);
-  }
-  return out.join(' ');
-}
-
-/** Your pick was the other half of a mix: the trade-off between the two, with no blame. */
-function alsoFine(mine, best) {
-  const a = kindOf(mine.id);
-  const b = kindOf(best.id);
-  const name = cap(gerund(mine));
-  const close = Math.abs(mine.ev - best.ev) <= 0.1;
-  const lead = `${name} is part of the strategy here too.${close ? ' The two plays have similar expected value.' : ''}`;
-  if (a === 'fold' || b === 'fold') return `${lead} Folding saves the call price. Continuing keeps your chance of winning the pot.`;
-  if (AGGRESSIVE.has(a) !== AGGRESSIVE.has(b)) {
-    const [hard, soft] = AGGRESSIVE.has(a) ? [a, b] : [b, a];
-    return `${lead} ${cap(GERUND[hard])} puts the decision on them now. ${cap(GERUND[soft])} keeps the pot smaller.`;
-  }
-  return lead;
-}
 
 // ---------- glossary ----------
 export const GLOSSARY = [
@@ -450,7 +444,9 @@ export function installGlossary(doc = globalThis.document) {
 /** The write-up as HTML for the explanation column. */
 export function insightHtml(insight) {
   if (!insight) return '';
+  // <!--more--> is where the panel adds the range bar and the tested factors (ui.js coachingPanel).
   return `<div class="decision-insight">
-    ${insight.paragraphs.map((p) => `<p>${p}</p>`).join('')}
+    <p class="insight-key">${insight.key}</p>
+    <details class="insight-more"><summary>Why?</summary><div class="insight-more-body">${insight.paragraphs.map((p) => `<p>${p}</p>`).join('')}<!--more--></div></details>
   </div>`;
 }

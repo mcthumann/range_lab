@@ -2041,3 +2041,13 @@ html, body {
 #app .ss-spot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc6ee; }
 #app .ss-spot i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #8ff0c0 var(--a), rgba(255, 255, 255, .1) var(--a)); }
 #app .ss-spot b { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- Explanation: one key line, the rest behind "Why?" (insight.js insightHtml) ---------- */
+.decision-insight .insight-key { font-size: 15.5px; line-height: 1.55; font-weight: 500; }
+.insight-more { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 6px; }
+.insight-more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent, #a78bfa); padding: 4px 0; }
+.insight-more > summary::-webkit-details-marker { display: none; }
+.insight-more > summary::before { content: '▸'; transition: transform 0.15s; }
+.insight-more[open] > summary::before { transform: rotate(90deg); }
+.insight-more-body { display: grid; gap: 8px; padding-top: 6px; }
+.insight-more-body p { font-size: 14px; color: var(--muted, #c9c3e6); }
