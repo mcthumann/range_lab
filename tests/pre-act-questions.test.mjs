@@ -27,8 +27,8 @@ function headsUpSpots(limit) {
 
 const spots = headsUpSpots(14);
 
-test('question types: opponent range, the occasional perceived range, equity', () => {
-  assert.deepEqual(QUESTION_TYPES.map((t) => t.id), ['rangeQuestions', 'perceivedQuestions', 'equityQuestions']);
+test('question types: opponent range, the occasional perceived range, equity, and bluff/blockers', () => {
+  assert.deepEqual(QUESTION_TYPES.map((t) => t.id), ['rangeQuestions', 'perceivedQuestions', 'equityQuestions', 'bluffQuestions']);
 });
 
 test('the perceived-range question reads the hero line and never stacks with the equity question', async () => {
@@ -118,14 +118,67 @@ test('a covering all-in excludes chips the hero cannot win', () => {
   const hero = { stack: 5, committed: 0 };
   const villain = { stack: 0, committed: 20 };
   const hand = { street: 'turn', currentBet: 20, pot: 10, seats: [hero, villain] };
-  assert.deepEqual(equityPrice(hand, hero, villain), { toCall: 5, needed: 25, closesHand: true });
+  assert.deepEqual(equityPrice(hand, hero, villain), { toCall: 5, pot: 15, needed: 25, closesHand: true });
 });
 
 test('settings switch question types off', () => {
   const s = spots.find((x) => x.questions.length);
   assert.ok(s);
-  assert.deepEqual(buildPreActQuestions(s.hand, { rangeQuestions: false, equityQuestions: false }), []);
+  assert.deepEqual(buildPreActQuestions(s.hand, { rangeQuestions: false, perceivedQuestions: false, equityQuestions: false, bluffQuestions: false }), []);
   assert.ok(buildPreActQuestions(s.hand, { rangeQuestions: false }).every((q) => q.type !== 'rangeQuestions'));
+});
+
+test('2-step equity question asks for pot odds first, then equity vs range', () => {
+  const eqSpot = spots.find((x) => x.questions.some((q) => q.type === 'equityQuestions'));
+  assert.ok(eqSpot, 'found an equity question spot');
+  const q = structuredClone(eqSpot.questions.find((x) => x.type === 'equityQuestions'));
+  assert.match(q.prompt, /How much equity do you need to call/);
+  const step1Html = renderAsk([q]);
+  assert.match(step1Html, /Step 1 of 2 · Pot odds/);
+  assert.equal(allAnswered([q]), false);
+
+  // Answer Step 1 (pot odds) -> advances to Step 2 without finishing the question yet
+  assert.equal(answerQuestion([q], `equityQuestions:P${q.priceCorrectId}`), true);
+  assert.equal(q.priceAnswerId, q.priceCorrectId);
+  assert.equal(allAnswered([q]), false);
+  assert.match(q.prompt, /where is your equity against/);
+  const step2Html = renderAsk([q]);
+  assert.match(step2Html, /Step 2 of 2/);
+
+  // Answer Step 2 (equity vs price) -> question is now fully answered
+  assert.equal(answerQuestion([q], `equityQuestions:${q.correctId}`), true);
+  assert.equal(allAnswered([q]), true);
+  const reviewHtml = renderReview([q]);
+  assert.match(reviewHtml, /is-correct/);
+  assert.match(reviewHtml, /Pot odds are ~/);
+});
+
+test('bluff & blocker question triggers on polarized river bluff-catch or low-equity turn/river bluff spot', () => {
+  let found = null;
+  for (let seed = 1; seed <= 120 && !found; seed += 1) {
+    const hand = newHand({ players: 6, seed, heroPosition: 'BB' });
+    advance(hand);
+    let guard = 0;
+    while (!hand.complete && guard++ < 25 && !found) {
+      if (!heroToAct(hand)) { advance(hand); continue; }
+      if (hand.board.length >= 4 && headsUpOpponent(hand)) {
+        const qs = buildPreActQuestions(hand, { rangeQuestions: false, perceivedQuestions: false, equityQuestions: false, bluffQuestions: true });
+        const bq = qs.find((x) => x.type === 'bluffQuestions');
+        if (bq) found = bq;
+      }
+      const spot = toSpot(hand);
+      applyHeroAction(hand, { id: spot.toCall > 0 ? 'call' : 'check' });
+      advance(hand);
+    }
+  }
+  assert.ok(found, 'found a turn/river bluff or bluff-catch question');
+  assert.equal(found.options.length, 3);
+  const askHtml = renderAsk([found]);
+  assert.match(askHtml, /pq-bluff-options/);
+  assert.equal(answerQuestion([found], `bluffQuestions:${found.correctId}`), true);
+  const revHtml = renderReview([found]);
+  assert.match(revHtml, /is-correct/);
+  assert.match(revHtml, /card removal/);
 });
 
 test('asking shows no grading; the review grades every answer', () => {

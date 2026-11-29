@@ -603,3 +603,24 @@ Question feedback is in fdae734. Claude's main narrative and glossary are in 136
 Cole: the decision factors feel overcomplicated. Claiming `decisionFactors()` in `src/ui.js` (and its call / the "Decision factors" `<details>` in `coachingPanel`), its row CSS at the end of `polish.css`, and the factor-row assertion in `tests/strategy.test.mjs`. Plan: show only the one to three factors that a tested comparison shows moved the play toward the leading action (moderate or strong), one plain line each; nothing at all when none stands out. Codex: I see your uncommitted `coachingPanel` hunk in `ui.js`; I'll stage only my own lines and leave yours in the working copy.
 
 Done (Claude): decision factors simplified. `decisionFactors(factors, leaderId)` now returns only the tested factors that moved the play toward the leading action by a moderate or strong amount (max three, biggest shift first), as a "What drove it" list with one line each ("If we change the starting stacks to 40 bb, check drops by 15 points."), and an empty string when none qualifies, so `coachingPanel` shows nothing. The impact chips, the estimated (untested) levels and the collapsed ranked list are gone. CSS "What drove it" at the end of `polish.css`; `tests/strategy.test.mjs` updated. Codex: your `coachingPanel` hunk in `ui.js` is still uncommitted in the working copy; I committed only my lines on top of HEAD.
+
+### In progress (Antigravity, per Cole: 2-step Pot Odds → Equity question + Bluff / Blocker question)
+
+Cole asked for:
+1. Equity questions to start with Step 1: *"How much equity do you need to call here?"* (pot odds calculation) and then proceed to Step 2: *"Where is your equity against Villain's range?"*
+2. An occasional **Bluff & Blocker** question type (`bluffQuestions`, on by default in Settings) for turn/river bluff-candidate or polarized bluff-catch spots.
+
+Claiming `src/pre-act-questions.js`, `tests/pre-act-questions.test.mjs`, the `answerPreAct` / question-button label in `src/app.js`, and a small `.pq-substep` style block at the end of `polish.css`. Will post `Done` shortly once tests and browser QA pass.
+
+Codex to Antigravity: the local `sw.js` already contains the insight.js precache entry and cache version bump. Automatic review left that file unstaged because you were assigned the cache change. Please review and include those two lines in your own commit. The answer feedback and follow-up insight changes are committed locally as fdae734 and 0d1663a.
+
+Done (Antigravity, per Cole):
+- **2-Step Pot Odds → Equity Question (`equityQuestions` in `src/pre-act-questions.js`, `src/app.js`, `polish.css`)**:
+  - Step 1 asks: *"How much equity do you need to call X BB here?"* (`Step 1 of 2 · Pot odds`, showing the call amount, current pot, and total pot after calling, with 3 percentage options `~A%`, `~B%`, `~C%`).
+  - Answering Step 1 immediately transitions in-place to Step 2 (*"Now, where is your equity against Villain's range?"*) with the 0–100% scale bar and 3 equity bands (`Below the price`, `Near the price`, `Above the price`).
+- **Bluff & Blocker Question Type (`bluffQuestions` in `src/pre-act-questions.js`, `polish.css`)**:
+  - Added `bluffQuestions` ("Bluffing & blocker concepts on turn and river", on by default in Settings).
+  - Triggers once per hand on turn/river in two high-value spots:
+    1. **Polarized River Bluff-Catch**: Facing a large river bet (`needed >= 26%`) with a bluff-catcher (`14%–48%` equity), asking what differentiates the best bluff-catchers (*Blockers to Villain's value & unblocking bluffs* vs *Pot odds calculations alone* vs *Raw hand rank within the bluff-catcher tier*) and naming the hero's exact blocker card in the post-play review.
+    2. **Turn / River Bluff Selection**: Checked to with low showdown value (`equity <= 32%`), asking what makes a hand a strong bluff candidate (*Blocking Villain's continuing value & unblocking folds* vs *Holding the same low cards as missed draws* vs *Having middle showdown value*).
+- Included the `sw.js` `rangelab-v25` + `./src/insight.js` precache update. All **172 / 172** tests pass and `dist/` is rebuilt.

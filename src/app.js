@@ -716,12 +716,17 @@ function answerPreAct(value) {
   const p = preActReady();
   if (!p || S.preActDismissed || !answerQuestion(p.list, value)) return;
   S.preActDismissed = false;
+  if (!allAnswered(p.list)) {
+    render({ animate: false });
+    if (S.settingsOpen) return;
+    const next = visiblePreAct('.pq-question:not(.is-answered) [data-preact-answer]');
+    next?.focus({ preventScroll: true });
+    return;
+  }
   pauseAtTable(() => {
     render({ animate: false });
     if (S.settingsOpen) return;
-    const next = allAnswered(p.list)
-      ? document.querySelector('.decision-buttons .act')
-      : visiblePreAct('.pq-question:not(.is-answered) [data-preact-answer]');
+    const next = document.querySelector('.decision-buttons .act');
     if (!next) return;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
@@ -1296,8 +1301,13 @@ function decisionBar() {
   }
   const question = S.preActDismissed && preActReady()?.list.find((entry) => entry.answerId == null);
   if (question) {
+    const qLabel = question.type === 'equityQuestions'
+      ? 'Pot odds & equity question'
+      : question.type === 'bluffQuestions'
+        ? 'Bluff & blocker question'
+        : 'Range question';
     return `<div class="decision-bar"><button type="button" class="btn btn-primary" data-command="open-preact">
-      ${question.type === 'equityQuestions' ? 'Equity question' : 'Range question'} →
+      ${qLabel} →
     </button></div>`;
   }
   const bounds = activeRaiseBounds();
@@ -2605,7 +2615,9 @@ function onKey(event) {
     const q = preActReady()?.list.find((x) => x.answerId == null);
     if (q && !event.repeat) {
       event.preventDefault();
-      answerPreAct(`${q.type}:${event.key.toUpperCase()}`);
+      const keyId = event.key.toUpperCase();
+      const code = q.type === 'equityQuestions' && q.priceOptions && q.priceAnswerId == null ? `P${keyId}` : keyId;
+      answerPreAct(`${q.type}:${code}`);
     }
     return;
   }

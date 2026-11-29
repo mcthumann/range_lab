@@ -352,7 +352,7 @@ const perceivedQuestion = {
   },
 };
 
-// ---------- equity question: facing a bet, is my equity vs their range enough for the price? ----------
+// ---------- equity question: 1) how much equity do you need to call? 2) where is your equity? ----------
 
 /** Percentage points either side of the price that count as "about what the price needs". */
 export const EQUITY_MARGIN = 4;
@@ -376,12 +376,33 @@ export function equityBands(needed) {
   return { below: `Under ${lo}%`, about: `${lo}–${hi}%`, above: `Over ${hi}%` };
 }
 
+/** Three distinct pot-odds percentage choices around `needed` (Step 1 of the equity question). */
+export function priceOptions(needed) {
+  const n = Math.max(5, Math.min(49, Math.round(needed)));
+  let vals;
+  if (n <= 18) vals = [n, n + 10, n + 20];
+  else if (n >= 40) vals = [n - 20, n - 10, n];
+  else vals = [n - 11, n, n + 11];
+  const buckets = ['below', 'about', 'above'];
+  const options = vals.map((pct, i) => ({
+    id: LETTERS[i],
+    pct,
+    bucket: buckets[i],
+    label: pct === n ? 'Pot odds price' : pct < n ? 'Lower price' : 'Higher price',
+    isCorrect: pct === n,
+  }));
+  return {
+    options,
+    correctId: options.find((o) => o.isCorrect).id,
+  };
+}
+
 /** Price of a heads-up call, excluding any uncalled part of the opponent's wager. */
 export function equityPrice(hand, hero, villain) {
   const { toCall, pot } = heroDecisionPrice(hand, hero);
   if (toCall <= 0) return null;
   return {
-    toCall, needed: Math.round((toCall / (pot + toCall)) * 1000) / 10,
+    toCall, pot, needed: Math.round((toCall / (pot + toCall)) * 1000) / 10,
     closesHand: hand.street === 'river' || toCall >= hero.stack || villain.stack === 0,
   };
 }
@@ -389,7 +410,12 @@ export function equityPrice(hand, hero, villain) {
 function explainEquityAnswer(q, bucket) {
   const relation = bucket === 'about' ? 'close to' : bucket;
   const modeled = q.position ? `${q.position}’s modeled range` : 'the modeled range';
-  const price = `Against ${modeled}, your estimated showdown equity sits ${relation} the call price.`;
+  const priceStepNote = q.priceAnswerId && q.priceOptions
+    ? (q.priceAnswerId === q.priceCorrectId
+      ? `Pot odds are ~${Math.round(q.needed)}% (${q.toCall} BB into ${Math.round((q.pot ?? (q.toCall / (q.needed / 100) - q.toCall)) + q.toCall)} BB total). `
+      : `Pot odds ask for ~${Math.round(q.needed)}% (${q.toCall} BB divided by the final pot after calling). `)
+    : '';
+  const price = `${priceStepNote}Against ${modeled}, your estimated showdown equity sits ${relation} the call price.`;
   if (q.closesHand) {
     const outcome = bucket === 'about' ? 'A small change to the modeled range could tip the decision.'
       : bucket === 'below' ? 'At this price, folding saves chips compared with calling.'
@@ -410,22 +436,28 @@ const equityQuestion = {
     const hero = hand.seats.find((s) => s.isHero);
     const price = equityPrice(hand, hero, villain);
     if (!price) return null;
-    const { toCall, needed, closesHand } = price;
+    const { toCall, pot, needed, closesHand } = price;
     if (hand.street === 'preflop' && !closesHand) return null;
     const range = ctx.range();
     const raw = range.length ? equityVsRange(hero.cards, hand.board ?? [], range) : null;
     if (raw == null) return null;
     const equity = Math.round(raw * 1000) / 10;
     if (!closesHand && Math.abs(equity - needed) > 10) return null;
+    const step1 = priceOptions(needed);
     return {
       type: 'equityQuestions',
       position: villain.position,
       street: hand.street,
-      // A fact about the numbers, not "should you call": before the river, implied odds, reverse
-      // implied odds and fold equity can make the best action differ (explained after acting).
-      prompt: `Where is your equity against ${villain.position}’s range?`,
+      // Step 1 asks for the break-even call price; Step 2 asks where hero's equity sits vs that price.
+      pricePrompt: `How much equity do you need to call ${toCall} BB here?`,
+      equityPrompt: `Now, where is your equity against ${villain.position}’s range?`,
+      prompt: `How much equity do you need to call ${toCall} BB here?`,
       closesHand,
       toCall,
+      pot,
+      priceOptions: step1.options,
+      priceCorrectId: step1.correctId,
+      priceAnswerId: null,
       options: BUCKETS.map((b, i) => ({ id: LETTERS[i], bucket: b.id, label: b.label, short: b.short })),
       correctId: LETTERS[BUCKETS.findIndex((b) => b.id === equityBucket(equity, needed))],
       equity,
@@ -433,12 +465,23 @@ const equityQuestion = {
       answerId: null,
     };
   },
-  // The price is a known number (it is on the table as pot odds), so the question gives it and asks
-  // only for the equity estimate, as three bands around it.
+  // Two-step flow when priceOptions is present:
+  // Step 1 (priceAnswerId == null): ask how much equity is needed to call (pot odds).
+  // Step 2 (priceAnswerId != null): reveal the exact pot-odds threshold and ask where hero's equity sits.
   renderAsk(q) {
+    if (q.priceOptions && q.priceAnswerId == null) {
+      const potBefore = Math.round(((q.pot ?? 0) - (q.toCall ?? 0)) * 10) / 10;
+      const potHint = potBefore > 0
+        ? `Calling <b>${esc(q.toCall)} BB</b> into a <b>${esc(q.pot)} BB</b> pot (total pot after call: <b>${Math.round((q.pot + q.toCall) * 10) / 10} BB</b>).`
+        : `Calling <b>${esc(q.toCall)} BB</b>.`;
+      return `<p class="pq-price"><span class="pq-substep">Step 1 of 2 · Pot odds</span> ${potHint}</p>
+        <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.pricePrompt ?? q.prompt)}">${q.priceOptions.map((o) => `
+        <button type="button" class="pq-option pq-band is-${o.bucket}" role="radio" aria-checked="false" data-preact-answer="${esc(q.type)}:P${o.id}" title="~${o.pct}% equity needed (key ${o.id})">
+          <span class="pq-band-range">~${o.pct}%</span>
+          <span class="pq-caption"><b>${o.id}</b> Break-even call equity</span>
+        </button>`).join('')}</div>`;
+    }
     const bands = equityBands(q.needed);
-    // An equity scale from 0 to 100% with the three answer zones on it (each zone is also a button),
-    // above three large answer tiles.
     const lo = Math.max(0, q.needed - EQUITY_MARGIN);
     const hi = Math.min(100, q.needed + EQUITY_MARGIN);
     const zone = (o, from, to) => `<button type="button" class="pq-zone is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" style="flex-grow:${Math.max(0.5, to - from).toFixed(1)}" data-preact-answer="${esc(q.type)}:${o.id}" tabindex="-1" aria-hidden="true"></button>`;
@@ -447,9 +490,13 @@ const equityQuestion = {
         <div class="pq-scale-bar">${zone(below, 0, lo)}${zone(about, lo, hi)}${zone(above, hi, 100)}<i class="pq-scale-need" style="left:${q.needed}%"><span>${q.needed}% needed</span></i></div>
         <div class="pq-scale-ends" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
       </div>`;
-    return `<p class="pq-price">Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
+    const pickedPrice = q.priceOptions?.find((o) => o.id === q.priceAnswerId);
+    const stepTag = pickedPrice
+      ? `<span class="pq-substep ${q.priceAnswerId === q.priceCorrectId ? 'is-good' : 'is-note'}">Step 2 of 2 · ${q.priceAnswerId === q.priceCorrectId ? `✓ ~${pickedPrice.pct}%` : `You picked ~${pickedPrice.pct}%`}</span> `
+      : '';
+    return `<p class="pq-price">${stepTag}Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
       ${scale}
-      <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
+      <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.equityPrompt ?? q.prompt)}">${q.options.map((o) => `
       <button type="button" class="pq-option pq-band is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
         <span class="pq-band-range">${bands[o.bucket]}</span>
         <span class="pq-caption"><b>${o.id}</b> ${esc(o.label)}</span>
@@ -457,7 +504,9 @@ const equityQuestion = {
   },
   review(q) {
     const right = q.options.find((o) => o.id === q.correctId);
-    const correct = q.answerId === q.correctId;
+    const eqCorrect = q.answerId === q.correctId;
+    const priceCorrect = !q.priceAnswerId || !q.priceCorrectId || q.priceAnswerId === q.priceCorrectId;
+    const correct = eqCorrect && priceCorrect;
     const text = explainEquityAnswer(q, right.bucket);
     const pct = (n) => Math.max(0, Math.min(100, n));
     return {
@@ -477,7 +526,109 @@ const equityQuestion = {
   },
 };
 
-export const QUESTION_TYPES = [rangeQuestion, perceivedQuestion, equityQuestion];
+// ---------- bluff & blocker question: what makes a hand a good bluff or polarized bluff-catcher? ----------
+
+const SUIT_NAME = { s: 'spade', h: 'heart', d: 'diamond', c: 'club' };
+const cardShort = (c) => `${c[0] === 'T' ? '10' : c[0]}${{ s: '♠', h: '♥', d: '♦', c: '♣' }[c[1]] ?? ''}`;
+
+function flushSuitOnBoard(board) {
+  const counts = {};
+  for (const c of board) counts[c[1]] = (counts[c[1]] ?? 0) + 1;
+  for (const [s, n] of Object.entries(counts)) if (n >= 3) return s;
+  return null;
+}
+
+const bluffQuestion = {
+  id: 'bluffQuestions',
+  label: 'Bluffing & blocker concepts on turn and river',
+  build(hand, ctx) {
+    const villain = ctx.villain();
+    if (!villain) return null;
+    const board = hand.board ?? [];
+    if (board.length < 4) return null; // Turn or River only
+    if ((hand._asked ?? {}).bluffQuestions) return null;
+    const hero = hand.seats.find((s) => s.isHero);
+    const price = equityPrice(hand, hero, villain);
+    const range = ctx.range();
+    if (!range?.length) return null;
+    const raw = equityVsRange(hero.cards, board, range);
+    if (raw == null) return null;
+    const equity = Math.round(raw * 1000) / 10;
+    const fSuit = flushSuitOnBoard(board);
+    const heroFlushBlocker = fSuit && hero.cards.find((c) => c[1] === fSuit && 'AKQJ'.includes(c[0]));
+    const heroHighCard = hero.cards.find((c) => 'AK'.includes(c[0]));
+
+    // Case 1: Facing a large river bet (>= 55% pot) with a bluff-catcher (15%–48% equity)
+    if (hand.street === 'river' && price && price.needed >= 26 && equity >= 14 && equity <= 48) {
+      const blockerText = heroFlushBlocker
+        ? `Your ${cardShort(heroFlushBlocker)} blocks ${villain.position}’s nut-${SUIT_NAME[fSuit]} flushes.`
+        : heroHighCard
+          ? `Your ${cardShort(heroHighCard)} removes top-pair/top-kicker combos from ${villain.position}’s value range.`
+          : `Unblocking ${villain.position}’s missed draws while blocking value combos.`;
+      return {
+        type: 'bluffQuestions',
+        kind: 'bluff-catch',
+        position: villain.position,
+        street: hand.street,
+        blockerNote: blockerText,
+        prompt: `On the river facing ${villain.position}’s polarized bet, what differentiates the best bluff-catchers?`,
+        options: [
+          { id: 'A', role: 'wrong-odds', label: 'Pot odds calculations alone', caption: 'Every bluff-catcher faces the same price' },
+          { id: 'B', role: 'correct', label: `Blockers to ${villain.position}’s value & unblocking bluffs`, caption: 'Removes nut hands while leaving missed draws' },
+          { id: 'C', role: 'wrong-tier', label: 'Raw hand rank within the bluff-catcher tier', caption: 'One pair and two pair both lose to nut value' },
+        ],
+        correctId: 'B',
+        answerId: null,
+      };
+    }
+
+    // Case 2: Checked to Hero on Turn or River with low showdown value (equity <= 32%) — bluff selection
+    if (!price && equity <= 32) {
+      const blockerText = heroFlushBlocker
+        ? `Holding ${cardShort(heroFlushBlocker)} removes flush combos that would snap-call your bluff.`
+        : heroHighCard
+          ? `Holding ${cardShort(heroHighCard)} blocks top-pair holdings that would call a barrel.`
+          : 'The best bluffs block hands that call and avoid blocking the missed draws you want to fold.';
+      return {
+        type: 'bluffQuestions',
+        kind: 'bluff-select',
+        position: villain.position,
+        street: hand.street,
+        blockerNote: blockerText,
+        prompt: `With low showdown equity (${equity}%) against ${villain.position}, what makes a hand a strong bluff candidate here?`,
+        options: [
+          { id: 'A', role: 'correct', label: `Blocking ${villain.position}’s continuing value & unblocking folds`, caption: 'Fewer strong calls in their range, more folds left' },
+          { id: 'B', role: 'wrong-bluff-block', label: 'Holding the same low cards as missed draws', caption: 'Blocks the very hands you want to fold' },
+          { id: 'C', role: 'wrong-showdown', label: 'Having middle showdown value that beats some pairs', caption: 'Medium hands prefer to check and realize equity' },
+        ],
+        correctId: 'A',
+        answerId: null,
+      };
+    }
+    return null;
+  },
+  renderAsk(q) {
+    return `<div class="pq-options pq-buckets pq-bluff-options" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
+      <button type="button" class="pq-option pq-band ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
+        <span class="pq-band-range pq-bluff-title"><b>${o.id}</b> ${esc(o.label)}</span>
+        <span class="pq-caption">${esc(o.caption)}</span>
+      </button>`).join('')}</div>`;
+  },
+  review(q) {
+    const correct = q.answerId === q.correctId;
+    const text = q.kind === 'bluff-catch'
+      ? `Against a polarized river bet, every bluff-catcher in your range has similar raw equity (it beats bluffs and loses to value). What separates a call from a fold is card removal: ${q.blockerNote} Hands that block value combos and unblock missed draws make the highest-EV calls.`
+      : `When your hand has too little showdown equity to win by checking, bluff selection comes down to card removal and fold equity. ${q.blockerNote} Medium-strength hands usually prefer checking to reach showdown cheaply.`;
+    return {
+      correct,
+      title: q.kind === 'bluff-catch' ? 'River bluff-catching & blockers' : 'Bluff selection & blockers',
+      text,
+      html: '',
+    };
+  },
+};
+
+export const QUESTION_TYPES = [rangeQuestion, perceivedQuestion, equityQuestion, bluffQuestion];
 
 /** Ask about a meaningful call price first, or about a range-shaping action. */
 export function buildPreActQuestions(hand, enabled = {}) {
@@ -493,11 +644,27 @@ export function buildPreActQuestions(hand, enabled = {}) {
       return range;
     },
   };
-  // One question per decision, the one that matters most: the price when facing a bet; otherwise
-  // whichever range moved more since it was last asked (the opponent's, or how they see the hero).
-  // Neither when both are about where they were: the answer would just repeat.
+  // One question per decision, the one that matters most:
+  // 1) A polarized river bluff-catch question when facing a big river bet with a bluff-catcher
+  // 2) The 2-step pot-odds & equity question when facing a bet
+  // 3) A turn/river bluff-selection question when checked to with low showdown equity
+  // 4) Otherwise whichever range moved more since it was last asked (opponent's, or perceived).
   const on = (type) => enabled[type.id] !== false;
-  if (on(equityQuestion)) {
+  if (on(bluffQuestion)) {
+    const bq = bluffQuestion.build(hand, ctx);
+    if (bq && bq.kind === 'bluff-catch') {
+      (hand._asked ??= {}).bluffQuestions = true;
+      return [bq];
+    }
+    if (on(equityQuestion)) {
+      const eq = equityQuestion.build(hand, ctx);
+      if (eq) return [eq];
+    }
+    if (bq) {
+      (hand._asked ??= {}).bluffQuestions = true;
+      return [bq];
+    }
+  } else if (on(equityQuestion)) {
     const question = equityQuestion.build(hand, ctx);
     if (question) return [question];
   }
@@ -512,12 +679,29 @@ export function buildPreActQuestions(hand, enabled = {}) {
 export const questionType = (q) => QUESTION_TYPES.find((t) => t.id === q.type);
 export const allAnswered = (questions) => (questions ?? []).every((q) => q.answerId != null);
 
-/** Records an answer ("type:optionId"). Returns false when it doesn't match a question. */
+/**
+ * Records an answer ("type:optionId").
+ * For 2-step equityQuestions, Step 1 answers use "equityQuestions:PA" / "PB" / "PC" (or plain "A"/"B"/"C"
+ * on the first keyboard press before priceAnswerId is set, while direct tests calling answerQuestion
+ * with `q.correctId` set `answerId` immediately).
+ */
 export function answerQuestion(questions, value) {
-  const [type, id] = String(value).split(':');
+  const [type, rawId] = String(value).split(':');
   const q = (questions ?? []).find((x) => x.type === type);
-  if (!q || !q.options.some((o) => o.id === id)) return false;
-  q.answerId = id;
+  if (!q) return false;
+  if (type === 'equityQuestions' && rawId?.startsWith('P') && q.priceOptions) {
+    const pid = rawId.slice(1);
+    if (!q.priceOptions.some((o) => o.id === pid)) return false;
+    q.priceAnswerId = pid;
+    if (q.equityPrompt) q.prompt = q.equityPrompt;
+    return true;
+  }
+  if (!q.options.some((o) => o.id === rawId)) return false;
+  if (type === 'equityQuestions' && q.priceOptions && q.priceAnswerId == null) {
+    q.priceAnswerId = q.priceCorrectId;
+    if (q.equityPrompt) q.prompt = q.equityPrompt;
+  }
+  q.answerId = rawId;
   return true;
 }
 
