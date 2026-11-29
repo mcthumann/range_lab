@@ -1405,9 +1405,9 @@ html, body {
 }
 
 /* ---------- Portrait iPhone / Mobile Vertical Top-to-Bottom Table & Zero-Scroll Main Page ----------
-   On portrait phones (e.g. iPhone 390×844), lock the main training page to 100dvh with zero vertical
-   scrolling, and rotate the poker table 90° into a tall top-to-bottom stadium/oval filling the screen
-   between the compact top header and the decision controls above the bottom tab bar. */
+   On portrait phones (e.g. iPhone 390×844), eliminate top header bars and panel wrappers so the
+   vertical top-to-bottom table fills the screen edge-to-edge above the decision controls and
+   compact bottom tab bar, with quick controls floating in the top corners around the oval curves. */
 @media (max-width: 760px) and (not ((orientation: landscape) and (max-height: 560px))) {
   html:has(#app .training-grid),
   body:has(#app .training-grid) {
@@ -1422,16 +1422,64 @@ html, body {
     max-height: 100dvh !important;
     min-height: 100dvh !important;
     overflow: hidden !important;
-    display: grid !important;
-    grid-template-rows: auto minmax(0, 1fr) !important;
+    display: flex !important;
+    flex-direction: column !important;
   }
 
+  /* Collapse the top brand bar on training pages; float the Settings gear in the top-left corner */
   #app .app-shell:has(.training-grid) > .sidebar {
-    padding: calc(4px + env(safe-area-inset-top)) 10px 4px !important;
-    min-height: 36px !important;
+    position: static !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    pointer-events: none;
+  }
+
+  #app .app-shell:has(.training-grid) > .sidebar .brand {
+    display: none !important;
+  }
+
+  #app .app-shell:has(.training-grid) > .sidebar .sidebar-bottom {
+    position: fixed !important;
+    top: calc(6px + env(safe-area-inset-top)) !important;
+    left: 6px !important;
+    z-index: 48 !important;
+    pointer-events: auto;
+  }
+
+  #app .app-shell:has(.training-grid) > .sidebar .sidebar-bottom .nav-settings {
+    width: 28px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    background: rgba(18, 14, 30, 0.72) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    color: #cfd6de !important;
+  }
+
+  #app .app-shell:has(.training-grid) > .sidebar nav {
+    pointer-events: auto;
+    padding: 3px calc(4px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left)) !important;
+  }
+
+  #app .app-shell:has(.training-grid) > .sidebar nav .nav-link {
+    min-height: 40px !important;
+    padding: 3px 2px !important;
+    gap: 2px !important;
+    font-size: 0.62rem !important;
+  }
+
+  #app .app-shell:has(.training-grid) > .sidebar nav .nav-link svg {
+    width: 16px !important;
+    height: 16px !important;
   }
 
   #app .app-shell:has(.training-grid) > .app-main {
+    flex: 1 1 0 !important;
     min-height: 0 !important;
     height: 100% !important;
     overflow: hidden !important;
@@ -1440,36 +1488,36 @@ html, body {
   }
 
   #app .workspace:has(> .training-grid) {
+    position: relative !important;
     flex: 1 1 0 !important;
     min-height: 0 !important;
     height: 100% !important;
     overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 4px !important;
-    padding: 4px 8px calc(62px + env(safe-area-inset-bottom)) !important;
+    gap: 0 !important;
+    padding: calc(2px + env(safe-area-inset-top)) 4px calc(48px + env(safe-area-inset-bottom)) !important;
   }
 
-  /* Compact single-row header so maximum vertical height goes to the rotated table */
+  /* Float header action pills in the top-right corner over the empty space outside the oval curve;
+     hide the redundant room title (already shown in the bottom tab bar) */
   #app .workspace:has(> .training-grid) > .room-header {
-    flex: 0 0 auto !important;
-    width: 100% !important;
+    position: absolute !important;
+    top: calc(6px + env(safe-area-inset-top)) !important;
+    right: 6px !important;
+    left: 40px !important;
+    z-index: 47 !important;
+    width: auto !important;
     display: flex !important;
     align-items: center !important;
-    justify-content: space-between !important;
-    gap: 6px !important;
+    justify-content: flex-end !important;
     margin: 0 !important;
-    padding: 0 2px !important;
-    min-height: 28px !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    pointer-events: none;
   }
 
-  #app .workspace:has(> .training-grid) > .room-header h1 {
-    font-size: 0.96rem !important;
-    line-height: 1.1 !important;
-    margin: 0 !important;
-    white-space: nowrap !important;
-  }
-
+  #app .workspace:has(> .training-grid) > .room-header h1,
   #app .workspace:has(> .training-grid) > .room-header p,
   #app .workspace:has(> .training-grid) > .room-header [data-command="settings"] {
     display: none !important;
@@ -1479,16 +1527,21 @@ html, body {
   #app .workspace:has(> .training-grid) > .room-header .header-actions {
     gap: 4px !important;
     flex-wrap: nowrap !important;
+    pointer-events: auto;
   }
 
   #app .workspace:has(> .training-grid) > .room-header .heading-actions .button,
   #app .workspace:has(> .training-grid) > .room-header .header-actions .btn {
     min-height: 26px !important;
-    padding: 3px 8px !important;
-    font-size: 0.72rem !important;
+    padding: 2px 7px !important;
+    font-size: 0.68rem !important;
+    border-radius: 7px !important;
+    background: rgba(18, 14, 30, 0.76) !important;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
   }
 
-  /* Stretch the training container and table shell top-to-bottom across 100% width */
+  /* Stretch the training container and borderless table shell top-to-bottom across 100% width */
   #app .training-grid,
   #app .training-grid.is-solo {
     flex: 1 1 0 !important;
@@ -1529,8 +1582,11 @@ html, body {
     flex-direction: column !important;
     align-items: stretch !important;
     justify-content: space-between !important;
-    gap: 4px !important;
-    padding: 4px 2px 2px !important;
+    gap: 2px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
   }
 
   #app .table-shell > #table-host {
@@ -1546,17 +1602,17 @@ html, body {
   /* Rotate table shape 90° into a vertical top-to-bottom oval/stadium */
   #app .poker-table {
     width: 100% !important;
-    max-width: 410px !important;
+    max-width: 420px !important;
     height: 100% !important;
-    min-height: 300px !important;
+    min-height: 320px !important;
     max-height: 100% !important;
     aspect-ratio: auto !important;
     margin: 0 auto !important;
-    --ar: 1.42 !important;
+    --ar: 1.48 !important;
   }
 
   #app .poker-table .rail {
-    inset: 6.5% 11.5% 8.5% !important;
+    inset: 5.5% 9.5% 7% !important;
     padding: 8px !important;
     border-radius: 999px !important;
   }
@@ -1565,31 +1621,38 @@ html, body {
     border-radius: 999px !important;
   }
 
+  /* Keep the streak/accuracy HUD tucked in the bottom-right corner outside the lower rail curve */
+  #app .poker-table .table-hud {
+    top: auto !important;
+    bottom: 2% !important;
+    right: 2% !important;
+  }
+
   /* Center board & pot inside the tall vertical felt */
   #app .poker-table .table-center {
     top: 47.5% !important;
-    width: 72% !important;
+    width: 74% !important;
     gap: 4px !important;
   }
 
   #app .poker-table .board-row {
     gap: 3px !important;
-    min-height: 44px !important;
+    min-height: 46px !important;
   }
 
   #app .poker-table .board-row .playing-card {
-    width: 32px !important;
-    height: 45px !important;
+    width: 34px !important;
+    height: 47px !important;
   }
 
   #app .poker-table .pot-pill {
     padding: 2px 9px !important;
-    font-size: 0.72rem !important;
+    font-size: 0.74rem !important;
   }
 
   #app .poker-table .table-caption {
     font-size: 0.68rem !important;
-    line-height: 1.2 !important;
+    line-height: 1.15 !important;
   }
 
   /* Seat positioning and compact plates around the tall vertical stadium */
@@ -1598,7 +1661,7 @@ html, body {
   }
 
   #app .poker-table .seat.is-hero {
-    width: 112px !important;
+    width: 114px !important;
   }
 
   /* Keep bet chips tucked comfortably inside the vertical oval without hitting the board */
@@ -1606,17 +1669,17 @@ html, body {
     transform: translate(-50%, -50%) scale(0.92) !important;
   }
 
-  /* Compact action trail & street status strip so 4-street hands never push controls off-screen */
+  /* Ultra-compact action trail & street status strip */
   #app .table-status {
     flex: 0 0 auto !important;
     width: 100% !important;
-    padding: 2px 6px !important;
+    padding: 0 4px !important;
     gap: 2px 6px !important;
   }
 
   #app .table-status .metrics {
-    font-size: 0.68rem !important;
-    line-height: 1.15 !important;
+    font-size: 0.66rem !important;
+    line-height: 1.1 !important;
   }
 
   #app .action-trail {
@@ -1624,20 +1687,26 @@ html, body {
   }
 
   #app .at-row {
-    font-size: 0.66rem !important;
+    font-size: 0.65rem !important;
     gap: 3px !important;
   }
 
   #app .action-trail .ls-tile {
-    min-width: 30px !important;
+    min-width: 28px !important;
     padding: 1px 4px 2px !important;
   }
 
   #app .action-trail .ls-tile b {
-    font-size: 0.76rem !important;
+    font-size: 0.74rem !important;
   }
 
-  /* Compact decision bar & session stats at the bottom of the non-scrolling viewport */
+  #app .at-status {
+    margin-top: 0 !important;
+    padding: 1px 8px !important;
+    font-size: 0.68rem !important;
+  }
+
+  /* Compact decision bar at the bottom of the non-scrolling viewport */
   #app .table-shell > #action-host,
   #app .decision-bar {
     flex: 0 0 auto !important;
@@ -1645,8 +1714,9 @@ html, body {
   }
 
   #app .decision-bar {
-    padding: 4px 4px !important;
+    padding: 2px 2px !important;
     gap: 4px !important;
+    min-height: 0 !important;
   }
 
   #app .decision-buttons,
@@ -1665,20 +1735,18 @@ html, body {
   }
 
   #app .sizing-strip {
-    padding-top: 4px !important;
+    padding-top: 2px !important;
     gap: 4px !important;
   }
 
   #app .sizing-presets .size-chip {
-    min-height: 25px !important;
+    min-height: 24px !important;
     padding: 2px 6px !important;
     font-size: 0.68rem !important;
   }
 
+  /* Hide redundant text session-stats line on portrait phone (HUD ring/streak already shows on table) */
   #app .session-stats {
-    flex: 0 0 auto !important;
-    margin: 0 !important;
-    padding: 2px 6px !important;
-    font-size: 0.68rem !important;
+    display: none !important;
   }
 }
