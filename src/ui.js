@@ -267,9 +267,9 @@ export function coachingPanel(result, status, { read = null, compact = false, re
   const drivers = decisionFactors(result.factors, recommendation.id);
   // insight (insight.js): the plain-English write-up replaces the deciding-factor card and takeaway;
   // the range read bar stays under it as the picture of the same numbers.
-  const body = status === 'ready'
-    ? actionReasons(recommendation, result.takeaway) + exploitHtml
-    : insight ? `<div class="action-reasons has-insight">${exploitHtml}${insight.html}${read ? readBlock(read) : ''}</div>`
+  const body = insight
+    ? `<div class="action-reasons has-insight">${exploitHtml}${insight.html}${read ? readBlock(read) : ''}</div>`
+    : status === 'ready' ? actionReasons(recommendation, result.takeaway) + exploitHtml
     : `<div class="action-reasons">
       <strong>${actionLabel(recommendation)}</strong>
       ${exploitHtml}
@@ -280,10 +280,11 @@ export function coachingPanel(result, status, { read = null, compact = false, re
       ${takeaway ? `<p class="decision-takeaway">${safe(takeaway)}</p>` : ''}
     </div>`;
   return `<section class="panel coaching-panel" aria-labelledby="coach-title">
-    <div class="panel-heading"><div class="panel-heading-label"><div><h2 id="coach-title">${safe(insight && status !== 'ready' ? insight.heading : 'Why this strategy')}</h2></div></div>${REASON_TAG[reason] || reasonFactor ? `<span class="coach-reason is-${reason}">${safe(REASON_TAG[reason] ?? `Key factor: ${reasonFactor}`)}</span>` : ''}${status === 'ready' || status === 'loading' ? `<span class="coach-tag">${status === 'ready' ? 'AI coach' : 'Coaching…'}</span>` : ''}</div>
+    <div class="panel-heading"><div class="panel-heading-label"><div><h2 id="coach-title">${safe(insight?.heading ?? 'Why this strategy')}</h2></div></div>${REASON_TAG[reason] || reasonFactor ? `<span class="coach-reason is-${reason}">${safe(REASON_TAG[reason] ?? `Key factor: ${reasonFactor}`)}</span>` : ''}${!insight && (status === 'ready' || status === 'loading') ? `<span class="coach-tag">${status === 'ready' ? 'AI coach' : 'Coaching…'}</span>` : ''}</div>
     <div class="coaching-body">
       ${status === 'error' ? '<p class="coach-error" role="status">Live coaching is unavailable. Showing the built-in analysis.</p>' : ''}
       ${body}
+      ${insight && status === 'ready' && result.summary ? `<details class="coach-factors"><summary class="factor-heading">AI coach note</summary><p>${safe(result.summary)}</p></details>` : ''}
       ${drivers ? `<div class="coach-factors is-drivers"><div class="factor-heading">What drove it</div>${drivers}</div>` : ''}
     </div>
   </section>`;

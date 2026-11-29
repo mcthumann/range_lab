@@ -40,11 +40,13 @@ function numbers(spot, read, questions) {
   const toCall = spot?.toCall ?? 0;
   const pot = spot?.pot ?? 0;
   const asked = (questions ?? []).find((q) => q.type === 'equityQuestions' && Number.isFinite(q.equity));
-  const need = toCall > 0 && pot > 0 ? Math.round((toCall / (pot + toCall)) * 100) : null;
+  const need = Number.isFinite(asked?.needed) ? Math.round(asked.needed)
+    : toCall > 0 && pot > 0 ? Math.round((toCall / (pot + toCall)) * 100) : null;
   const river = spot?.street === 'river';
   const equity = asked ? Math.round(asked.equity)
     : river && read ? Math.round((read.ahead.share + read.close.share / 2) * 100) : null;
-  return { need, equity, river, closes: Boolean(asked?.closesHand) };
+  const closes = asked?.closesHand ?? (river && Boolean(read));
+  return { need, equity, closes };
 }
 
 function situation(spot, opp) {
@@ -74,10 +76,29 @@ function handPhrase(spot) {
 const kinds = (part, fallback) => (part?.kinds?.length ? list(part.kinds) : fallback);
 
 /** The equity-versus-price sentence, when equity was measured. Before the river it is a benchmark. */
-function priceLine({ need, equity, river }) {
+function priceLine({ need, equity, closes }) {
   if (need == null || equity == null) return '';
-  const later = river ? '' : ' Betting is not over, so treat this as a benchmark: later streets can add to it or take it away.';
+  const later = closes ? '' : ' More betting can follow, so the price is a benchmark for reaching showdown.';
   return `You have about ${equity}% equity against the ${need}% the pot odds ask for.${later}`;
+}
+
+function actionTradeoff(kind, spot) {
+  const [first, second] = spot.heroCards ?? [];
+  const pocketPair = spot.street === 'preflop' && first && second && first[0] === second[0];
+  const suitedAce = spot.street === 'preflop' && first && second && first[1] === second[1] && (first[0] === 'A' || second[0] === 'A');
+  if (kind === 'call') {
+    if (pocketPair) return 'Calling plays this pocket pair for the current price, with a chance to flop a set.';
+    if (suitedAce) return 'Calling takes the suited ace to the flop at the current price. It can pick up a draw to the nut flush.';
+    return 'Calling keeps the hands that made the wager in the pot at the current price.';
+  }
+  if (kind === 'fold') return 'Folding saves the chips needed to continue against the range taking this line.';
+  if (kind === 'check') return spot.street === 'river'
+    ? 'Checking gives you a chance to show down at the current pot size.'
+    : 'Checking keeps the pot smaller while there are still cards to come.';
+  if (kind === 'shove') return spot.effectiveStack <= spot.pot
+    ? 'With at most a pot-sized stack left, moving all-in puts the whole decision on this street.'
+    : 'Going all-in puts the decision on the opponent now and takes later betting out of play.';
+  return 'A wager can win the pot immediately or build it when worse hands continue.';
 }
 
 /**
@@ -87,8 +108,12 @@ function priceLine({ need, equity, river }) {
  */
 function whyBest(best, second, { spot, result, read, nums, opp }) {
   const kind = kindOf(best.id);
+  const priced = nums.equity != null && nums.need != null;
+  const conflicts = priced && nums.closes && ((kind === 'call' && nums.equity < nums.need) || (kind === 'fold' && nums.equity > nums.need));
   const clear = best.frequency >= 90 ? 'a clear' : best.frequency >= 60 ? 'mostly a' : 'a close';
-  const out = [`${handPhrase(spot)} ${situation(spot, opp)} is ${clear} ${NOUN[kind]}.`];
+  const hand = `${handPhrase(spot)} ${situation(spot, opp)}`;
+  const out = [conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}.` : `${hand} is ${clear} ${NOUN[kind]}.`];
+  if (conflicts) out.push('At this price, the equity estimate and the strategy recommendation point in different directions.');
   const who = opp ? `${opp}'s range` : 'their range';
   if (read) {
     const parts = [];
@@ -99,25 +124,27 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
   const price = priceLine(nums);
   if ((kind === 'call' || kind === 'fold') && price) {
     out.push(price);
-    if (kind === 'fold' && nums.equity >= nums.need) out.push('The fold still wins: what is left to bet costs more than that equity is worth.');
-    // A call below the price is not explained away: when the call closes the action, the price is
-    // the whole story, so the gap is named and the spot called close.
-    if (kind === 'call' && nums.equity < nums.need) out.push(nums.river || nums.closes
-      ? 'That is under the price on its own, so this is a close call that rests on the strategy’s wider model of their range rather than the raw pot odds.'
-      : 'That is a little under the price today; the call only works if you win more on later streets when you improve (implied odds).');
+    if (nums.closes && !conflicts) out.push(kind === 'call'
+      ? 'The call ends the betting, so reaching that price is what matters against the modeled range.'
+      : 'The call ends the betting. Folding saves the chips you would have paid for this showdown.');
   } else if (AGGRESSIVE.has(kind)) {
     const draw = (spot.board ?? []).length >= 3 && handKind(spot.heroCards ?? [], spot.board) === 'draws';
-    if (read && read.ahead.share >= 0.5) out.push(`You are ahead of most of their range as it reached this spot, which is what a ${NOUN[kind]} for value needs.`);
-    else if (draw) out.push('Your hand is a draw, so this is a semi-bluff: it can win now or improve later.');
-    else if (read && read.behind.share >= 0.5) out.push(`You are behind most of their range, so this ${NOUN[kind]} is a bluff.`);
+    if (draw) out.push('A bet with this draw can win the pot now if they fold and still has a way to improve when called.');
+    else if (read && read.ahead.share >= 0.5) out.push('A bigger pot helps here when enough worse hands continue.');
+    else if (read && read.behind.share >= 0.5) out.push('A bet can earn its keep if it makes enough better hands fold.');
   } else if (kind === 'check' && read && read.behind.share >= 0.4) {
     out.push('Much of their range beats you, so checking keeps the pot small on the way to showdown (pot control).');
   }
   const factor = decidingFactor(result.factors, best.id);
   if (factor?.lean?.reference) {
     const ref = factor.lean.reference;
-    out.push(`What tips it is ${factor.label.toLowerCase()}: if we ${ref[0].toLowerCase()}${ref.slice(1)}, ${GERUND[kind]} is used ${Math.round(factor.lean.delta)} points less often.`);
+    out.push(`${cap(GERUND[kind])} loses support in the tested comparison where we ${ref[0].toLowerCase()}${ref.slice(1)}.`);
   }
+  if (out.length === 1 && spot.street === 'preflop' && spot.spotType === 'rfi') {
+    out.push(kind === 'fold' ? 'You can pass for free here. An open would risk chips with players still to act.'
+      : 'Opening gives you a chance to win the blinds immediately and takes the initiative if someone calls.');
+  }
+  if (out.length === 1) out.push(actionTradeoff(kind, spot));
   if (second && best.frequency < 90 && second.frequency >= 10) {
     out.push(`It is a mix, so ${gerund(second)} is fine some of the time too.`);
   }
@@ -125,7 +152,7 @@ function whyBest(best, second, { spot, result, read, nums, opp }) {
 }
 
 /** The one trade-off worth naming: why your play was worse than the leading one. */
-function whyNot(alt, best, { read, nums }) {
+function whyNot(alt, best, { spot, read, nums }) {
   const a = kindOf(alt.id);
   const b = kindOf(best.id);
   const name = cap(gerund(alt));
@@ -136,17 +163,18 @@ function whyNot(alt, best, { read, nums }) {
   if (AGGRESSIVE.has(a)) {
     return read && read.behind.share >= 0.15
       ? `${name} puts more money in while ${pct(read.behind.share)} of their range (${behind}) already beats you; ${GERUND[b]} keeps the pot in line with your hand.`
-      : `${name} is worth less here than ${GERUND[b]}, by the strategy's numbers.`;
+      : `${name} commits more chips here. ${actionTradeoff(b, spot)}`;
   }
   if (a === 'fold') {
     if (b === 'check') return 'Folding when you can check for free is never right.';
-    if (need != null && equity != null && equity >= need) return `Folding is too weak: about ${equity}% equity is more than the ${need}% you need.`;
+    if (nums.closes && need != null && equity != null && equity > need) return 'The modeled equity clears this closing price, so folding gives up the chance to collect your share.';
     if (read) return `Folding is too weak: you are ahead of ${pct(read.ahead.share)} of their range, mostly ${ahead}.`;
-    return 'Folding gives up a hand that is strong enough to continue.';
+    return `Folding gives up the pot with ${handPhrase(spot).replace(/,$/, '')}. ${actionTradeoff(b, spot)}`;
   }
   if (a === 'call' && b === 'fold') {
     if (need != null && equity != null) return `Calling pays ${need}% of the pot for about ${equity}% equity.`;
-    return read ? `Calling puts more in when ${pct(read.behind.share)} of their range (${behind}) beats you.` : 'Calling costs more than the hand wins back.';
+    return read ? `Calling puts more in when ${pct(read.behind.share)} of their range (${behind}) has the edge.`
+      : `Calling would put in another ${spot.toCall} BB with ${handPhrase(spot).replace(/,$/, '')}. ${actionTradeoff(b, spot)}`;
   }
   if (a === 'call') {
     return read && read.ahead.share >= 0.5
@@ -156,7 +184,7 @@ function whyNot(alt, best, { read, nums }) {
   if (a === 'check') {
     return read && read.ahead.share >= 0.5
       ? `Checking keeps the pot small when you are ahead of ${pct(read.ahead.share)} of their range (${ahead}).`
-      : `Checking is worth less here than ${GERUND[b]}, by the strategy's numbers.`;
+      : `Checking leaves the pot at its current size. ${actionTradeoff(b, spot)}`;
   }
   return `${name} is worse here.`;
 }
@@ -185,8 +213,7 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   else if (other) paragraphs.push(whyNot(other, best, ctx));
   if (!paragraphs.length) return null;
   const B = GERUND[kindOf(best.id)];
-  const heading = accepted ? `Why ${B} or ${GERUND[kindOf(other.id)]}`
-    : other ? `Why ${B}, not ${GERUND[kindOf(other.id)]}` : `Why ${B}`;
+  const heading = accepted ? `Why ${B} or ${GERUND[kindOf(other.id)]}` : `Why ${B} fits here`;
   return { heading, paragraphs: glossify(paragraphs) };
 }
 
@@ -195,17 +222,19 @@ function alsoFine(mine, best) {
   const a = kindOf(mine.id);
   const b = kindOf(best.id);
   const name = cap(gerund(mine));
-  const lead = `${name} is part of the strategy here too; the two plays are close.`;
+  const close = Math.abs(mine.ev - best.ev) <= 0.1;
+  const lead = `${name} is part of the strategy here too.${close ? ' The two plays have similar expected value.' : ''}`;
+  if (a === 'fold' || b === 'fold') return `${lead} Folding saves the call price. Continuing keeps your chance of winning the pot.`;
   if (AGGRESSIVE.has(a) !== AGGRESSIVE.has(b)) {
     const [hard, soft] = AGGRESSIVE.has(a) ? [a, b] : [b, a];
-    return `${lead} ${cap(GERUND[hard])} puts the decision on them now; ${GERUND[soft]} keeps the pot smaller and lets you see what comes next. Mixing both keeps your play hard to read.`;
+    return `${lead} ${cap(GERUND[hard])} puts the decision on them now. ${cap(GERUND[soft])} keeps the pot smaller.`;
   }
-  return `${lead} Mixing both keeps your play hard to read.`;
+  return lead;
 }
 
 // ---------- glossary ----------
 export const GLOSSARY = [
-  ['pot odds', 'pot odds', 'The share of the final pot you have to put in to call. If your chance of winning is higher, the call makes money.'],
+  ['pot odds', 'pot odds', 'The share of the final pot you put in to call. When the call ends the betting, this is the showdown equity needed to break even.'],
   ['implied odds', 'implied odds', 'Chips you expect to win on later streets when you hit, on top of what is in the pot now.'],
   ['equity', 'equity', 'Your share of the pot if all the cards were dealt out: how often you win, counting ties as half.'],
   ['range', 'range', 'All the hands a player could have here, given how they played so far.'],
@@ -248,7 +277,7 @@ export function glossify(paragraphs) {
     // Case matters for EV and SPR (they are abbreviations).
     if (!key || used.has(key) || ((key === 'EV' || key === 'SPR') && word !== key)) return word;
     used.add(key);
-    return `<button type="button" class="gl-term" data-gloss="${safe(key)}">${word}</button>`;
+    return `<button type="button" class="gl-term" data-gloss="${safe(key)}" aria-expanded="false">${word}</button>`;
   }));
 }
 
@@ -259,30 +288,45 @@ export function installGlossary(doc = globalThis.document) {
   if (!doc || doc.__glossary) return;
   doc.__glossary = true;
   let pop = null;
-  const close = () => { pop?.remove(); pop = null; };
+  let trigger = null;
+  const close = () => {
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger?.removeAttribute('aria-describedby');
+    trigger = null;
+    pop?.remove();
+    pop = null;
+  };
   doc.addEventListener('click', (event) => {
     const term = event.target.closest?.('.gl-term');
     if (!term) { if (!event.target.closest?.('.gl-pop')) close(); return; }
     event.preventDefault();
     event.stopPropagation();
-    const same = pop && pop.dataset.for === term.dataset.gloss;
+    const same = trigger === term;
     close();
     if (same) return;
     pop = doc.createElement('div');
+    trigger = term;
     pop.className = 'gl-pop';
-    pop.dataset.for = term.dataset.gloss;
+    pop.id = 'active-glossary-definition';
     pop.setAttribute('role', 'tooltip');
+    term.setAttribute('aria-expanded', 'true');
+    term.setAttribute('aria-describedby', pop.id);
     pop.innerHTML = `<b>${safe(term.dataset.gloss)}</b><p>${safe(glossaryDefinition(term.dataset.gloss))}</p>`;
-    doc.body.append(pop);
+    (term.closest('[role="dialog"]') ?? doc.body).append(pop);
     const r = term.getBoundingClientRect();
     const w = Math.min(280, doc.documentElement.clientWidth - 24);
     pop.style.width = `${w}px`;
     pop.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - w / 2, doc.documentElement.clientWidth - w - 12))}px`;
     const below = r.bottom + 8;
     const h = pop.offsetHeight;
-    pop.style.top = `${below + h > doc.documentElement.clientHeight - 8 ? r.top - h - 8 : below}px`;
+    pop.style.top = `${Math.max(8, below + h > doc.documentElement.clientHeight - 8 ? r.top - h - 8 : below)}px`;
   }, true);
-  doc.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+  doc.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !pop?.isConnected) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    close();
+  }, true);
   doc.addEventListener('scroll', close, true);
 }
 

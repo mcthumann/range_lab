@@ -21,7 +21,7 @@ const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'");
 
 test('explains the leading play with the hand, the spot and the range, then why your pick was worse', () => {
   const out = decisionInsight({ spot, result, read, chosen: result.actions[2] });
-  assert.equal(out.heading, 'Why calling, not raising');
+  assert.equal(out.heading, 'Why calling fits here');
   assert.equal(out.paragraphs.length, 2);
   const [why, notMine] = out.paragraphs.map(text);
   assert.match(why, /^K♠K♣, an overpair, facing HJ's 50% pot bet on this dry flop is a clear call\./);
@@ -42,10 +42,10 @@ test('a played-right spot gets only the leading play; an obvious miss gets only 
 
 test('uses measured equity from the equity question, as a benchmark before the river', () => {
   const out = decisionInsight({ spot, result, read, questions: [{ type: 'equityQuestions', equity: 81.4 }] });
-  assert.match(text(out.paragraphs[0]), /about 81% equity against the 25% the pot odds ask for\. Betting is not over/);
+  assert.match(text(out.paragraphs[0]), /about 81% equity against the 25% the pot odds ask for\. More betting can follow/);
   const river = decisionInsight({ spot: { ...spot, street: 'river', board: ['Jd', '7c', '2h', '4s', '9d'] }, result, read });
   assert.match(text(river.paragraphs[0]), /about 73% equity against the 25%/);
-  assert.doesNotMatch(text(river.paragraphs[0]), /Betting is not over/);
+  assert.doesNotMatch(text(river.paragraphs[0]), /More betting can follow/);
 });
 
 test('glossary links each term once across the write-up and escapes text', () => {
@@ -53,7 +53,7 @@ test('glossary links each term once across the write-up and escapes text', () =>
   assert.equal((a.match(/gl-term/g) ?? []).length, 1);
   assert.match(a, /&lt;b&gt;/);
   assert.doesNotMatch(b, /data-gloss="range"/);
-  assert.match(b, /data-gloss="EV">EV</);
+  assert.match(b, /data-gloss="EV" aria-expanded="false">EV</);
   assert.doesNotMatch(b, />ev</);
 });
 
