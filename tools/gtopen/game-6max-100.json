@@ -1,0 +1,52 @@
+{
+  "positions": [
+    "UTG",
+    "HJ",
+    "CO",
+    "BTN",
+    "SB",
+    "BB"
+  ],
+  "stack": 100,
+  "posts": [
+    0,
+    0,
+    0,
+    0,
+    0.5,
+    1
+  ],
+  "limp": false,
+  "open_raises": [
+    2.5
+  ],
+  "open_raises_by_seat": [
+    [],
+    [],
+    [],
+    [],
+    [
+      3.0
+    ],
+    []
+  ],
+  "raise_mults": [
+    3.0
+  ],
+  "raise_mults_oop": [
+    4.0
+  ],
+  "fourbet_mults": [
+    2.25
+  ],
+  "fourbet_mults_oop": [
+    2.5
+  ],
+  "max_raises": 4,
+  "add_allin": true,
+  "allin_threshold": 0.99,
+  "rake_pct": 0,
+  "rake_cap": 0,
+  "realization": "balanced",
+  "card_removal": true
+}

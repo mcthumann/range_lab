@@ -36,6 +36,9 @@ export function solverConfidence(result) {
   if (result.solverOrigin !== 'verified') {
     return { bars: 2, reason: 'The reference matches this decision. Solver provenance and convergence are unverified.' };
   }
+  if (meta?.modeledContinuation) {
+    return { bars: 2, reason: 'A GTOpen preflop solve matches this decision. Pots that reach the flop are valued by a model trained on solved flops.' };
+  }
   if (meta?.projectedWagers) return { bars: 2, reason: 'The solver combined neighboring wager sizes for display.' };
   if (meta?.modeledRanges) return { bars: 2, reason: 'The solver used ranges estimated from the hand’s betting line.' };
   if (meta?.estimatedTree || result.actions?.some((action) => action.offTree || action.evModel || !Number.isFinite(action.size))) {

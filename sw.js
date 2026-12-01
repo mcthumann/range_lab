@@ -28,6 +28,7 @@ const PRECACHE_ASSETS = [
   './src/cfr-solver.js',
   './src/real-solver.js',
   './src/solver-routing.js',
+  './src/gtopen-preflop.js',
   './src/range-recap.js',
   './src/pre-act-questions.js',
   './src/hand-read.js',
@@ -58,6 +59,7 @@ const PRECACHE_ASSETS = [
   './data/spot-template.json',
   './data/solver-examples/example-dataset.json',
   './data/solver-drills/river-100bb.json',
+  './data/solver-packs/gtopen-preflop-6max-100bb.json',
   './data/sample-hands/sample-6max-session.txt',
 ];
 

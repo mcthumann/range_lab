@@ -1,0 +1,60 @@
+diff --git a/crates/solver/src/preflop/mod.rs b/crates/solver/src/preflop/mod.rs
+index c962bba0f..7aa5e94b2 100644
+--- a/crates/solver/src/preflop/mod.rs
++++ b/crates/solver/src/preflop/mod.rs
+@@ -5340,3 +5340,55 @@ mod equity_invariant_tests;
+ mod removal_tests;
+ #[cfg(test)]
+ mod stacks_tests;
++
++impl PreflopSolver {
++    /// RangeLab export: for the actor at the node reached by `path`, each
++    /// action's expected value in bb per hand class under the average
++    /// strategies (counterfactual values divided by the opponents' reach
++    /// mass, with card removal when the game uses it). Returns the actor and
++    /// one 169-vector per action; classes the opponents cannot reach get 0.
++    pub fn action_values(&self, path: &[usize]) -> Result<(usize, Vec<Vec<f64>>), String> {
++        let (node, reaches) = self.walk(path)?;
++        let nd = &self.nodes[node];
++        if nd.kind != KIND_ACTION {
++            return Err("not an action node".into());
++        }
++        let p = nd.actor as usize;
++        let mut norm = [1f64; NUM_CLASSES];
++        let mut mass = [0f64; NUM_CLASSES];
++        for q in (0..self.n).filter(|&q| q != p) {
++            if self.cfg.card_removal {
++                removal::conditioned_mass(&reaches[q], &mut mass);
++                for h in 0..NUM_CLASSES {
++                    norm[h] *= mass[h];
++                }
++            } else {
++                let s = reaches[q].iter().sum::<f32>() as f64;
++                norm.iter_mut().for_each(|v| *v *= s);
++            }
++        }
++        let mut out = Vec::with_capacity(nd.actions.len());
++        for a in 0..nd.actions.len() {
++            let mut r = reaches.clone();
++            r[p].iter_mut().for_each(|v| *v = 1.0);
++            let values = self
++                .traverse_checkpoint(
++                    self.child(node, a),
++                    p,
++                    &mut r,
++                    0,
++                    CheckpointNeeds { br: false, avg: true },
++                    PAR_DEPTH,
++                )
++                .ok_or("canceled")?
++                .avg
++                .unwrap_or_else(|| vec![0.0; NUM_CLASSES]);
++            out.push(
++                (0..NUM_CLASSES)
++                    .map(|h| if norm[h] > 1e-12 { values[h] as f64 / norm[h] } else { 0.0 })
++                    .collect(),
++            );
++        }
++        Ok((p, out))
++    }
++}

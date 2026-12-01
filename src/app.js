@@ -39,6 +39,7 @@ import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustom
 import { createRealSolver, workerRunner } from './real-solver.js';
 import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
 import { createSolverRouter } from './solver-routing.js';
+import { createGtopenPreflopProvider, GTOPEN_PACK_URL } from './gtopen-preflop.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
 import { nearestStop, sizingStops, stopPercent } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
@@ -374,10 +375,20 @@ const REAL = typeof Worker === 'function' && typeof WebAssembly === 'object'
 const SOLVERS = createSolverRouter([
   { lookup: (spot) => S.bundledReference?.(spot) },
   REAL && { lookup: REAL.provider, status: REAL.status, solve: REAL.solve },
+  { lookup: (spot) => S.gtopenPreflop?.(spot) },
   { lookup: (spot) => S.solver?.(spot) },
 ]);
 const isMixedPractice = (spot) => S.practice?.mode === 'mix' && S.practice.round.spot === spot;
 const solverForSpot = (spot) => isMixedPractice(spot) ? S.practice.mix.provider : SOLVERS.provider;
+let gtopenPackLoad;
+function loadGtopenPreflop() {
+  gtopenPackLoad ??= fetch(GTOPEN_PACK_URL).then(async (response) => {
+    if (!response.ok) throw new Error('GTOpen preflop pack unavailable');
+    S.gtopenPreflop = createGtopenPreflopProvider(await response.json());
+    return S.gtopenPreflop;
+  }).catch((error) => { gtopenPackLoad = null; throw error; });
+  return gtopenPackLoad;
+}
 let referencePackLoad;
 function loadBundledReference() {
   referencePackLoad ??= fetch('./data/solver-drills/river-100bb.json').then(async (response) => {
@@ -3102,10 +3113,12 @@ function init() {
     setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
   }
   void initializeAccount(room);
-  void loadBundledReference().then((provider) => {
-    const spot = S.spot;
-    if (spot && !isMixedPractice(spot) && provider(spot) && refreshSolvedSpot(spot)) render({ animate: false });
-  }).catch(() => {});
+  for (const load of [loadBundledReference, loadGtopenPreflop]) {
+    void load().then((provider) => {
+      const spot = S.spot;
+      if (spot && !isMixedPractice(spot) && provider(spot) && refreshSolvedSpot(spot)) render({ animate: false });
+    }).catch(() => {});
+  }
 }
 
 // Exposed for tests and the browser console.
