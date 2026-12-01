@@ -37,7 +37,7 @@ export function solverConfidence(result) {
     return { bars: 2, reason: 'The reference matches this decision. Solver provenance and convergence are unverified.' };
   }
   if (meta?.modeledContinuation) {
-    return { bars: 2, reason: 'A GTOpen preflop solve matches this decision. Pots that reach the flop are valued by a model trained on solved flops.' };
+    return { bars: 2, reason: 'A GTOpen preflop solve matches this decision. Pots that reach the flop are valued by the GTOpen equity-realization model, not a full postflop solve.' };
   }
   if (meta?.projectedWagers) return { bars: 2, reason: 'The solver combined neighboring wager sizes for display.' };
   if (meta?.modeledRanges) return { bars: 2, reason: 'The solver used ranges estimated from the hand’s betting line.' };
