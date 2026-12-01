@@ -303,10 +303,29 @@ export function coachingPanel(result, status, { read = null, compact = false, re
 
 function strategySource(result) {
   const meta = result.solverMeta;
+  if (result.exploitActive) return `Exploit estimate vs ${result.exploit?.profileLabel ?? 'opponent profile'}`;
+  if (result.solverOrigin === 'illustrative') return 'Illustrative strategy';
   const source = result.exact ? (meta?.algorithm === 'postflop-solver DCFR' && !meta.precomputed ? 'Live heads-up solve' : result.source)
     : meta?.algorithm === 'DCFR' ? (result.multiwayEstimate ? 'Multiway approximation' : 'DCFR subgame estimate')
       : meta?.algorithm === 'GTO-169-Chart' ? 'Preflop chart estimate' : result.source || 'Training estimate';
   return result.grouped || meta?.projectedWagers ? `${source} · Sizes grouped` : source;
+}
+
+export function solverConfidenceBadge(result, { includeSizing = false } = {}) {
+  if (!result?.actions?.length || !result.confidence) return '';
+  const decision = result.confidence;
+  const sizing = includeSizing ? result.sizingMeta?.confidence : null;
+  const bars = Math.min(decision.bars, sizing?.bars ?? decision.bars);
+  return `<details class="solver-confidence" data-confidence="${bars}">
+    <summary aria-label="Solver confidence, ${bars} of 3 bars">
+      <span class="solver-confidence-bars" aria-hidden="true">${[1, 2, 3].map((level) => `<i class="${level <= bars ? 'filled' : ''}"></i>`).join('')}</span>
+      <span>Solver confidence</span>
+    </summary>
+    <div class="solver-confidence-detail"><strong>${safe(strategySource(result))}</strong>
+      <p>${safe(decision.reason)}</p>
+      ${sizing ? `<p>${safe(sizing.reason)}</p>` : ''}
+    </div>
+  </details>`;
 }
 
 export function strategyStudy(spot, solver) {
@@ -319,7 +338,7 @@ export function strategyStudy(spot, solver) {
 
 export function strategyStudyContent(spot, solver) {
   const result = calculateStrategy(spot, solver);
-  return distributionPanel(result, null, '', { showEditor: false }) + coachingPanel(result, 'idle');
+  return solverConfidenceBadge(result) + distributionPanel(result, null, '', { showEditor: false }) + coachingPanel(result, 'idle');
 }
 
 export function historyPanel(state) {

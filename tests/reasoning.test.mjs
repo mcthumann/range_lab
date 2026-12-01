@@ -60,7 +60,8 @@ test('turn probe: K♥Q♥ raises because of the heart draw, K♠Q♠ only calls
   const insight = decisionInsight({ spot, result, reasoning });
   assert.match(text(insight.key), /^K♠Q♠, the same hand without the heart flush draw/);
   const out = insight.paragraphs.map(text).join(' ');
-  assert.match(out, /Calling and raising have nearly equal EV here/);
+  assert.match(out, /You need 30% equity .* with more betting still to come/);
+  assert.ok(result.actions.find(({ id }) => id === 'raise').ev > result.actions.find(({ id }) => id === 'call').ev);
 });
 
 test('river: a missed draw bluffs because it has no showdown value, and the bluff break-even is given', async () => {

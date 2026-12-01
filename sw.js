@@ -1,7 +1,7 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
 const scopePath = new URL(self.registration.scope).pathname;
-const CACHE_NAME = `rangelab-v32:${scopePath}`;
+const CACHE_NAME = `rangelab-v33:${scopePath}`;
 const ownsCache = (key) => key.startsWith('rangelab-v')
   && (key.endsWith(`:${scopePath}`) || (scopePath === '/' && /^rangelab-v\d+$/.test(key)));
 const PRECACHE_ASSETS = [
@@ -26,6 +26,7 @@ const PRECACHE_ASSETS = [
   './src/preflop-shove.js',
   './src/cfr-solver.js',
   './src/real-solver.js',
+  './src/solver-routing.js',
   './src/range-recap.js',
   './src/pre-act-questions.js',
   './src/hand-read.js',

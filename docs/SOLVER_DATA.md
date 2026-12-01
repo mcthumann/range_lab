@@ -38,7 +38,7 @@ Rules, enforced by `createDatasetProvider()` and the engine:
 
 - `frequency` is a percentage from 0 to 100. Each record's frequencies must total exactly 100. `ev` is in BB and must be finite.
 - A record is used only when it lists **every** legal action at the node, with the same `id`s and the same `size`s that `legalActions(state)` produces. If anything differs, the engine falls back to the estimate instead of showing a half-matched mix.
-- `match` is `strategyMatch(state)`: street, spot type, positions, stacks, pot, to-call, hero cards, board, texture, ranges, bet sizes and action history. Records are therefore **per exact hand and node**. Two records with the same `match` are refused.
+- `match` is `strategyMatch(state)`: street, spot type, table size, players in the pot, positions, stacks, rake, pot, to-call, hero cards, board, texture, ranges, bet sizes and action history. Records are therefore **per exact hand and node**. Two records with the same `match` are refused. Older records without `rakeRate` and `rakeCapBB` describe a zero-rake node.
 - Any `pro`/`con` you include on an action replaces the generated text for that action.
 
 ### Wiring a dataset in
@@ -50,7 +50,19 @@ const solver = createDatasetProvider(dataset);
 const result = calculateStrategy(state, solver);   // result.exact === true where a record matches
 ```
 
-A provider is just `(state) => record | null`, so you can also write one that queries a server or a local solver.
+A provider is just `(state) => record | null`. When integrating a new engine, register its adapter in the list passed to `createSolverRouter` in `src/app.js`. The router provides one synchronous lookup for grading, study, scenario edits, and sizing.
+
+```js
+const adapter = {
+  lookup: (spot) => engine.provider(spot),  // The cached record for this decision, or null
+  status: (spot) => engine.status(spot),    // { state: 'idle' | 'solving' | 'solved' | 'skipped' }
+  solve: (spot, options) => engine.solve(spot, options), // Cache a match, respecting options.timeoutMs
+};
+```
+
+For a precomputed pack, only `lookup` is needed. Adapters can declare the highest confidence they produce with `ceiling` (defaults to three). The router checks legal actions and sizes, prefers the highest available confidence, and uses registration order to break ties. A rejected request leaves other sources eligible. Mixed drills can keep one reference across the whole round when a stronger source only covers part of the deck.
+
+User-imported files establish an exact-node match. The shipped verified pack and bundled live adapter add trusted provenance in code. For a new verified source, qualify the engine and its data before setting `solverOrigin: 'verified'`. Supply measured `solverMeta.exploitabilityPct` and mark modeled ranges, projected wagers, or estimated tree values in the metadata. See [confidence criteria and validation checks](OPEN_SOURCE_SOLVER.md).
 
 ### Converting solver exports
 

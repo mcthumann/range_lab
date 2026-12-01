@@ -17,6 +17,7 @@
 import { isInPosition, legalActions } from './game.js';
 import { rangeMatrix } from './ranges.js';
 import { strategyMatch } from './strategy.js';
+import { REVIEW_EXPLOITABILITY_TARGET } from './solver-routing.js';
 
 export const SOLVER_NAME = 'postflop-solver';
 export const SOLVER_SOURCE = 'postflop-solver (b-inary, DCFR)';
@@ -29,7 +30,7 @@ const SUIT = { c: 'c', d: 'd', h: 'h', s: 's' };
 /** Solver settings per street. Later-street trees are kept lean so a turn solve stays a few seconds. */
 export const STREET_SETTINGS = {
   // Turn trees: the hero's own sizes are added exactly; other turn nodes get one bet size, rivers one bet and no raises.
-  turn: { sizes: { flop: ['50%', ''], turn: ['60%', ''], river: ['75%', ''] }, maxIter: 200, targetPct: 1.5, curve: false },
+  turn: { sizes: { flop: ['50%', ''], turn: ['60%', ''], river: ['75%', ''] }, maxIter: 200, targetPct: REVIEW_EXPLOITABILITY_TARGET, curve: false },
   river: { sizes: { flop: ['50%', '3x'], turn: ['75%', '3x'], river: ['33%,75%,150%', '3x'] }, maxIter: 1000, targetPct: 0.2, curve: true },
 };
 
@@ -95,6 +96,7 @@ export function buildSolveRequest(state, { curve = false, settings = STREET_SETT
   if (!state || state.complete) return { skip: 'No decision' };
   if (!['turn', 'river'].includes(state.street)) return { skip: state.street === 'flop' ? 'Flop solves are too large to run live' : 'Preflop uses the charts' };
   if (isMultiway(state)) return { skip: 'Multiway pots are not supported by the solver' };
+  if (state.rakeRate > 0) return { skip: 'The bundled live solver uses zero rake' };
   const legal = legalActions(state);
   if (!legal.length) return { skip: 'No legal actions' };
 
@@ -238,12 +240,15 @@ export function readSolveResponse(state, request, legal, response) {
     actions,
     sizeCurve,
     source: SOLVER_SOURCE,
+    solverOrigin: 'verified',
     solverMeta: {
       algorithm: 'postflop-solver DCFR',
       exploitabilityPct: Math.round(response.exploitability_pct * 100) / 100,
+      converged: response.exploitability_pct <= REVIEW_EXPLOITABILITY_TARGET,
       iterations: response.iterations,
       memoryMB: Math.round(response.memory_mb),
       equity: Math.round(response.equity * 1000) / 10,
+      modeledRanges: Boolean(state.narrowedRanges || state.opponentRangeConditioned),
       projectedWagers: extraSizes.some(({ frequency }) => frequency >= 0.05),
       narrowedRanges: Boolean(state.narrowedRanges || Object.keys(state.heroRangeWeights || {}).length || Object.keys(state.opponentRangeWeights || {}).length),
       street: state.street,

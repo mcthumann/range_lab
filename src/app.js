@@ -37,7 +37,8 @@ import {
 } from './game.js';
 import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustomSizing, leadingAction, sizeGrade, sizingGuide, actionTone } from './strategy.js';
 import { createRealSolver, workerRunner } from './real-solver.js';
-import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, strategyStudyContent, titleCase } from './ui.js';
+import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
+import { createSolverRouter } from './solver-routing.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
 import { nearestStop, sizingStops, stopPercent } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
@@ -195,6 +196,8 @@ const S = {
   tablePrev: null,
   hudStreak: 0,
   solver: null,
+  bundledReference: null,
+  awaitingSolve: null,
   solverName: '',
   coach: null,
   coachStatus: 'idle',
@@ -363,70 +366,82 @@ async function clearImportedHands() {
 }
 
 // ---------- real solver: b-inary/postflop-solver (AGPL-3.0) as WebAssembly in a worker ----------
-// Heads-up turn and river decisions are solved live; everything else uses the built-in engine.
-// An imported solver dataset (S.solver) still wins where it matches.
+// Work through the sources available for the actual decision, with the estimate as a final fallback.
 export const SOURCE_CODE_URL = './rangelab-source.tar.gz';
 const REAL = typeof Worker === 'function' && typeof WebAssembly === 'object'
   ? createRealSolver({ runAsync: workerRunner(new URL('./solver-worker.js', import.meta.url)) })
   : null;
-const activeSolver = () => S.solver ?? REAL?.provider ?? undefined;
+const SOLVERS = createSolverRouter([
+  { lookup: (spot) => S.bundledReference?.(spot) },
+  REAL && { lookup: REAL.provider, status: REAL.status, solve: REAL.solve },
+  { lookup: (spot) => S.solver?.(spot) },
+]);
 const isMixedPractice = (spot) => S.practice?.mode === 'mix' && S.practice.round.spot === spot;
-const solverForSpot = (spot) => isMixedPractice(spot) ? S.practice.mix.provider : activeSolver();
+const solverForSpot = (spot) => isMixedPractice(spot) ? S.practice.mix.provider : SOLVERS.provider;
+let referencePackLoad;
+function loadBundledReference() {
+  referencePackLoad ??= fetch('./data/solver-drills/river-100bb.json').then(async (response) => {
+    if (!response.ok) throw new Error('River dataset unavailable');
+    S.bundledReference = createDatasetProvider(await response.json(), { verified: true });
+    return S.bundledReference;
+  }).catch((error) => { referencePackLoad = null; throw error; });
+  return referencePackLoad;
+}
 // Reasoned explanations (reasoning.js): nearby hands in your range solved at the same decision, in
 // the background once the explanation is on screen; the explanation re-renders when they are in.
 const REASON = REAL ? createReasoner({
   solve: (state) => REAL.solve(state, { curve: false }),
   onReady: (spot) => { if (!S.playing && (visibleReview()?.spot === spot || S.spot === spot)) render({ animate: false }); },
 }) : null;
+function refreshSolvedSpot(spot) {
+  if (S.feedback?.spot === spot || S.practice?.feedback?.spot === spot) return false;
+  if (S.realSpot === spot) {
+    const fresh = calculateStrategy(spot, SOLVERS.provider, { exploit: S.exploitMode });
+    if (S.result === S.realResult) S.result = fresh;
+    S.realResult = fresh;
+  } else if (S.spot === spot) {
+    S.result = calculateStrategy(spot, SOLVERS.provider, { group: S.result?.grouped, exploit: S.exploitMode });
+    if (S.whatIf && !S.practice) requestCoaching();
+  } else return false;
+  S.sizeHintFor = null;
+  return true;
+}
+
 function solveLive(spot) {
-  if (!REAL || S.solver || isMixedPractice(spot) || REAL.status(spot).state !== 'idle') return;
-  REAL.solve(spot).then((record) => {
-    if (!record) return;
-    if (S.realSpot === spot) {
-      const fresh = calculateStrategy(spot, activeSolver(), { exploit: S.exploitMode });
-      if (S.result === S.realResult) S.result = fresh;
-      S.realResult = fresh;
-      S.sizeHintFor = null;
-    } else if (S.spot === spot) {
-      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped, exploit: S.exploitMode });
-      S.sizeHintFor = null;
-      if (S.whatIf && !S.practice) requestCoaching();
-    } else {
-      return;
-    }
-    render({ animate: false });
+  if (isMixedPractice(spot) || !SOLVERS.canPrepare(spot)) return;
+  const previous = SOLVERS.provider(spot);
+  SOLVERS.prepare(spot).then((record) => {
+    if (record && record !== previous && refreshSolvedSpot(spot)) render({ animate: false });
   });
 }
 
 function solveStudy(details) {
-  if (!details.open || !REAL || S.solver) return;
+  if (!details.open) return;
   const id = details.dataset.studySpot;
   const pattern = id.startsWith('kg-') && getGraphNode(id.slice(3));
   const spot = pattern ? buildSpotFromGraphNode(pattern.id, S.stackDepth) : createSpot(id);
-  if (!['idle', 'solving'].includes(REAL.status(spot).state)) return;
+  if (!SOLVERS.canPrepare(spot)) return;
   const body = details.querySelector('.strategy-study-body');
+  if (body.querySelector('.study-solving')) return;
   body.insertAdjacentHTML('afterbegin', '<p class="study-solving" role="status">Solving this spot…</p>');
-  REAL.solve(spot).then((result) => {
+  SOLVERS.prepare(spot).then((result) => {
     if (!details.isConnected) return;
-    if (result) body.innerHTML = strategyStudyContent(spot, activeSolver());
+    if (result) body.innerHTML = strategyStudyContent(spot, SOLVERS.provider);
     else body.querySelector('.study-solving')?.remove();
   });
 }
 /** True (and re-runs `retry` when done) if the active decision is still being solved; waits at most 8 s. */
 function waitForSolve(retry, spot = S.practice && !S.practice.feedback ? S.spot : S.realSpot) {
-  if (!REAL || S.solver || !spot || isMixedPractice(spot) || S.awaitingSolve || REAL.status(spot).state !== 'solving') return false;
-  S.awaitingSolve = true;
+  if (!spot || isMixedPractice(spot) || !SOLVERS.canPrepare(spot)) return false;
+  const pending = { ticker: S.ticker };
+  S.awaitingSolve = pending;
   S.ticker = 'Solving…';
   render({ animate: false });
-  REAL.solve(spot, { timeoutMs: 8000 }).then(() => {
-    S.awaitingSolve = false;
-    if (S.realSpot === spot) {
-      const fresh = calculateStrategy(spot, activeSolver(), { exploit: S.exploitMode });
-      if (S.result === S.realResult) S.result = fresh;
-      S.realResult = fresh;
-    } else if (S.spot === spot) {
-      S.result = calculateStrategy(spot, activeSolver(), { group: S.result?.grouped, exploit: S.exploitMode });
-    }
+  SOLVERS.prepare(spot, { timeoutMs: 8000 }).then(() => {
+    if (S.awaitingSolve !== pending) return;
+    S.awaitingSolve = null;
+    S.ticker = pending.ticker;
+    if (!refreshSolvedSpot(spot)) return;
     retry();
   });
   return true;
@@ -437,6 +452,7 @@ function compute(spot, reason = '', { asWhatIf = false, group, comparisonModel }
   const previous = S.result;
   const result = calculateStrategy(spot, comparisonModel ? comparisonModel.provider : solverForSpot(spot), { group, exploit: S.exploitMode });
   S.spot = spot;
+  S.awaitingSolve = null;
   S.result = result;
   S.previous = previous?.actions.length && result.actions.length ? previous : null;
   S.deltaReason = S.previous ? reason : '';
@@ -652,7 +668,7 @@ function dealFor(room) {
     while (!hand.complete && hand.street === 'preflop' && guard++ < 8) {
       if (!heroToAct(hand)) break;
       const spot = withLineRange(hand, toSpot(hand, 'postflop'));
-      const result = calculateStrategy(spot, activeSolver(), { exploit: S.exploitMode });
+      const result = calculateStrategy(spot, SOLVERS.provider, { exploit: S.exploitMode });
       const best = result.actions.reduce((a, b) => (b.frequency > a.frequency ? b : a));
       if (best.id === 'fold') { ok = false; break; }
       const heroFrames = applyHeroActionFrames(hand, best);
@@ -668,6 +684,7 @@ function dealFor(room) {
 }
 
 function startHand() {
+  S.awaitingSolve = null;
   S.raiseOpen = false;
   S.raiseSize = null;
   S.reviewReplay = null;
@@ -1246,8 +1263,7 @@ function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = n
     playersInPot: livePlayersInPot,
     tablePlayers: spot?.players,
     stackDepth: spot?.stackDepth,
-    reference: result.exact && !result.exploitActive && (!result.solverMeta?.projectedWagers || result.grouped)
-      && !/illustrative/i.test(result.source ?? '') ? 'solver' : 'estimate',
+    reference: result.solverOrigin === 'verified' && result.confidence.bars > 1 ? 'solver' : 'estimate',
     pot: spot?.pot ?? 0,
     texture: spot?.texture ?? '',
     street: spot?.street ?? S.hand?.street ?? 'preflop',
@@ -1324,15 +1340,18 @@ function withSizeGrade(feedback, raw) {
   return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize, mistakeProgress };
 }
 
-function submitRaise() {
-  if (S.decisionBeat) return;
+function submitRaise(skipWait = false) {
+  if (S.decisionBeat || S.awaitingSolve) return;
   const bounds = activeRaiseBounds();
   const size = S.raiseSize;
   if (!S.raiseOpen || !bounds || size === null || size < bounds.minSize || size > bounds.maxSize) return;
   if (preActBlocking()) return nudgePreAct();
   const practice = S.practice && !S.practice.feedback;
   const spot = practice ? S.spot : S.realSpot;
-  if (waitForSolve(submitRaise, spot)) return;
+  if (!skipWait && waitForSolve(() => {
+    if (S.raiseSize === size) submitRaise(true);
+    else render({ animate: false });
+  }, spot)) return;
   const raw = evaluateCustomSizing(spot, size, solverForSpot(spot));
   if (!raw.sizingMeta) return;
   // Two grades: the action is judged with the raise at its best size (was raising right?), and the
@@ -1366,14 +1385,14 @@ function submitRaise() {
   reviewAfterAction({ ...action, id: 'raise' });
 }
 
-function play(id) {
-  if (S.decisionBeat) return;
+function play(id, skipWait = false) {
+  if (S.decisionBeat || S.awaitingSolve) return;
   if (preActBlocking()) return nudgePreAct();
   if (id === 'raise') return toggleRaise(!S.raiseOpen);
   S.raiseOpen = false;
   S.raiseSize = null;
   if (S.practice && !S.practice.feedback) {
-    if (S.awaitingSolve || waitForSolve(() => play(id), S.spot)) return;
+    if (!skipWait && waitForSolve(() => play(id, true), S.spot)) return;
     const action = S.result.actions.find((entry) => entry.id === id);
     if (!action) return;
     S.practice.feedback = grade(action, S.result, S.spot);
@@ -1386,7 +1405,7 @@ function play(id) {
   if (S.playing || S.reviewReplay || S.whatIf || !S.hand || S.hand.complete || !heroToAct(S.hand)) return;
   // A double-click (or a held key) should not also answer the next decision that appears under it.
   if (performance.now() - (S.lastDecisionShownAt ?? 0) < 350) return;
-  if (S.awaitingSolve || waitForSolve(() => play(id))) return;
+  if (!skipWait && waitForSolve(() => play(id, true))) return;
   const action = S.realResult.actions.find((a) => a.id === id);
   if (!action) return;
   S.feedback = { ...grade(action), street: S.hand.street, questions: takePreAct(), read: takeRead() };
@@ -1467,7 +1486,7 @@ async function practiceAnother(mode) {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     feedback.preparingPractice = false;
     if (S.mode !== room || visibleReview() !== feedback) return;
-    mix = createPracticeMix(anchor, pivot, S.solver);
+    mix = createPracticeMix(anchor, pivot, SOLVERS.provider);
     if (!mix) {
       feedback.practiceNotice = 'No close lookalike found for this spot.';
       return render({ animate: false });
@@ -1565,7 +1584,7 @@ function raiseSizingForm(bounds) {
 // The bet/raise sizer opens over the bottom of the table, just above the action buttons, so the
 // page never has to scroll down to it (and the table never moves).
 function raisePopup() {
-  if (S.playing || !S.raiseOpen) return '';
+  if (S.playing || S.awaitingSolve || !S.raiseOpen) return '';
   const practice = S.practice && !S.practice.feedback;
   if (!practice && (S.whatIf || !S.hand || S.hand.complete || S.reviewReplay)) return '';
   const bounds = activeRaiseBounds();
@@ -1594,6 +1613,7 @@ function decisionBar() {
   if (S.playing) {
     return `<div class="decision-bar replay-bar">${S.replaySkippable ? '<button type="button" class="btn btn-ghost" data-command="skip">Skip replay</button>' : ''}</div>`;
   }
+  if (S.awaitingSolve) return '<div class="decision-bar replay-bar"><span role="status">Checking solver…</span></div>';
   const revealed = revealedStrategy();
   const reopenAnalysisBtn = revealed && S.analysisDismissed
     ? `<button type="button" class="btn btn-ghost reopen-bar-btn" data-command="open-analysis">Show hand analysis${revealed.verdict ? ` (${safe(revealed.verdict)})` : ''}</button>`
@@ -1912,34 +1932,6 @@ function logPanel() {
     <div class="log-body">${S.hand ? renderHandLog(log.slice(0, Math.max(0, logLength))) : ''}</div></details>`;
 }
 
-function solverBadgeBar(result) {
-  const meta = result?.solverMeta;
-  if (!meta) return '';
-  const exploitSuffix = result.exploitActive && result.exploit ? ` · Exploit vs ${result.exploit.profileLabel}` : '';
-  if (result.exact) {
-    const detail = meta.exploitabilityPct != null
-      ? `${meta.exploitabilityPct}% exploitability · ${meta.iterations} iters`
-      : result.grouped ? 'Matched node · sizes grouped' : 'Matched solver node';
-    const illustrative = /illustrative/i.test(result.source ?? '');
-    const projection = meta.projectedWagers && !result.grouped ? ' · Wager sizes grouped' : '';
-    return `<div class="solver-badge-bar" title="${safe(illustrative ? result.source : `${result.source} · ${detail}${projection}${exploitSuffix}`)}">
-      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>${safe(illustrative ? 'Illustrative strategy' : `${result.source}${projection}${exploitSuffix}`)}</span>
-    </div>`;
-  }
-  if (meta.algorithm === 'DCFR') {
-    const detail = meta.rangeCheckOnly ? 'Check-only starting tree' : 'Sampled ranges and a limited action tree';
-    return `<div class="solver-badge-bar" title="${detail}${meta.exploitabilityPct == null ? '' : ` · ${meta.exploitabilityPct}% in-tree exploitability`}">
-      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>Postflop estimate${safe(exploitSuffix)}</span>
-    </div>`;
-  }
-  if (meta.algorithm === 'GTO-169-Chart') {
-    return `<div class="solver-badge-bar" title="Built-in 169-hand preflop chart with estimated frequencies and EVs">
-      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>Preflop chart estimate${safe(exploitSuffix)}</span>
-    </div>`;
-  }
-  return '';
-}
-
 // Answers to the pre-act questions: this decision's while the hand is live; at the end of the hand,
 // every decision's answers from the hand, by street (so none from an earlier decision go missing).
 function answersReviewHtml() {
@@ -1964,7 +1956,9 @@ function explanationHtml(result) {
   // The plain-English write-up (insight.js): why the leading play, then why not yours. An obvious
   // spot played wrong gets only the "why not" part; an obvious spot played right gets a short line.
   const write = (full, brief = false) => {
-    const reasoning = full && !S.solver ? REASON?.get(spot, result) ?? null : null;
+    const reasoning = full && result.solverOrigin === 'verified' && result.solverMeta?.algorithm === 'postflop-solver DCFR'
+      && !result.solverMeta.precomputed
+      && !result.exploitActive ? REASON?.get(spot, result) ?? null : null;
     const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.tone === 'ungraded' ? null : f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null, reasoning });
     return insight ? { heading: insight.heading, html: insightHtml(insight) } : null;
   };
@@ -1991,6 +1985,7 @@ function analysisModal(revealed) {
   const isComplete = S.hand?.complete && !S.practice && !S.whatIf;
   const canContinue = S.reviewReplay && !S.practice && !S.whatIf;
   const canResume = S.whatIf && S.hand;
+  const includeSizing = (!S.whatIf || S.practice) && visibleReview()?.sizeGraded === true;
   const primaryAction = canContinue
     ? continuationButtons()
     : isComplete
@@ -2003,7 +1998,7 @@ function analysisModal(revealed) {
       <header class="analysis-modal-head">
         <div class="analysis-modal-title">
           <strong>Hand Analysis</strong>
-          ${solverBadgeBar(result)}
+          ${solverConfidenceBadge(result, { includeSizing })}
         </div>
       </header>
       ${(() => {
@@ -2042,7 +2037,7 @@ function workspace() {
     </div>`;
     let body = '';
     if (S.graphView === 'learn') {
-      body = renderPatternLesson({ personal, nodeId: S.learnNodeId, stackDepth: S.stackDepth, solver: activeSolver() });
+      body = renderPatternLesson({ personal, nodeId: S.learnNodeId, stackDepth: S.stackDepth, solver: SOLVERS.provider });
     } else if (S.graphView === 'my') {
       body = renderKnowledgeGraph(S.spot ?? createSpot(getSpots()[0].id), getSpots(), {
         filters: S.graphFilters,
@@ -2050,10 +2045,10 @@ function workspace() {
         personal,
         showAll: S.graphShowAll,
         stackDepth: S.stackDepth,
-        solver: activeSolver(),
+        solver: SOLVERS.provider,
       });
     } else {
-      body = renderGraph(null, null, { players: S.players, solver: activeSolver() });
+      body = renderGraph(null, null, { players: S.players, solver: SOLVERS.provider });
     }
     return `${tabs}${body}`;
   }
@@ -2160,7 +2155,7 @@ function settingsDialog() {
         <summary>Advanced &amp; solver</summary>
         <div class="settings-advanced-body">
           <fieldset class="explorer-fields"><legend>Solver dataset</legend>
-            <p class="settings-copy">${S.solver ? `${safe(S.solverName)} (active)` : 'Postflop Solver (heads-up turn and river) · DCFR estimates (other postflop spots) · preflop chart estimates'}</p>
+            <p class="settings-copy">${S.solver ? `${safe(S.solverName)} loaded` : 'Live heads-up solves, saved references, and training estimates'}</p>
             <div class="settings-row">
               <label class="btn btn-ghost">${icon('plus', 14)} Import JSON<input type="file" accept=".json,application/json" data-solver-file hidden></label>
               <button type="button" class="btn btn-ghost" data-command="load-example">Load example</button>
@@ -2244,7 +2239,7 @@ function useSolver(dataset) {
   try {
     S.solver = createDatasetProvider(dataset);
     S.solverName = dataset.name ?? 'Imported solver';
-    S.settingsNote = `Loaded ${S.solverName}. It applies wherever a record matches the exact node.`;
+    S.settingsNote = `Loaded ${S.solverName}. Matched records can fill gaps in the built-in references.`;
     if (S.realSpot) compute(S.realSpot, `Solver dataset loaded: ${S.solverName}`);
   } catch (error) {
     S.settingsNote = error.message;
@@ -2253,6 +2248,7 @@ function useSolver(dataset) {
 }
 
 function setRoom(mode, { initial = false } = {}) {
+  S.awaitingSolve = null;
   stopPlayback();
   if (!initial && S.mode !== mode) S.replaySpeedOverride = null;
   S.mode = mode;
@@ -2355,12 +2351,7 @@ async function launchProfilePractice(id) {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
     if (S.mode !== 'profile') return;
-    let provider = S.solver;
-    if (id === 'river-bet') {
-      const response = await fetch('./data/solver-drills/river-100bb.json');
-      if (!response.ok) throw new Error('River dataset unavailable');
-      provider = createDatasetProvider(await response.json());
-    }
+    const provider = id === 'river-bet' ? await loadBundledReference() : SOLVERS.provider;
     if (S.mode !== 'profile' || nextProfileDrill(S.profileHands, S.drillHistory)?.id !== id) return;
     const anchor = profileDrillSpot(id);
     const mix = createPracticeMix(anchor, null, provider);
@@ -2641,8 +2632,8 @@ function onClick(event) {
       fetch('./data/solver-examples/example-dataset.json').then((r) => r.json()).then(useSolver).catch((e) => { S.settingsNote = e.message; render(); });
       break;
     case 'clear-solver':
-      S.solver = null; S.solverName = ''; S.settingsNote = 'Back to the training estimate.';
-      if (S.realSpot) compute(S.realSpot, 'Switched to the training estimate');
+      S.solver = null; S.solverName = ''; S.settingsNote = 'Using built-in references.';
+      if (S.realSpot) compute(S.realSpot, 'Using built-in references');
       render();
       break;
     default: break;
@@ -3110,6 +3101,10 @@ function init() {
     setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
   }
   void initializeAccount(room);
+  void loadBundledReference().then((provider) => {
+    const spot = S.spot;
+    if (spot && !isMixedPractice(spot) && provider(spot) && refreshSolvedSpot(spot)) render({ animate: false });
+  }).catch(() => {});
 }
 
 // Exposed for tests and the browser console.

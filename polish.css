@@ -36,7 +36,6 @@
 .table-status .metrics span { border-bottom: 0 !important; text-decoration: none !important; }
 
 /* Solver badge: just the source pill. */
-.solver-badge-bar { justify-content: flex-start; }
 
 /* Decision factors fold behind one line. */
 details.coach-factors { margin-top: 14px; border-top: 1px solid #262a30; padding-top: 10px; }

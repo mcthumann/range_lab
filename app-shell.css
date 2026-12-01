@@ -691,41 +691,69 @@ summary {
   }
 }
 
-/* ---------- Trusted Solver Engine Badge ---------- */
-.solver-badge-bar {
+/* Solver confidence uses fill and height so the score does not depend on color. */
+.solver-confidence {
+  --solver-confidence-color: #efbd75;
+  min-width: 0;
+  max-width: min(100%, 24rem);
+  font-size: .8rem;
+}
+
+.solver-confidence[data-confidence="2"] { --solver-confidence-color: #a3cae7; }
+.solver-confidence[data-confidence="3"] { --solver-confidence-color: #7fdfae; }
+
+.solver-confidence > summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  padding: 6px 12px;
-  border: 1px solid rgba(168, 140, 255, 0.22);
-  border-radius: var(--radius-md);
-  background: rgba(23, 20, 35, 0.78);
-  font-size: 0.74rem;
-  color: var(--text-muted);
+  gap: 7px;
+  width: fit-content;
+  min-height: 34px;
+  padding: 4px 9px;
+  border: 1px solid #3a424b;
+  border-radius: 6px;
+  background: #1c2025;
+  color: #e5e9ed;
+  list-style: none;
+  cursor: pointer;
 }
 
-.solver-badge-pill {
+.solver-confidence > summary::-webkit-details-marker { display: none; }
+.solver-confidence > summary::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-inline: 2px;
+  border: solid #aeb9c6;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.solver-confidence[open] > summary::after { transform: translateY(1px) rotate(225deg); }
+.solver-confidence-bars {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #dcd0ff;
-  font-weight: 660;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
-.solver-badge-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #4ade9a;
-  box-shadow: 0 0 8px rgba(74, 222, 154, 0.65);
+.solver-confidence-bars i {
+  width: 5px;
+  border: 1px solid #65717f;
+  border-radius: 1px;
 }
+.solver-confidence-bars i:nth-child(1) { height: 6px; }
+.solver-confidence-bars i:nth-child(2) { height: 10px; }
+.solver-confidence-bars i:nth-child(3) { height: 14px; }
+.solver-confidence-bars .filled { border-color: var(--solver-confidence-color); background: var(--solver-confidence-color); }
 
-.solver-badge-meta {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.88;
+.solver-confidence-detail {
+  margin-block: 6px 2px;
+  padding: 8px 10px;
+  border: 1px solid #353e47;
+  border-radius: 6px;
+  line-height: 1.45;
+  color: #d6dce2;
 }
+.solver-confidence-detail p { margin: 4px 0 0; }
 
 /* ==========================================================================
    CLASSIC EDITORIAL & WORKBENCH POLISH (Crisp, Flat, Zero AI Purple/Glow)
@@ -803,7 +831,6 @@ body {
 .kg-node-spr,
 .kg-node-delta,
 .kg-lesson-step,
-.solver-badge-meta,
 .unlock-overall-head strong,
 .unlock-row-top strong,
 .map-stats dd {
@@ -945,25 +972,6 @@ body {
   border-left-width: 3px !important;
 }
 
-/* Solver badge bar: crisp flat instrument strip, no glowing dot */
-.solver-badge-bar {
-  background: #15171a !important;
-  border: 1px solid #2a2e34 !important;
-  border-radius: 6px !important;
-  padding: 6px 11px !important;
-}
-
-.solver-badge-pill {
-  color: #d7dce1 !important;
-  font-weight: 600 !important;
-}
-
-.solver-badge-dot {
-  width: 6px !important;
-  height: 6px !important;
-  background: #49a478 !important;
-  box-shadow: none !important;
-}
 
 /* Continuous bet slider: clean mechanical neutral track & thumb (no rainbow gradient) */
 .sizing-slider {

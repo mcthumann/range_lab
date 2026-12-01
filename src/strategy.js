@@ -9,6 +9,7 @@
 import { getBoardTexture, isInPosition, legalActions, minimumRaiseSize, preflopCommitted, reraiseTo, positionsFor, rangeMatrix } from './game.js';
 import { solvePostflopCfr } from './cfr-solver.js';
 import { solvePreflopGto } from './preflop-gto.js';
+import { matchesSolverActions, solverConfidence, validSolverActions } from './solver-routing.js';
 
 // Extra equity an open needs, by how many players are still to act behind the opener.
 // Five behind (6-max UTG) keeps the original 0.11; each extra player behind tightens it.
@@ -633,6 +634,8 @@ export function strategyMatch(state) {
     heroPosition: state.heroPosition,
     opponentPosition: state.opponentPosition,
     stackDepth: state.stackDepth,
+    rakeRate: state.rakeRate ?? 0,
+    rakeCapBB: state.rakeCapBB ?? 0,
     effectiveStack: state.effectiveStack,
     pot: state.pot,
     toCall: state.toCall,
@@ -649,42 +652,34 @@ export function strategyMatch(state) {
   };
 }
 
-function validateExactActions(actions) {
-  if (!Array.isArray(actions) || !actions.length) return false;
-  const ids = new Set();
-  let total = 0;
-  for (const { id, frequency, ev } of actions) {
-    if (typeof id !== 'string' || ids.has(id) || !Number.isFinite(frequency) || frequency < 0 || frequency > 100 || !Number.isFinite(ev)) return false;
-    ids.add(id);
-    total += frequency;
-  }
-  return Math.abs(total - 100) < 0.001;
-}
-
-export function createDatasetProvider(dataset) {
+export function createDatasetProvider(dataset, { verified = false } = {}) {
   if (!Array.isArray(dataset?.spots)) throw new TypeError('A solver dataset needs a spots array.');
   const positions = new Map();
   for (const spot of dataset.spots) {
-    if (!spot.match || !validateExactActions(spot.actions)) throw new TypeError('Each solver record needs a match and action frequencies that total 100%.');
+    if (!spot.match || !validSolverActions(spot.actions)) throw new TypeError('Each solver record needs a match and action frequencies that total 100%.');
     const key = JSON.stringify(strategyMatch(spot.match));
     if (positions.has(key)) throw new TypeError('Solver records must identify distinct decision nodes.');
-    positions.set(key, { ...spot, source: spot.source ?? dataset.name ?? 'Imported solver' });
+    const source = spot.source ?? dataset.name ?? 'Imported solver';
+    const solverOrigin = /illustrative/i.test(source) ? 'illustrative' : verified ? 'verified' : 'imported';
+    positions.set(key, { ...spot, source, solverOrigin });
   }
   return (state) => positions.get(JSON.stringify(strategyMatch(state))) ?? null;
 }
 
 function readExact(state, provider, legal) {
   const result = provider?.(state);
-  if (!result || !validateExactActions(result.actions) || result.actions.length !== legal.length) return null;
+  if (!matchesSolverActions(result, legal)) return null;
   const foldOffset = result.actions.find(({ id }) => id === 'fold')?.ev ?? 0;
   const actions = legal.map((action) => {
     const match = result.actions.find(({ id }) => id === action.id);
-    if (!match || (match.size !== undefined && match.size !== action.size)) return null;
-    return { ...action, frequency: match.frequency, ev: match.ev - foldOffset, pro: match.pro, con: match.con };
+    return { ...action, frequency: match.frequency, ev: match.ev - foldOffset, pro: match.pro, con: match.con,
+      offTree: match.offTree, evModel: match.evModel };
   });
-  if (!actions.every(Boolean)) return null;
   const sizeCurve = foldOffset && result.sizeCurve ? result.sizeCurve.map((point) => ({ ...point, ev: point.ev - foldOffset })) : result.sizeCurve;
-  return { ...result, actions, sizeCurve };
+  const solverMeta = result.actions.some(({ size }) => size === undefined)
+    ? { ...result.solverMeta, estimatedTree: true }
+    : result.solverMeta;
+  return { ...result, actions, sizeCurve, solverMeta };
 }
 
 function studyActions(actions, context, group) {
@@ -875,6 +870,7 @@ export function calculateStrategy(state, solverProvider, { group, exploit = fals
     pivot: exact?.pivot ?? pivot.text,
     pivotChange: pivot.change,
     source: exact?.source ?? solved.source,
+    solverOrigin: exact?.solverOrigin,
     solverMeta: exact ? (exact.solverMeta ?? { algorithm: 'Imported-Solver' }) : evidence,
     exact: Boolean(exact),
     grouped: group ?? null,
@@ -883,6 +879,7 @@ export function calculateStrategy(state, solverProvider, { group, exploit = fals
     potOdds: context.potOdds === null ? null : context.potOdds * 100,
     mdf: context.mdf === null ? null : context.mdf * 100,
   };
+  baseResult.confidence = solverConfidence(baseResult);
   const exploitInfo = calculateExploitStrategy(state, baseResult);
   if (exploit && exploitInfo) {
     return {
@@ -894,6 +891,7 @@ export function calculateStrategy(state, solverProvider, { group, exploit = fals
       source: `${baseResult.source} · Exploit vs ${exploitInfo.profileLabel}`,
       exploit: exploitInfo,
       exploitActive: true,
+      confidence: solverConfidence({ ...baseResult, exploitActive: true }),
     };
   }
   return {
@@ -1264,6 +1262,12 @@ export function evaluateCustomSizing(state, customSizeBB, solverProvider) {
   const actionLevel = calculateStrategy(state, solverProvider, { group: bounds.isRaise ? 'raise' : 'bet' });
   const factors = describeFactors(state, context, {}, solverMeta);
   const takeaway = decisionTakeaway(enrichedActions, factors);
+  const fromReference = method === 'solver-exact' || method === 'solver-size-reference';
+  const sizingConfidence = fromReference
+    ? { bars: actionLevel.confidence.bars, reason: 'The reference supplies EV for the wager you chose.' }
+    : { bars: 1, reason: method === 'pseudo-harmonic'
+      ? 'The wager was outside the solved sizes. Its EV is estimated from the size curve.'
+      : 'The sizing grade uses a training estimate.' };
 
   return {
     actions: enrichedActions,
@@ -1291,6 +1295,7 @@ export function evaluateCustomSizing(state, customSizeBB, solverProvider) {
       quality: sizingQuality,
       method,
       methodNote,
+      confidence: sizingConfidence,
     },
   };
 }
