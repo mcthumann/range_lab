@@ -1,0 +1,306 @@
+{
+  "generated": "2026-12-01T21:29:50.132Z",
+  "targetExploitabilityPct": 0.1,
+  "results": [
+    {
+      "id": "river-dry-btn-bb",
+      "board": "QsJh2h7c3d",
+      "exploitabilityPct": {
+        "binary": 0.08,
+        "texas": 0.071
+      },
+      "ms": {
+        "binary": 4,
+        "texas": 4700
+      },
+      "oopRoot": {
+        "actions": [
+          "check",
+          "bet:50",
+          "bet:100",
+          "bet:300"
+        ],
+        "freq": {
+          "binary": {
+            "check": 100,
+            "bet:50": 0,
+            "bet:100": 0,
+            "bet:300": 0
+          },
+          "texas": {
+            "check": 100,
+            "bet:50": 0,
+            "bet:100": 0,
+            "bet:300": 0
+          }
+        },
+        "rangeGapPct": 0,
+        "comboDiffPct": 0
+      },
+      "ipAfterCheck": {
+        "actions": [
+          "check",
+          "bet:50",
+          "bet:100",
+          "bet:300"
+        ],
+        "freq": {
+          "binary": {
+            "check": 43.3,
+            "bet:50": 28,
+            "bet:100": 28.7,
+            "bet:300": 0
+          },
+          "texas": {
+            "check": 44.1,
+            "bet:50": 26.2,
+            "bet:100": 29.6,
+            "bet:300": 0
+          }
+        },
+        "rangeGapPct": 1.8,
+        "comboDiffPct": 2.2
+      }
+    },
+    {
+      "id": "river-flush-complete",
+      "board": "Kh9h4c2s7h",
+      "exploitabilityPct": {
+        "binary": 0.081,
+        "texas": 0.066
+      },
+      "ms": {
+        "binary": 4,
+        "texas": 4863
+      },
+      "oopRoot": {
+        "actions": [
+          "check",
+          "bet:60",
+          "bet:120",
+          "bet:250"
+        ],
+        "freq": {
+          "binary": {
+            "check": 59.4,
+            "bet:60": 10.1,
+            "bet:120": 22.1,
+            "bet:250": 8.4
+          },
+          "texas": {
+            "check": 58.6,
+            "bet:60": 11,
+            "bet:120": 23.1,
+            "bet:250": 7.3
+          }
+        },
+        "rangeGapPct": 1.1,
+        "comboDiffPct": 3.7
+      },
+      "ipAfterCheck": {
+        "actions": [
+          "check",
+          "bet:60",
+          "bet:120",
+          "bet:250"
+        ],
+        "freq": {
+          "binary": {
+            "check": 62.2,
+            "bet:60": 6.7,
+            "bet:120": 14,
+            "bet:250": 17
+          },
+          "texas": {
+            "check": 61.8,
+            "bet:60": 7.2,
+            "bet:120": 14.2,
+            "bet:250": 16.7
+          }
+        },
+        "rangeGapPct": 0.5,
+        "comboDiffPct": 2
+      }
+    },
+    {
+      "id": "river-paired",
+      "board": "8d8s5c2hKc",
+      "exploitabilityPct": {
+        "binary": 0.098,
+        "texas": 0.076
+      },
+      "ms": {
+        "binary": 3,
+        "texas": 4618
+      },
+      "oopRoot": {
+        "actions": [
+          "check",
+          "bet:40",
+          "bet:80",
+          "bet:200"
+        ],
+        "freq": {
+          "binary": {
+            "check": 81.8,
+            "bet:40": 0,
+            "bet:80": 0,
+            "bet:200": 18.2
+          },
+          "texas": {
+            "check": 82,
+            "bet:40": 0.2,
+            "bet:80": 0,
+            "bet:200": 17.8
+          }
+        },
+        "rangeGapPct": 0.4,
+        "comboDiffPct": 5.3
+      },
+      "ipAfterCheck": {
+        "actions": [
+          "check",
+          "bet:40",
+          "bet:80",
+          "bet:200"
+        ],
+        "freq": {
+          "binary": {
+            "check": 71,
+            "bet:40": 4.4,
+            "bet:80": 24.5,
+            "bet:200": 0
+          },
+          "texas": {
+            "check": 71.4,
+            "bet:40": 2.7,
+            "bet:80": 25.9,
+            "bet:200": 0
+          }
+        },
+        "rangeGapPct": 1.7,
+        "comboDiffPct": 3.2
+      }
+    },
+    {
+      "id": "turn-dry-btn-bb",
+      "board": "QsJh2h7c",
+      "exploitabilityPct": {
+        "binary": 0.092,
+        "texas": 0.099
+      },
+      "ms": {
+        "binary": 1507,
+        "texas": 8803
+      },
+      "oopRoot": {
+        "actions": [
+          "check",
+          "bet:50",
+          "bet:100",
+          "bet:300"
+        ],
+        "freq": {
+          "binary": {
+            "check": 100,
+            "bet:50": 0,
+            "bet:100": 0,
+            "bet:300": 0
+          },
+          "texas": {
+            "check": 100,
+            "bet:50": 0,
+            "bet:100": 0,
+            "bet:300": 0
+          }
+        },
+        "rangeGapPct": 0,
+        "comboDiffPct": 0
+      },
+      "ipAfterCheck": {
+        "actions": [
+          "check",
+          "bet:50",
+          "bet:100",
+          "bet:300"
+        ],
+        "freq": {
+          "binary": {
+            "check": 27.1,
+            "bet:50": 72.8,
+            "bet:100": 0.1,
+            "bet:300": 0
+          },
+          "texas": {
+            "check": 26.8,
+            "bet:50": 72.5,
+            "bet:100": 0.7,
+            "bet:300": 0
+          }
+        },
+        "rangeGapPct": 0.6,
+        "comboDiffPct": 2.2
+      }
+    },
+    {
+      "id": "turn-monotone-draw",
+      "board": "Td8d3c6d",
+      "exploitabilityPct": {
+        "binary": 0.097,
+        "texas": 0.082
+      },
+      "ms": {
+        "binary": 531,
+        "texas": 6376
+      },
+      "oopRoot": {
+        "actions": [
+          "check",
+          "bet:45",
+          "bet:90",
+          "bet:270"
+        ],
+        "freq": {
+          "binary": {
+            "check": 67.7,
+            "bet:45": 26.1,
+            "bet:90": 6.2,
+            "bet:270": 0
+          },
+          "texas": {
+            "check": 70.1,
+            "bet:45": 24.3,
+            "bet:90": 5.6,
+            "bet:270": 0
+          }
+        },
+        "rangeGapPct": 2.4,
+        "comboDiffPct": 2.9
+      },
+      "ipAfterCheck": {
+        "actions": [
+          "check",
+          "bet:45",
+          "bet:90",
+          "bet:270"
+        ],
+        "freq": {
+          "binary": {
+            "check": 43,
+            "bet:45": 57,
+            "bet:90": 0,
+            "bet:270": 0
+          },
+          "texas": {
+            "check": 42.7,
+            "bet:45": 57.3,
+            "bet:90": 0,
+            "bet:270": 0
+          }
+        },
+        "rangeGapPct": 0.3,
+        "comboDiffPct": 4.2
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[
+  {"id": "river-dry-btn-bb", "board": "QsJh2h7c3d", "pot": 100, "stack": 300,
+   "oop": "QQ:0.5,JJ:0.5,TT,99,88,77,66,AQ,AJ,AT,KQ,KJ,KT,QJ,QT,JT,T9s,98s,87s,76s,A5s,A4s,A3s",
+   "ip": "AA,KK,QQ,JJ,TT,99,88,AK,AQs,AQo,AJs,KQs,KQo,QJs,JTs,T9s,98s,A5s,A4s"},
+  {"id": "river-flush-complete", "board": "Kh9h4c2s7h", "pot": 120, "stack": 250,
+   "oop": "99,44,22,AK,KQ,KJs,KTs,K9s,QJs,JTs,T9s,98s,87s,76s,65s,QhTh,Th8h",
+   "ip": "AA,KK,99,AK,KQ,KJ,KT,AhTh,Ah5h,Ah4h,QJs,JTs,T9s,A9s"},
+  {"id": "river-paired", "board": "8d8s5c2hKc", "pot": 80, "stack": 200,
+   "oop": "55,22,A8s,98s,87s,76s,65s,A5s,K8s,Q8s,J8s,T8s,KQ,KJ,KT,A2s,33,44,66,77",
+   "ip": "AA,KK,QQ,JJ,TT,99,88,AK,AQ,AJ,KQ,KJs,QJs,JTs,T9s,A5s"},
+  {"id": "turn-dry-btn-bb", "board": "QsJh2h7c", "pot": 100, "stack": 300,
+   "oop": "QQ:0.5,JJ:0.5,TT,99,88,77,AQ,AJ,KQ,KJ,QJ,QT,JT,T9s,98s,A5s",
+   "ip": "AA,KK,QQ,JJ,TT,AK,AQs,AQo,AJs,KQs,QJs,JTs,T9s,A5s"},
+  {"id": "turn-monotone-draw", "board": "Td8d3c6d", "pot": 90, "stack": 270,
+   "oop": "TT,88,33,AdKd,KdQd,T9s,98s,97s,87s,76s,ATs,KTs,QTs,JT",
+   "ip": "AA,KK,QQ,JJ,TT,AdQd,AdJd,KdJd,QdJd,ATs,KTs,AKo,T9s,98s"}
+]
