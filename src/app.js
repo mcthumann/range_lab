@@ -66,7 +66,7 @@ import { play as sfx, setSound, soundOn } from './sound.js';
 import { analyzeProfile, classifyDrillDomain, decodeHandHistory, HAND_HISTORY_IMPORT_VERSION, handToProfileRecord, parseHandHistory } from './hand-history.js';
 import { renderProfile } from './profile-ui.js';
 import { isSampleHand, nextProfileDrill, profileDrillSpot } from './profile-practice.js';
-import { buildProfileSummary, generateProfileSummary } from './profile-summary.js';
+import { buildProfileSummary, generateProfileSummary, onDeviceAiAvailability } from './profile-summary.js';
 import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
 import { renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
@@ -225,6 +225,7 @@ const S = {
   profileAiSaved: readStoredJson(STORAGE_PROFILE_AI, null),
   profileAiTask: null,
   profileAiNotice: null,
+  profileAiConfirm: null,
 };
 // Imported hands must never leave the device, so no remote coaching endpoint is used.
 
@@ -2090,6 +2091,7 @@ function workspace() {
         saved: S.profileAiSaved?.key === summaryKey ? S.profileAiSaved : null,
         task: S.profileAiTask?.key === summaryKey ? S.profileAiTask : null,
         notice: S.profileAiNotice?.key === summaryKey ? S.profileAiNotice.text : '',
+        confirmDownload: S.profileAiConfirm === summaryKey,
       },
     });
   }
@@ -2619,9 +2621,11 @@ function onClick(event) {
       render({ animate: false });
       break;
     case 'generate-profile-ai': requestProfileAi(); break;
+    case 'confirm-profile-ai-download': requestProfileAi({ downloadApproved: true }); break;
     case 'cancel-profile-ai':
       S.profileAiTask?.controller.abort();
       S.profileAiTask = null;
+      S.profileAiConfirm = null;
       render({ animate: false });
       break;
     case 'load-example':
@@ -2754,16 +2758,25 @@ function clearProfileAi() {
   S.profileAiTask = null;
   S.profileAiSaved = null;
   S.profileAiNotice = null;
+  S.profileAiConfirm = null;
   writeStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
 }
 
-async function requestProfileAi() {
+// Chrome's model is several gigabytes, so the player confirms before a download starts.
+async function requestProfileAi({ downloadApproved = false } = {}) {
   if (S.mode !== 'profile') return;
   const evidence = profileSummaryEvidence();
   const provider = profileAiSource();
   if (!evidence || !provider) return;
   const key = JSON.stringify(evidence);
   if (S.profileAiTask?.key === key) return;
+  S.profileAiConfirm = null;
+  if (!downloadApproved && await onDeviceAiAvailability() === 'downloadable') {
+    S.profileAiConfirm = key;
+    S.profileAiNotice = null;
+    if (S.mode === 'profile') render({ animate: false });
+    return;
+  }
   S.profileAiTask?.controller.abort();
   const controller = new AbortController();
   const task = { key, controller, download: null };
@@ -2774,6 +2787,7 @@ async function requestProfileAi() {
   try {
     const text = await generateProfileSummary(evidence, {
       signal: controller.signal,
+      allowDownload: downloadApproved,
       onDownload(loaded) {
         const percent = Math.round(loaded * 100);
         if (S.profileAiTask !== task || task.download === percent) return;

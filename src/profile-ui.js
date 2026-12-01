@@ -132,6 +132,20 @@ function profileSampleSettings(sample, stackLabel) {
   return `${seats}${partial(sample.tableSizeSamples)} · ${depths}${partial(sample.stackSamples)}`;
 }
 
+function renderAiDownloadConfirm() {
+  return `<div class="ai-download-confirm" role="alertdialog" aria-labelledby="ai-download-title" aria-describedby="ai-download-body">
+    <strong id="ai-download-title">Download Chrome's on-device AI?</strong>
+    <div id="ai-download-body">
+      <p>To write this summary, Chrome needs to download Gemini Nano, Google's built-in AI model. It is a large, one-time download of several gigabytes, and Chrome only allows it with at least 22 GB of free disk space. Use Wi-Fi or another connection without data limits.</p>
+      <p>Chrome downloads the model from Google. Nothing about your hands goes with it, and the summary is written on this device. You can check its exact size at <code>chrome://on-device-internals</code>.</p>
+    </div>
+    <div class="setup-actions">
+      <button type="button" class="button button-primary" data-command="confirm-profile-ai-download">Download and write summary</button>
+      <button type="button" class="button button-ghost" data-command="cancel-profile-ai">Not now</button>
+    </div>
+  </div>`;
+}
+
 function renderPlayerSummary(summary, ai = {}) {
   if (!summary) return '';
   const { imports, simulation, training } = summary.sample;
@@ -158,7 +172,7 @@ function renderPlayerSummary(summary, ai = {}) {
       <h2 id="profile-summary-heading">Player summary</h2>
       ${ai.task
         ? '<button type="button" class="button button-ghost" data-command="cancel-profile-ai">Cancel</button>'
-        : ai.provider ? `<button type="button" class="button button-muted" data-command="generate-profile-ai">
+        : ai.provider && !ai.confirmDownload ? `<button type="button" class="button button-muted" data-command="generate-profile-ai">
           ${icon('spark', 14)} ${ai.saved ? 'Refresh AI summary' : 'Generate AI summary'}
         </button>` : ''}
     </div>
@@ -171,7 +185,7 @@ function renderPlayerSummary(summary, ai = {}) {
       ${simulation.count ? `<div><strong>${simulation.count} simulated ${simulation.count === 1 ? 'hand' : 'hands'}</strong>
         <p>${safe(profileSampleSettings(simulation, 'starting depth'))}</p></div>` : ''}
     </div>
-    ${ai.task
+    ${ai.confirmDownload ? renderAiDownloadConfirm() : ai.task
       ? `<p class="profile-summary-note" role="status">${ai.task.download === null || ai.task.download >= 100 ? 'Writing summary…' : `Downloading on-device AI · ${ai.task.download}%`}</p>`
       : ai.notice ? `<p class="profile-summary-note" role="status">${safe(ai.notice)}</p>`
         : ai.saved ? `<div class="profile-summary-ai"><small>${ai.saved.provider === 'on-device' ? 'On-device AI' : 'AI coaching summary'}</small><p>${safe(ai.saved.text)}</p></div>`

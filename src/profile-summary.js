@@ -103,8 +103,14 @@ const constraint = {
 };
 const language = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
 
+// 'available', 'downloading', 'downloadable' or 'unavailable'. 'downloadable' means Chrome would
+// have to download its multi-gigabyte on-device model first, which needs the player's consent.
+export async function onDeviceAiAvailability(model = globalThis.LanguageModel) {
+  try { return (await model?.availability(language)) || 'unavailable'; } catch { return 'unavailable'; }
+}
+
 export async function generateProfileSummary(evidence, {
-  endpoint, fetcher = globalThis.fetch, model = globalThis.LanguageModel, signal, onDownload,
+  endpoint, fetcher = globalThis.fetch, model = globalThis.LanguageModel, signal, onDownload, allowDownload = false,
 } = {}) {
   let result;
   if (endpoint) {
@@ -118,6 +124,9 @@ export async function generateProfileSummary(evidence, {
     const availability = await model?.availability(language);
     if (!availability || availability === 'unavailable') {
       throw new Error('On-device AI is unavailable here.');
+    }
+    if (availability === 'downloadable' && !allowDownload) {
+      throw Object.assign(new Error('The on-device AI model needs to be downloaded first.'), { code: 'needs-download' });
     }
     const session = await model.create({
       ...language, signal,

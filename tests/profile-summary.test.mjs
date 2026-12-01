@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseHandHistory, analyzeProfile } from '../src/hand-history.js';
-import { buildProfileSummary, generateProfileSummary } from '../src/profile-summary.js';
+import { buildProfileSummary, generateProfileSummary, onDeviceAiAvailability } from '../src/profile-summary.js';
 import { renderProfile } from '../src/profile-ui.js';
 
 const fixture = readFileSync(new URL('../data/sample-hands/sample-6max-session.txt', import.meta.url), 'utf8');
@@ -78,4 +78,19 @@ test('on-device generation sends evidence to the model and releases the session'
   };
   assert.match(await generateProfileSummary(evidence, { model }), /practice signal/);
   assert.equal(destroyed, true);
+});
+
+test('the on-device model is never downloaded without the player approving it', async () => {
+  let created = 0;
+  const model = {
+    availability: async () => 'downloadable',
+    create: async () => { created += 1; return { prompt: async () => JSON.stringify({ summary: 'Fine.' }), destroy() {} }; },
+  };
+  const evidence = { leaks: [] };
+  await assert.rejects(generateProfileSummary(evidence, { model }), (error) => error.code === 'needs-download');
+  assert.equal(created, 0);
+  assert.equal(await generateProfileSummary(evidence, { model, allowDownload: true }), 'Fine.');
+  assert.equal(created, 1);
+  assert.equal(await onDeviceAiAvailability(model), 'downloadable');
+  assert.equal(await onDeviceAiAvailability(undefined), 'unavailable');
 });
