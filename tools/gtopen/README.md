@@ -8,6 +8,7 @@ serves them to the solver router, loading the pack for the current stack depth o
 | --- | --- | --- | --- |
 | 40 BB | `game-6max-40.json` | 100 | 0.0275 BB |
 | 100 BB | `game-6max-100.json` | 100 | 0.0206 BB |
+| 200 BB | `game-6max-200.json` | 100 | 0.0600 BB |
 
 ## What it covers
 

@@ -54,7 +54,7 @@ test('GTOpen preflop grades at two bars with fold as the zero-EV baseline', () =
   assert.equal(solverConfidence({ ...result, solverMeta: { ...result.solverMeta, modeledContinuation: false, exploitabilityPct: 0.1 } }).bars, 3);
 });
 
-for (const stack of [40, 100]) {
+for (const stack of [40, 100, 200]) {
   test(`the shipped ${stack} BB GTOpen pack covers 6-max first-in and blind-defense spots`, async () => {
     const { readFile } = await import('node:fs/promises');
     const shipped = JSON.parse(await readFile(new URL(`../data/solver-packs/gtopen-preflop-6max-${stack}bb.json`, import.meta.url), 'utf8'));

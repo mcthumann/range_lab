@@ -14,6 +14,7 @@ export const GTOPEN_PACK_URL = './data/solver-packs/gtopen-preflop-6max-100bb.js
 export const GTOPEN_PACKS = [
   { stack: 40, url: './data/solver-packs/gtopen-preflop-6max-40bb.json' },
   { stack: 100, url: GTOPEN_PACK_URL },
+  { stack: 200, url: './data/solver-packs/gtopen-preflop-6max-200bb.json' },
 ];
 
 const close = (a, b, tolerance = 0.011) => Math.abs(a - b) <= tolerance;
