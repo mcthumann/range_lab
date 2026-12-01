@@ -8,6 +8,10 @@ description = "JSON wrapper around b-inary/postflop-solver for RangeLab (WebAsse
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Multithreaded solving for offline tools (examples); the WebAssembly build leaves it off.
+native = ["postflop-solver/rayon"]
+
 [dependencies]
 postflop-solver = { git = "https://github.com/b-inary/postflop-solver", rev = "9d1509fe5077d019825f833eed04b16d342dfda1", default-features = false }
 serde = { version = "1", features = ["derive"] }

@@ -29,6 +29,7 @@ const PRECACHE_ASSETS = [
   './src/real-solver.js',
   './src/solver-routing.js',
   './src/gtopen-preflop.js',
+  './src/flop-packs.js',
   './src/range-recap.js',
   './src/pre-act-questions.js',
   './src/hand-read.js',

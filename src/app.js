@@ -40,6 +40,7 @@ import { createRealSolver, workerRunner } from './real-solver.js';
 import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
 import { createSolverRouter } from './solver-routing.js';
 import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
+import { createFlopPackProvider, FLOP_PACK_URL } from './flop-packs.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
 import { nearestStop, potSizingMarks, sizingStops, stopPercent } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
@@ -376,6 +377,7 @@ const SOLVERS = createSolverRouter([
   { lookup: (spot) => S.bundledReference?.(spot) },
   REAL && { lookup: REAL.provider, status: REAL.status, solve: REAL.solve },
   { lookup: (spot) => { loadGtopenPreflop(spot?.stackDepth).catch(() => {}); return S.gtopenPreflop?.(spot) ?? null; } },
+  { lookup: (spot) => { if (spot?.street === 'flop') loadFlopPack(); return S.flopPack?.(spot) ?? null; } },
   { lookup: (spot) => S.solver?.(spot) },
 ]);
 const isMixedPractice = (spot) => S.practice?.mode === 'mix' && S.practice.round.spot === spot;
@@ -401,6 +403,17 @@ function loadGtopenPreflop(stackDepth = S.stackDepth) {
     }
     return gtopenPacks.get(url);
   })).then(() => S.gtopenPreflop);
+}
+// The precomputed flop pack loads on the first flop decision.
+let flopPackLoad;
+function loadFlopPack() {
+  flopPackLoad ??= fetch(FLOP_PACK_URL).then(async (response) => {
+    if (!response.ok) throw new Error('Flop pack unavailable');
+    S.flopPack = createFlopPackProvider(await response.json());
+    const spot = S.spot;
+    if (spot && !isMixedPractice(spot) && S.flopPack(spot) && refreshSolvedSpot(spot)) render({ animate: false });
+  }).catch(() => {});
+  return flopPackLoad;
 }
 let referencePackLoad;
 function loadBundledReference() {
