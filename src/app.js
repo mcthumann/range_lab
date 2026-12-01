@@ -1706,7 +1706,7 @@ function decisionBar() {
   if (S.awaitingSolve) return '<div class="decision-bar replay-bar"><span role="status">Checking solver…</span></div>';
   const revealed = revealedStrategy();
   const reopenAnalysisBtn = revealed && S.analysisDismissed
-    ? `<button type="button" class="btn btn-ghost reopen-bar-btn" data-command="open-analysis">Show hand analysis${revealed.verdict ? ` (${safe(revealed.verdict)})` : ''}</button>`
+    ? `<button type="button" class="btn btn-ghost reopen-bar-btn" data-command="open-analysis" title="Show hand analysis${revealed.verdict ? ` (${safe(revealed.verdict)})` : ''}">Analysis</button>`
     : '';
   const practice = S.practice && !S.practice.feedback;
   if (!practice && (S.whatIf || !hand)) {
@@ -1942,9 +1942,9 @@ function hudHtml() {
   const up = streak > S.hudStreak;
   S.hudStreak = streak;
   const flame = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 3.5-1.5 5.2-1.5 8 0 1.4 1 2.5 2.3 2.5 1.5 0 2.4-1.2 2.2-3 2.2 1.6 3.5 4.1 3.5 6.6A6.5 6.5 0 0 1 12 22.6 6.5 6.5 0 0 1 5.5 16c0-5.2 5.2-7.4 6.5-14Z"/></svg>';
-  const accuracy = decisions ? Math.round((matched / decisions) * 100) : null;
+  const accuracy = decisions >= 3 ? Math.round((matched / decisions) * 100) : null;
   const pill = streak > 0 ? `<span class="hud-streak ${streak >= 3 ? 'is-hot' : ''} ${streak >= 5 ? 'is-blazing' : ''} ${streak >= 10 ? 'is-legend' : ''} ${up ? 'is-up' : ''}" title="Streak: decisions in a row that were part of the strategy (best ${S.bestStreak})">${flame}<strong>${streak}</strong><span class="hud-best">best ${S.bestStreak}</span></span>` : '';
-  return `${pill}${accuracy == null ? '' : `<span class="hud-ring" style="--p:${accuracy}" title="${matched} of ${decisions} decisions in strategy this session">${accuracy}</span>`}`;
+  return `${pill}${accuracy == null ? '' : `<span class="hud-ring" style="--p:${accuracy}" title="${matched} of ${decisions} decisions in strategy this session">${accuracy}%</span>`}`;
 }
 
 function playVerdictSound(feedback) {
@@ -2227,13 +2227,10 @@ function workspace() {
     });
   }
   const revealed = revealedStrategy();
-  const reopenBtn = revealed && !S.playing && S.analysisDismissed
-    ? '<button type="button" class="button button-muted" data-command="open-analysis">Analysis</button>'
-    : '';
   const mistakesBtn = S.mistakeBank.length
-    ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes">Leak drills (${leakGroups().length})</button>`
+    ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes">Leaks (${leakGroups().length})</button>`
     : '';
-  return `${roomHeader(S.mode, `${seatPicker()}${mistakesBtn}${reopenBtn}${soundToggle()}`)}
+  return `${roomHeader(S.mode, `${seatPicker()}${mistakesBtn}${soundToggle()}`)}
     <div class="training-grid is-solo">
       <div class="training-primary">${tablePanelHtml()}</div>
     </div>

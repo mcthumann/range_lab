@@ -2202,3 +2202,341 @@ html, body {
 .ai-download-confirm p { margin: 0 0 6px; }
 .ai-download-confirm code { font-size: 12px; color: var(--text); background: var(--bg-elevated); padding: 1px 4px; border-radius: 4px; }
 .ai-download-confirm .setup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ==========================================================================
+   UI Spacing, Placement, Sizing & Declutter Polish Pass (Desktop & Mobile)
+   ========================================================================== */
+
+/* 1. Distinct vivid Check tone (replaces flat skeleton-like grey in Verdict & Action Mix) */
+:root {
+  --tone-violet: #9b84f7;
+}
+#app .v-seg.tone-violet,
+#app .meter-segment.tone-violet {
+  background: #9b84f7 !important;
+}
+
+/* 2. Bet/Raise slider polish: hide empty pot-% pill, tighten internal spacing */
+#app .sizing-pct:empty {
+  display: none !important;
+}
+#app .sizing-entry-copy {
+  display: none !important;
+}
+#app .raise-popup > .sizing-control {
+  padding: 12px 16px !important;
+  gap: 10px !important;
+}
+#app .raise-popup .sizing-top-bar {
+  justify-content: space-between !important;
+}
+#app .raise-popup .sizing-amount {
+  margin-left: 0 !important;
+}
+
+/* 3. Modal overlays sit cleanly above top floating toolbars on both desktop and phone */
+#app .preact-modal-backdrop,
+#app .analysis-overlay {
+  z-index: 80 !important;
+}
+#app .workspace:has(.preact-modal-backdrop) > .room-header {
+  z-index: 0 !important;
+  transition: opacity 150ms ease;
+}
+#app .workspace:has(.preact-modal-backdrop:not(.is-peeking)) > .room-header {
+  opacity: 0.16 !important;
+  pointer-events: none !important;
+}
+#app .workspace:has(.preact-modal-backdrop) > .training-grid {
+  z-index: 80 !important;
+}
+
+/* 4. Cut redundant street watermark ("FLOP" / "TURN" / "RIVER") once board cards are dealt */
+#app .poker-table:has(.pc-board:not(.pc-slot)) .table-caption {
+  display: none !important;
+}
+
+/* 5. Analysis modal declutter & balanced grids */
+#app .mix-collapsible .distribution-panel .panel-heading-label {
+  display: none !important;
+}
+#app .mix-collapsible .distribution-panel .panel-heading {
+  justify-content: flex-end !important;
+  margin-bottom: 6px !important;
+  padding-bottom: 0 !important;
+  border-bottom: 0 !important;
+}
+#app .v-card .review-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 7px !important;
+  width: 100%;
+}
+#app .v-card .review-actions .btn {
+  width: 100%;
+  justify-content: center;
+  min-height: 36px;
+}
+
+/* 6. Desktop (1440×900 & laptops): confident action buttons, aligned bottom row, full-fit Map */
+@media (min-width: 921px) and (min-height: 561px) {
+  #app .training-grid .table-shell > .decision-bar {
+    padding: 10px 0 4px !important;
+    min-height: 62px !important;
+  }
+  #app .training-grid .decision-buttons {
+    gap: 10px !important;
+  }
+  #app .training-grid .decision-buttons .act {
+    min-width: 118px !important;
+    min-height: 52px !important;
+    padding: 8px 18px !important;
+    font-size: 0.95rem !important;
+    border-radius: 11px !important;
+  }
+  #app .training-grid .table-shell > .table-status {
+    bottom: 14px !important;
+    left: 0 !important;
+  }
+  #app .training-grid .table-shell > .session-stats,
+  #app .training-grid .table-shell > .session-panel {
+    position: absolute !important;
+    right: 0 !important;
+    bottom: 14px !important;
+    width: auto !important;
+  }
+}
+
+@media (min-width: 1100px) {
+  #app .analysis-modal .pq-pair-item.is-right .pq-grid,
+  #app .analysis-modal .pq-pair-item:only-child .pq-grid {
+    max-width: 276px !important;
+  }
+  #app .map-body {
+    grid-template-columns: minmax(0, 1fr) 280px !important;
+    gap: 14px !important;
+  }
+  #app .map-columns,
+  #app .map-canvas {
+    min-width: 740px !important;
+  }
+}
+
+/* 7. Portrait phones (<= 760px): full-bleed width, clean top buffer, 9-handed fit, zero collisions */
+@media (max-width: 760px) {
+  /* Remove the 10px ghost scrollbar gutter on mobile so the layout uses the full 390px width */
+  html {
+    scrollbar-gutter: auto !important;
+  }
+}
+
+@media (max-width: 760px) and (not ((orientation: landscape) and (max-height: 560px))) {
+  /* Dedicated top buffer so the floating toolbar never collides with top-seat cards */
+  #app .workspace:has(> .training-grid) {
+    padding: calc(38px + env(safe-area-inset-top)) 4px calc(54px + env(safe-area-inset-bottom)) !important;
+  }
+
+  /* Single-line, never-wrapping top floating controls */
+  #app .workspace:has(> .training-grid) > .room-header {
+    top: calc(6px + env(safe-area-inset-top)) !important;
+    right: 6px !important;
+    left: 38px !important;
+  }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions {
+    gap: 5px !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+  }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions .button {
+    min-height: 28px !important;
+    height: 28px !important;
+    padding: 2px 8px !important;
+    font-size: 0.72rem !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+  }
+  #app .seat-picker {
+    height: 28px !important;
+    padding: 0 3px 0 7px !important;
+    gap: 3px !important;
+    flex: 0 0 auto !important;
+    align-self: center !important;
+  }
+  #app .seat-picker select {
+    font-size: 0.72rem !important;
+    white-space: nowrap !important;
+    max-width: none !important;
+    padding: 2px 17px 2px 2px !important;
+  }
+
+  /* Locked table viewport height accounting for the dedicated 38px top buffer + History + Actions + Nav */
+  #app .table-shell {
+    padding: 0 0 6px !important;
+  }
+  #app .table-shell > #table-host {
+    flex: 0 0 calc(100dvh - 208px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    height: calc(100dvh - 208px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    max-height: calc(100dvh - 208px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+  }
+  #app .poker-table .rail {
+    inset: 5% 8.5% 6.5% !important;
+  }
+
+  /* 7- to 9-handed portrait phone seat fit: compact opponent plates so zero seats clip or overlap */
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat {
+    width: 62px !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat .seat-plate {
+    width: 60px !important;
+    padding: 4px 4px 5px !important;
+    border-radius: 8px !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat-pos {
+    font-size: 0.66rem !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat-stack {
+    font-size: 0.64rem !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat-tag {
+    font-size: 0.54rem !important;
+    padding: 1px 3px !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .pc-sm {
+    width: 17px !important;
+    height: 24px !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat.is-hero {
+    width: 106px !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat.is-hero .seat-plate {
+    width: 84px !important;
+    padding: 5px 7px 6px !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .table-center {
+    width: 62% !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat-dealer {
+    width: 16px !important;
+    height: 16px !important;
+    font-size: 0.56rem !important;
+    inset: -11px -11px auto auto !important;
+  }
+  #app .poker-table:is(.seats-7, .seats-8, .seats-9) .seat-dealer-left {
+    inset: -11px auto auto -11px !important;
+  }
+
+  /* Keep session-panel hidden on portrait phones so it never collides with Continue/Actions */
+  #app .table-shell > .session-stats,
+  #app .table-shell > .session-panel {
+    display: none !important;
+  }
+
+  /* Clean fixed-height History row & single-row Decision Bar with zero overlap */
+  #app .table-status {
+    flex: 0 0 42px !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    max-height: 42px !important;
+    padding: 2px 8px !important;
+  }
+  #app .decision-bar {
+    flex: 0 0 60px !important;
+    height: 60px !important;
+    min-height: 60px !important;
+    max-height: 60px !important;
+    padding: 4px 10px 6px !important;
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+  #app .decision-bar > .btn,
+  #app .decision-bar .line-choices > .btn {
+    min-height: 44px !important;
+    padding: 6px 14px !important;
+    font-size: 0.84rem !important;
+    white-space: nowrap !important;
+    border-radius: 11px !important;
+  }
+  #app .decision-bar .line-choices {
+    display: flex !important;
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  /* Seat the Bet/Raise slider right above the bottom nav bar so Hero's hole cards stay 100% visible */
+  #app .raise-popup {
+    bottom: calc(52px + env(safe-area-inset-bottom)) !important;
+    padding: 0 8px !important;
+  }
+  #app .raise-popup > .sizing-control {
+    padding: 10px 14px !important;
+    gap: 8px !important;
+  }
+
+  /* Fix Pre-Act Question modal timeline clipping & eye button overlap on 390px phones */
+  #app .preact-modal-backdrop {
+    padding: 6px !important;
+  }
+  #app .preact-modal-backdrop .pq-panel-top {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    padding-right: 0 !important;
+  }
+  #app .preact-modal-backdrop .pq-panel-top > .peek-btn {
+    position: static !important;
+    flex: 0 0 auto !important;
+    height: 30px !important;
+    padding: 0 8px !important;
+  }
+  #app .preact-modal-backdrop .ls-wrap {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    justify-items: stretch !important;
+  }
+  #app .preact-modal-backdrop .line-strip {
+    justify-content: flex-start !important;
+    gap: 4px !important;
+    width: 100% !important;
+  }
+  #app .preact-modal-backdrop .ls-street {
+    padding: 4px 5px !important;
+    gap: 3px !important;
+    border-radius: 8px !important;
+  }
+  #app .preact-modal-backdrop .ls-head {
+    font-size: 0.6rem !important;
+    gap: 2px !important;
+  }
+  #app .preact-modal-backdrop .ls-head .pot-tag,
+  #app .preact-modal-backdrop .ls-head .ls-pot {
+    font-size: 0.6rem !important;
+    padding: 1px 4px !important;
+  }
+  #app .preact-modal-backdrop .ls-moves {
+    gap: 3px !important;
+  }
+  #app .preact-modal-backdrop .ls-tile {
+    min-width: 26px !important;
+    padding: 2px 4px !important;
+    border-radius: 6px !important;
+  }
+  #app .preact-modal-backdrop .ls-tile i {
+    font-size: 0.54rem !important;
+  }
+  #app .preact-modal-backdrop .ls-tile b {
+    font-size: 0.74rem !important;
+  }
+  #app .preact-modal-backdrop .ls-tile b small {
+    font-size: 0.62rem !important;
+  }
+  #app .preact-modal-backdrop .ls-tile.is-fold > .ls-fold-label {
+    font-size: 0.62rem !important;
+  }
+  #app .preact-modal-backdrop .pq-ranges {
+    scrollbar-width: none !important;
+  }
+  #app .preact-modal-backdrop .pq-ranges::-webkit-scrollbar {
+    display: none !important;
+  }
+}
