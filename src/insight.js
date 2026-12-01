@@ -144,7 +144,9 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
   if ((kind === 'call' || kind === 'fold') && priced) {
     const margin = nums.equity - nums.need;
     const against = nums.solved ? ' against the hands that bet' : '';
-    if (nums.closes && !conflicts && Math.abs(margin) <= 3) {
+    if (nums.closes && margin === 0) {
+      add(`A call is close to break-even at this price. You need about ${nums.need}% equity and have about that much${against}.`, 80, 'thin');
+    } else if (nums.closes && !conflicts && Math.abs(margin) <= 3) {
       add(kind === 'call'
         ? `Thin call: you need ${nums.need}% and have about ${nums.equity}%${against}, so a little less bluffing from them would make it a fold.`
         : `Thin fold: you need ${nums.need}% and have about ${nums.equity}%${against}.`, 80, 'thin');
@@ -330,9 +332,10 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   // The verdict already shows what a pick cost, so a bare EV line only appears as the key line.
   const rest = brief ? [] : pool.filter((x) => x !== key && x.tag !== 'cost').sort((x, y) => order.indexOf(x.tag) - order.indexOf(y.tag));
   const [keyHtml, ...more] = glossify([key.text, ...rest.map((x) => x.text)]);
+  const followUp = more[rest.indexOf(ranked.find((x) => x !== key && x.weight >= 30 && x.tag !== 'cost' && x.text !== key.text))];
   const B = gerundFor(best.id, spot);
   const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B}`;
-  return { heading, key: keyHtml, paragraphs: more };
+  return { heading, key: keyHtml, paragraphs: more, followUp };
 }
 
 const BB = (x) => `${Math.round(x * 100) / 100} BB`;

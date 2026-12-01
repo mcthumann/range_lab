@@ -1,6 +1,6 @@
 // Snap points for the bet/raise slider (Claude). Pure functions, no DOM.
-// The slider moves over the *index* of these stops, so the scale is non-linear by construction:
-// fine steps at small sizes, coarser steps toward all-in, and every stop is a rounded, readable size.
+// Snap sizes are fine near the minimum and coarser toward all-in. Track positions can give the
+// part of the range up to pot additional room without removing higher sizes.
 // Sizes are in the same units as betSizeBounds(): chips the hero adds now (raise-to minus committed).
 
 const round = (n, step) => Math.round(n / step) * step;
@@ -80,13 +80,28 @@ export function nearestStop(stops, size) {
   return best;
 }
 
+export const SIZING_TRACK_MAX = 1000;
+
+export function sizingTrack(stops, marks) {
+  const last = stops.length - 1;
+  const pot = stops.indexOf(marks.find(({ multiple }) => multiple === 1)?.size);
+  const target = Math.max(pot / last, 0.68);
+  return stops.map((_, i) => {
+    if (last <= 0) return 0;
+    if (pot <= 0 || pot === last) return Math.round(i / last * SIZING_TRACK_MAX);
+    const fraction = i <= pot ? (i / pot) * target : target + (i - pot) / (last - pot) * (1 - target);
+    return Math.round(fraction * SIZING_TRACK_MAX);
+  });
+}
+
 /** Where a size sits on the slider, 0–100 (interpolates between stops, so zones and the ruler line up). */
-export function stopPercent(stops, size) {
+export function stopPercent(stops, size, track) {
   if (stops.length < 2) return 0;
   if (size <= stops[0]) return 0;
   if (size >= stops.at(-1)) return 100;
   let i = 0;
   while (i < stops.length - 2 && stops[i + 1] < size) i += 1;
   const frac = (size - stops[i]) / Math.max(1e-9, stops[i + 1] - stops[i]);
+  if (track) return (track[i] + frac * (track[i + 1] - track[i])) / SIZING_TRACK_MAX * 100;
   return ((i + frac) / (stops.length - 1)) * 100;
 }

@@ -31,6 +31,7 @@ const PRECACHE_ASSETS = [
   './src/gtopen-preflop.js',
   './src/flop-packs.js',
   './src/range-recap.js',
+  './src/hand-takeaways.js',
   './src/pre-act-questions.js',
   './src/hand-read.js',
   './src/insight.js',

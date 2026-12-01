@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpot, getSpots } from '../src/game.js';
 import { betSizeBounds, evaluateCustomSizing, sizingGuide } from '../src/strategy.js';
-import { BET_POT_PCTS, nearestStop, potSizingMarks, sizingStops, stopPercent } from '../src/sizing-stops.js';
+import { BET_POT_PCTS, SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTrack, stopPercent } from '../src/sizing-stops.js';
 
 const withStops = (spot) => { const bounds = betSizeBounds(spot); return bounds && { spot, bounds, stops: sizingStops(bounds, spot) }; };
 
@@ -59,6 +59,24 @@ test('pot markers snap to exact legal wagers for bets and raises', () => {
 
   const shortStack = { ...raise, effectiveStack: 14 };
   assert.deepEqual(potSizingMarks(betSizeBounds(shortStack), shortStack).map(({ multiple }) => multiple), [0.5]);
+});
+
+test('the track gives common sizes more space and preserves every legal stop', () => {
+  for (const id of ['preflop-co-open', 'flop-dry-cbet', 'turn-draw-probe', 'river-bluff-catch']) {
+    const { spot, bounds, stops } = withStops(createSpot(id));
+    const marks = potSizingMarks(bounds, spot);
+    const pot = marks.find(({ multiple }) => multiple === 1).size;
+    const track = sizingTrack(stops, marks);
+    assert.equal(track[0], 0);
+    assert.equal(track.at(-1), SIZING_TRACK_MAX);
+    assert.ok(track.every((value, i) => i === 0 || value > track[i - 1]));
+    assert.ok(stopPercent(stops, pot, track) >= 68, id);
+    for (const { size } of marks) {
+      const position = track[stops.indexOf(size)];
+      assert.equal(stops[nearestStop(track, position)], size);
+      assert.equal(stopPercent(stops, size, track), position / SIZING_TRACK_MAX * 100);
+    }
+  }
 });
 
 test('unopened postflop pots can be bet with the slider and graded by size', () => {

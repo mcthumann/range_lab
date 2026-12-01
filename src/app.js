@@ -42,7 +42,7 @@ import { createSolverRouter } from './solver-routing.js';
 import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
 import { createFlopPackProvider, FLOP_PACK_URL } from './flop-packs.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
-import { nearestStop, potSizingMarks, sizingStops, stopPercent } from './sizing-stops.js';
+import { SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTrack, stopPercent } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
 import { graphClick, renderGraph } from './graph.js';
 import {
@@ -59,6 +59,7 @@ import {
 } from './simulation.js';
 import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table.js';
 import { handRecap, narrowSpotRanges } from './range-recap.js';
+import { handTakeaway, selectHandTakeaways } from './hand-takeaways.js';
 import { rangeRead, rangeSummary, decidingFactor, explanationNeed, handKind } from './hand-read.js';
 import { decisionInsight, insightHtml, installGlossary } from './insight.js';
 import { createReasoner } from './reasoning.js';
@@ -146,6 +147,7 @@ const S = {
   // Questions may be prepared during replay. The player opens them once the table reaches their turn.
   preAct: null,
   hand: null,
+  handSummaryOpen: false,
   view: null,
   ticker: '',
   realSpot: null,
@@ -513,25 +515,7 @@ function revealedStrategy() {
   return visibleReview();
 }
 
-// The slider moves over snap stops (sizing-stops.js): its value is a stop index, so the scale is
-// non-linear and every position is a rounded size. Without stops it falls back to the old curve.
-function sizeToSliderPos(size, bounds) {
-  if (bounds?.stops) return nearestStop(bounds.stops, size);
-  if (!bounds || bounds.maxSize <= bounds.minSize) return 0;
-  const ratio = Math.max(0, Math.min(1, (size - bounds.minSize) / (bounds.maxSize - bounds.minSize)));
-  return Math.round(Math.pow(ratio, 1 / 2.1) * 100);
-}
-
-function sliderPosToSize(pos, bounds) {
-  if (bounds?.stops) return bounds.stops[Math.max(0, Math.min(bounds.stops.length - 1, Math.round(Number(pos))))];
-  if (!bounds) return 0;
-  const t = Math.max(0, Math.min(1, Number(pos) / 100));
-  if (t === 0) return bounds.minSize;
-  if (t >= 0.995) return bounds.maxSize;
-  const raw = bounds.minSize + (bounds.maxSize - bounds.minSize) * Math.pow(t, 2.1);
-  const step = raw < 10 ? 0.25 : raw < 30 ? 0.5 : 1;
-  return Math.max(bounds.minSize, Math.min(bounds.maxSize, Math.round(raw / step) * step));
-}
+const sizeToSliderPos = (size, bounds) => Math.round(stopPercent(bounds.stops, size, bounds.track) / 100 * SIZING_TRACK_MAX);
 
 function activeRaiseBounds() {
   const practice = S.practice && !S.practice.feedback;
@@ -546,8 +530,10 @@ function activeRaiseBounds() {
 function sliderBounds(spot) {
   const bounds = spot && betSizeBounds(spot);
   if (!bounds || bounds.minSize >= bounds.maxSize) return null;
+  const stops = sizingStops(bounds, spot);
+  const marks = potSizingMarks(bounds, spot);
   return { ...bounds, committed: spot.heroCommitted ?? 0, pot: spot.pot, toCall: spot.toCall ?? 0,
-    showPotShare: spot.street !== 'preflop', stops: sizingStops(bounds, spot), marks: potSizingMarks(bounds, spot) };
+    showPotShare: spot.street !== 'preflop', stops, marks, track: sizingTrack(stops, marks) };
 }
 
 /** The action buttons: with a bet slider available, the fixed bet sizes become one "Bet" button that opens it. */
@@ -585,11 +571,11 @@ function updateRaiseSize(field) {
   const amount = form.querySelector('[data-raise-amount]');
   const fromSlider = field === slider;
   const size = fromSlider
-    ? sliderPosToSize(slider.valueAsNumber, bounds)
+    ? bounds.stops[nearestStop(bounds.track, slider.valueAsNumber)]
     : amount.value && amount.validity.valid ? round2(amount.valueAsNumber - bounds.committed) : null;
   S.raiseSize = size;
   if (fromSlider && amount) amount.value = size === null ? '' : String(round2(size + bounds.committed));
-  if (!fromSlider && slider && size !== null) slider.value = String(sizeToSliderPos(size, bounds));
+  if (slider && size !== null) slider.value = String(sizeToSliderPos(size, bounds));
   const total = size === null ? null : round2(size + bounds.committed);
   const pct = form.querySelector('[data-raise-pct]');
   if (pct) pct.textContent = sizingPotShare(size, bounds);
@@ -773,6 +759,7 @@ function startHand() {
   S.raiseOpen = false;
   S.raiseSize = null;
   S.reviewReplay = null;
+  S.handSummaryOpen = false;
   stopPlayback();
   const room = S.room;
   const dealt = dealFor(room);
@@ -861,10 +848,12 @@ function toDecision(reason) {
   if (hand.complete) {
     recordTrainingHand(hand);
     S.ticker = hand.result;
+    S.handSummaryOpen = true;
     // Keep the last graded decision's distribution on screen for review.
     S.previous = null;
     S.deltaReason = '';
     render();
+    document.getElementById('hand-takeaway-title')?.focus({ preventScroll: true });
     return;
   }
   const spot = withLineRange(hand, toSpot(hand, S.room));
@@ -1035,7 +1024,8 @@ function bindPeek(container) {
     }
     if (t.matches('.analysis-overlay')) {
       event.preventDefault();
-      S.analysisDismissed = true;
+      if (S.handSummaryOpen) S.handSummaryOpen = false;
+      else S.analysisDismissed = true;
       render({ animate: false });
     }
   });
@@ -1408,6 +1398,10 @@ function continueHand(choice) {
     startHand();
     return;
   }
+  const continuation = action === review.alternative
+    ? continuationLabel(action, S.feedback.spot) : null;
+  const note = handTakeaway(S.feedback, continuation);
+  if (note) (S.hand._takeaways ??= []).push(note);
   const frames = [...applyHeroActionFrames(S.hand, action), ...advanceFrames(S.hand)];
   queuePreAct(S.hand, 350);
   playFrames(frames, () => toDecision(describe(frames.flatMap((frame) => frame.entries))));
@@ -1620,15 +1614,9 @@ function sessionStats() {
   </details>`;
 }
 
-// Where a size sits on the raise slider, in percent of its width (same curve as the thumb).
-// Percent across the track. On the live slider, value -1 ("no size yet") takes the first slot, so shift by one.
-const sizePct = (size, range) => {
-  if (!range?.stops) return sizeToSliderPos(size, range);
-  const p = stopPercent(range.stops, size);
-  if (!range.unsetSlot) return p;
-  const n = range.stops.length;
-  return ((p / 100) * (n - 1) + 1) / n * 100;
-};
+// The review ruler and the live thumb use the same scale, including for exact typed amounts.
+const sizePct = (size, range) => range?.stops ? stopPercent(range.stops, size, range.track)
+  : 100 * Math.pow(Math.max(0, Math.min(1, (size - range.minSize) / Math.max(0.01, range.maxSize - range.minSize))), 1 / 2.1);
 
 function zoneMarks(guide, range) {
   const left = (x) => sizePct(x, range);
@@ -1645,9 +1633,9 @@ function raiseSizingForm(bounds) {
   const activeSize = S.raiseSize;
   const total = activeSize === null ? null : round2(committed + activeSize);
   const verb = bounds.isRaise ? 'Raise' : 'Bet';
-  const last = bounds.stops ? bounds.stops.length - 1 : 100;
+  const last = SIZING_TRACK_MAX;
   const position = activeSize === null ? 0 : sizeToSliderPos(activeSize, bounds);
-  const marks = bounds.marks.map(({ multiple, size }) => ({ multiple, size, position: stopPercent(bounds.stops, size) }));
+  const marks = bounds.marks.map(({ multiple, size }) => ({ multiple, size, position: sizePct(size, bounds) }));
   const potMark = marks.find(({ multiple }) => multiple === 1);
   return `<form class="sizing-control" id="raise-sizing" data-raise-form aria-label="${verb} sizing">
     <div class="sizing-top-bar">
@@ -1692,20 +1680,21 @@ function raisePopup() {
   return bounds ? `<div class="raise-popup">${raiseSizingForm(bounds)}</div>` : '';
 }
 
+function continuationLabel(choice, spot) {
+  if (choice.id === 'all-in') return 'all-in';
+  if (['fold', 'check', 'call'].includes(choice.id)) return choice.label?.toLowerCase() || choice.id;
+  const amount = round2((spot.heroCommitted ?? 0) + choice.size);
+  return spot.street === 'preflop' || spot.toCall > 0 ? `raise to ${amount} BB` : `bet ${amount} BB`;
+}
+
 function continuationButtons() {
   const { action, alternative, nextHand } = S.reviewReplay;
   if (nextHand) return `<button type="button" class="btn btn-primary" data-command="continue-hand">${icon('shuffle', 15)} Next hand</button>`;
   if (!alternative) return '<button type="button" class="btn btn-primary" data-command="continue-hand">Continue hand →</button>';
   const spot = S.feedback.spot;
-  const label = (choice) => {
-    if (choice.id === 'all-in') return 'all-in';
-    if (choice.id === 'fold' || choice.id === 'check' || choice.id === 'call') return choice.label?.toLowerCase() || choice.id;
-    const amount = round2((spot.heroCommitted ?? 0) + choice.size);
-    return spot.street === 'preflop' || spot.toCall > 0 ? `raise to ${amount} BB` : `bet ${amount} BB`;
-  };
   return `<div class="line-choices" role="group" aria-label="Continue hand">
-    <button type="button" class="btn btn-ghost" data-command="continue-hand" data-line="own">Keep ${safe(label(action))}</button>
-    <button type="button" class="btn btn-primary" data-command="continue-hand" data-line="recommended">Play ${safe(label(alternative))}</button>
+    <button type="button" class="btn btn-ghost" data-command="continue-hand" data-line="own">Keep ${safe(continuationLabel(action, spot))}</button>
+    <button type="button" class="btn btn-primary" data-command="continue-hand" data-line="recommended">Play ${safe(continuationLabel(alternative, spot))}</button>
   </div>`;
 }
 
@@ -1739,7 +1728,7 @@ function decisionBar() {
     return `<div class="decision-bar">${reopenAnalysisBtn}<button type="button" class="btn btn-primary" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? hand.complete ? 'Back to hand review' : 'Resume hand' : 'Deal a hand'}</button></div>`;
   }
   if (!practice && hand.complete) {
-    return `<div class="decision-bar">${reopenAnalysisBtn}<button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button></div>`;
+    return `<div class="decision-bar"><button type="button" class="btn btn-ghost" data-command="open-hand-summary">Takeaway</button><button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button></div>`;
   }
   if (!practice && S.reviewReplay) {
     return `<div class="decision-bar">${reopenAnalysisBtn}${continuationButtons()}</div>`;
@@ -1826,6 +1815,31 @@ function feedbackBox() {
 
 // ---------- after-hand range recap ----------
 const GRID_RANKS = 'AKQJT98765432';
+
+function takeawayNotes(notes) {
+  if (!notes.length) return '<p>The hand ended before you had a decision.</p>';
+  return notes.map((note) => `<article>
+    <div class="hand-takeaway-meta"><strong>${safe(titleCase(note.street))}</strong>${note.estimate ? '<span>Training estimate</span>' : ''}</div>
+    <p>${note.key ?? safe(note.text)}</p>
+    ${notes.length === 1 && note.detail ? `<p class="hand-takeaway-detail">${note.detail}</p>` : ''}
+    ${note.continuation ? `<p class="hand-takeaway-line">You continued with ${safe(note.continuation)}.</p>` : ''}
+  </article>`).join('');
+}
+
+function handSummaryModal() {
+  if (!S.handSummaryOpen || !S.hand?.complete || S.playing || S.practice || S.whatIf) return '';
+  const notes = selectHandTakeaways(S.hand._takeaways);
+  return `<div class="analysis-overlay hand-takeaway-overlay" role="dialog" aria-modal="true" aria-labelledby="hand-takeaway-title">
+    <div class="analysis-modal hand-takeaway-modal">
+      <header class="analysis-modal-title"><h2 id="hand-takeaway-title" tabindex="-1">${notes.length > 1 ? 'Hand takeaways' : 'Hand takeaway'}</h2></header>
+      <div class="hand-takeaway-notes">${takeawayNotes(notes)}</div>
+      <footer class="analysis-modal-actions">
+        <button type="button" class="btn btn-ghost" data-command="dismiss-hand-summary">View table</button>
+        <button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button>
+      </footer>
+    </div>
+  </div>`;
+}
 
 function recapSlot() {
   const hand = S.hand;
@@ -2080,7 +2094,7 @@ function explanationHtml(result) {
 }
 
 function analysisModal(revealed) {
-  if (!revealed || S.playing) return '';
+  if (!revealed || S.playing || S.handSummaryOpen) return '';
   if (S.analysisDismissed) return '';
   const { result, previous, deltaReason, spot } = revealed;
   const isComplete = S.hand?.complete && !S.practice && !S.whatIf;
@@ -2107,7 +2121,13 @@ function analysisModal(revealed) {
         // column for the explanation and one for your answers, only when there is one. On phones
         // they stack: verdict, explanation, answers, then the numbers.
         const explain = explanationHtml(result);
-        const answers = `${S.whatIf && !S.practice ? '' : answersReviewHtml()}${recapSlot()}`;
+        const quick = S.reviewReplay?.nextHand && !S.practice && !S.whatIf;
+        const foldNote = quick ? handTakeaway(S.feedback) : null;
+        const foldNotes = quick ? selectHandTakeaways([...(S.hand._takeaways ?? []), foldNote].filter(Boolean))
+          .filter((note) => !explain || note !== foldNote) : [];
+        const quickRecap = foldNotes.length
+          ? `<section class="hand-takeaway-notes"><h3>Hand takeaway${foldNotes.length > 1 ? 's' : ''}</h3>${takeawayNotes(foldNotes)}</section>` : '';
+        const answers = `${quickRecap}${S.whatIf && !S.practice ? '' : answersReviewHtml()}${recapSlot()}`;
         const columns = 1 + (explain ? 1 : 0) + (answers.trim() ? 1 : 0);
         return `<div class="analysis-modal-grid layout-${columns}">
         <div class="analysis-stack">
@@ -2217,7 +2237,7 @@ function workspace() {
     <div class="training-grid is-solo">
       <div class="training-primary">${tablePanelHtml()}</div>
     </div>
-    ${analysisModal(revealed)}`;
+    ${handSummaryModal() || analysisModal(revealed)}`;
 }
 
 function settingsDialog() {
@@ -2688,8 +2708,18 @@ function onClick(event) {
       break;
     }
     case 'cancel-raise': toggleRaise(false); break;
+    case 'open-hand-summary':
+      S.handSummaryOpen = true;
+      render({ animate: false });
+      document.getElementById('hand-takeaway-title')?.focus({ preventScroll: true });
+      break;
+    case 'dismiss-hand-summary':
+      S.handSummaryOpen = false;
+      render({ animate: false });
+      document.querySelector('[data-command="open-hand-summary"]')?.focus({ preventScroll: true });
+      break;
     case 'dismiss-analysis': S.analysisDismissed = true; render({ animate: false }); break;
-    case 'open-analysis': S.analysisDismissed = false; render({ animate: false }); break;
+    case 'open-analysis': S.handSummaryOpen = false; S.analysisDismissed = false; render({ animate: false }); break;
     case 'dismiss-preact': S.preActDismissed = true; render({ animate: false }); break;
     case 'open-preact': S.preActDismissed = false; render({ animate: false }); break;
     case 'continue-preact': continuePreAct(); break;
@@ -3062,9 +3092,17 @@ function replayHandInTrainer(handId, site) {
 }
 
 function onKey(event) {
-  if (S.raiseSize === null && event.target?.matches?.('[data-raise-slider]') && ['Home', 'ArrowLeft', 'ArrowDown'].includes(event.key)) {
-    updateRaiseSize(event.target);
-    return;
+  if (event.target?.matches?.('[data-raise-slider]')) {
+    const track = activeRaiseBounds()?.track;
+    if (track && ['Home', 'End', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'PageDown', 'PageUp'].includes(event.key)) {
+      event.preventDefault();
+      const current = nearestStop(track, event.target.valueAsNumber);
+      const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5 }[event.key];
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? track.length - 1 : current + step;
+      event.target.value = String(track[Math.max(0, Math.min(track.length - 1, next))]);
+      updateRaiseSize(event.target);
+      return;
+    }
   }
   if (event.key === 'Escape' && S.openSeat) { S.openSeat = null; render({ animate: false }); }
   if (event.key === 'Escape' && S.editorOpen && !S.settingsOpen) {
@@ -3074,6 +3112,11 @@ function onKey(event) {
     return;
   }
   const question = preActReady();
+  if (event.key === 'Escape' && S.handSummaryOpen && !S.settingsOpen) {
+    S.handSummaryOpen = false;
+    render({ animate: false });
+    return;
+  }
   if (event.key === 'Escape' && question && !question.rangeFeedback && preActBlocking() && !S.preActDismissed && !S.settingsOpen) {
     S.preActDismissed = true;
     render({ animate: false });

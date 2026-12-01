@@ -398,7 +398,7 @@ body:has([data-raise-form]) { touch-action: pan-y pinch-zoom; }
   gap: 10px 14px;
 }
 
-#app .analysis-modal-title > strong {
+#app .analysis-modal-title > strong, #app #hand-takeaway-title {
   font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', serif;
   font-size: 1.15rem;
   font-weight: 600;
@@ -477,6 +477,27 @@ body:has([data-raise-form]) { touch-action: pan-y pinch-zoom; }
 #app .sd-tag.is-new { animation: banner-in .4s ease-out .45s both; }
 #app .chip-fly.to-winner { animation-duration: .95s; }
 #app .win-float.is-new { animation-delay: 1.5s; }
+
+#app .analysis-overlay.hand-takeaway-overlay { align-items: end; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+#app .analysis-modal.hand-takeaway-modal { width: min(100%, 490px); gap: 14px; text-align: left; }
+#app #hand-takeaway-title { margin: 0; outline: none; }
+#app .hand-takeaway-notes {
+  display: grid; gap: 10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  color: #e7edf1; font-size: .93rem; line-height: 1.5;
+}
+#app .hand-takeaway-notes article {
+  padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(127, 211, 179, .18);
+  background: rgba(83, 142, 126, .08);
+}
+#app .hand-takeaway-notes p, #app .hand-takeaway-notes h3 { margin: 0; }
+#app .hand-takeaway-notes h3 { font-size: .95rem; }
+#app .hand-takeaway-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 2px 9px; margin-bottom: 4px; color: #a8d9c7; font-size: .79rem;
+}
+#app .hand-takeaway-meta span, #app .hand-takeaway-notes .hand-takeaway-line { color: #b7becb; }
+#app .hand-takeaway-notes .hand-takeaway-detail { margin-top: 6px; }
+#app .hand-takeaway-notes .hand-takeaway-line { margin-top: 4px; font-size: .84rem; }
 
 #hand-recap { margin-top: 10px; }
 #app .hand-recap {
