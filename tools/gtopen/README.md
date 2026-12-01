@@ -1,12 +1,17 @@
-# GTOpen preflop pack
+# GTOpen preflop packs
 
-`data/solver-packs/gtopen-preflop-6max-100bb.json` comes from one preflop solve with
+`data/solver-packs/gtopen-preflop-6max-<stack>bb.json` each come from one preflop solve with
 [GTOpen](https://github.com/MatthewPDingle/GTOpen) (Apache-2.0). `src/gtopen-preflop.js`
-serves it to the solver router.
+serves them to the solver router, loading the pack for the current stack depth on demand.
+
+| Pack | Game file | Iterations | Summed best-response gap |
+| --- | --- | --- | --- |
+| 40 BB | `game-6max-40.json` | 100 | 0.0275 BB |
+| 100 BB | `game-6max-100.json` | 100 | 0.0206 BB |
 
 ## What it covers
 
-6-max, 100 BB, zero rake, card removal on. Sizes match RangeLab's buttons: opens to 2.5 BB
+6-max, zero rake, card removal on. Sizes match RangeLab's buttons: opens to 2.5 BB
 (the small blind to 3), 3-bets to 3x in position and 4x out of position, 4-bets and later
 2.25x in position and 2.5x out of position, plus an all-in at every decision. No limps.
 
@@ -46,4 +51,4 @@ complete and the solve has no limps.
 4. Convert: `node tools/gtopen/to-pack.mjs raw.json data/solver-packs/gtopen-preflop-6max-100bb.json <GTOpen revision>`.
 
 Other table sizes or stacks need their own game file and pack, and a matching entry in
-`src/gtopen-preflop.js` (it loads one pack today).
+`GTOPEN_PACKS` in `src/gtopen-preflop.js`.

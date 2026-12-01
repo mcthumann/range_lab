@@ -39,7 +39,7 @@ import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustom
 import { createRealSolver, workerRunner } from './real-solver.js';
 import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
 import { createSolverRouter } from './solver-routing.js';
-import { createGtopenPreflopProvider, GTOPEN_PACK_URL } from './gtopen-preflop.js';
+import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
 import { nearestStop, potSizingMarks, sizingStops, stopPercent } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
@@ -375,19 +375,32 @@ const REAL = typeof Worker === 'function' && typeof WebAssembly === 'object'
 const SOLVERS = createSolverRouter([
   { lookup: (spot) => S.bundledReference?.(spot) },
   REAL && { lookup: REAL.provider, status: REAL.status, solve: REAL.solve },
-  { lookup: (spot) => S.gtopenPreflop?.(spot) },
+  { lookup: (spot) => { loadGtopenPreflop(spot?.stackDepth).catch(() => {}); return S.gtopenPreflop?.(spot) ?? null; } },
   { lookup: (spot) => S.solver?.(spot) },
 ]);
 const isMixedPractice = (spot) => S.practice?.mode === 'mix' && S.practice.round.spot === spot;
 const solverForSpot = (spot) => isMixedPractice(spot) ? S.practice.mix.provider : SOLVERS.provider;
-let gtopenPackLoad;
-function loadGtopenPreflop() {
-  gtopenPackLoad ??= fetch(GTOPEN_PACK_URL).then(async (response) => {
-    if (!response.ok) throw new Error('GTOpen preflop pack unavailable');
-    S.gtopenPreflop = createGtopenPreflopProvider(await response.json());
-    return S.gtopenPreflop;
-  }).catch((error) => { gtopenPackLoad = null; throw error; });
-  return gtopenPackLoad;
+// GTOpen packs load per stack depth: the first lookup at a new depth starts the download and
+// falls through to the next solver until the pack arrives. A pack that fails to load is not
+// requested again this session.
+const gtopenPacks = new Map();
+function loadGtopenPreflop(stackDepth = S.stackDepth) {
+  const wanted = GTOPEN_PACKS.filter(({ stack }) => stack === stackDepth);
+  return Promise.all(wanted.map(({ url }) => {
+    if (!gtopenPacks.has(url)) {
+      gtopenPacks.set(url, fetch(url).then(async (response) => {
+        if (!response.ok) throw new Error(`GTOpen preflop pack unavailable: ${url}`);
+        const pack = await response.json();
+        gtopenPacks.set(url, pack);
+        const loaded = GTOPEN_PACKS.map((entry) => gtopenPacks.get(entry.url)).filter((entry) => entry?.nodes);
+        S.gtopenPreflop = createGtopenPreflopProvider(loaded);
+        const spot = S.spot;
+        if (spot && !isMixedPractice(spot) && S.gtopenPreflop(spot) && refreshSolvedSpot(spot)) render({ animate: false });
+        return pack;
+      }).catch(() => { gtopenPacks.set(url, null); }));
+    }
+    return gtopenPacks.get(url);
+  })).then(() => S.gtopenPreflop);
 }
 let referencePackLoad;
 function loadBundledReference() {
@@ -3178,7 +3191,8 @@ function init() {
     setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
   }
   void initializeAccount(room);
-  for (const load of [loadBundledReference, loadGtopenPreflop]) {
+  loadGtopenPreflop();
+  for (const load of [loadBundledReference]) {
     void load().then((provider) => {
       const spot = S.spot;
       if (spot && !isMixedPractice(spot) && provider(spot) && refreshSolvedSpot(spot)) render({ animate: false });

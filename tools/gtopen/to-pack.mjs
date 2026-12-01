@@ -11,6 +11,10 @@ const source = JSON.parse(await readFile(raw, 'utf8'));
 const { config } = source;
 if (config.rake_pct !== 0) throw new Error('RangeLab grades zero-rake games; re-export with rake_pct 0.');
 
+// RangeLab lets only the small blind complete. A solve with limping allowed is used for the
+// small blind's unopened pots and the lines that follow its raise, and nothing else.
+const sbComplete = config.limp === true;
+const keep = (node) => !sbComplete || (node.raisers.length === 0 ? node.actor === 'SB' : node.raisers[0].position === 'SB');
 const gap = source.brGapBB.reduce((sum, value) => sum + value, 0);
 const pack = {
   engine: 'GTOpen (Apache-2.0) https://github.com/MatthewPDingle/GTOpen',
@@ -21,6 +25,7 @@ const pack = {
     players: config.positions.length,
     stack: config.stack,
     rakeRate: 0,
+    ...(sbComplete ? { limp: 'SB' } : {}),
     model: `${config.realization}${config.leaf_net ? ` ${config.leaf_net}` : ''}${config.card_removal ? ', card removal' : ''}`,
     sizes: {
       open: config.open_raises,
@@ -29,7 +34,7 @@ const pack = {
       fourBet: { inPosition: config.fourbet_mults, outOfPosition: config.fourbet_mults_oop },
     },
   },
-  nodes: source.nodes.map((node) => ({
+  nodes: source.nodes.filter(keep).map((node) => ({
     actor: node.actor,
     raisers: node.raisers,
     pot: node.pot,

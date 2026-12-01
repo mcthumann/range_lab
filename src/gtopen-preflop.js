@@ -1,13 +1,20 @@
 // GTOpen preflop reference (Apache-2.0, https://github.com/MatthewPDingle/GTOpen).
-// A precomputed pack of heads-up raising lines from one 6-max preflop solve, built by
-// tools/gtopen/ and served from data/solver-packs/. Each node lists the actor's actions and,
+// Precomputed packs of heads-up raising lines from 6-max preflop solves, built by
+// tools/gtopen/ and served from data/solver-packs/. There is one pack per stack depth, and at
+// 100 BB a second pack from a solve where the small blind may complete answers the small
+// blind's unopened pots, since RangeLab lets the small blind limp. Each node lists the actor's actions and,
 // for every one of the 169 hand classes, the solved frequency and EV (bb) of each action.
-// GTOpen solves the preflop tree with CFR; pots that reach the flop are valued by a model
-// trained on exact flop solves, so a match is a strong reference but not a full solve.
+// GTOpen solves the preflop tree with CFR; pots that reach the flop are valued by its
+// equity-realization model, so a match is a strong reference but not a full solve.
 import { legalActions, preflopCommitted } from './game.js';
 import { canonicalHand } from './preflop-gto.js';
 
 export const GTOPEN_PACK_URL = './data/solver-packs/gtopen-preflop-6max-100bb.json';
+/** Packs by starting stack, in lookup order: a stack's small-blind pack comes first. */
+export const GTOPEN_PACKS = [
+  { stack: 40, url: './data/solver-packs/gtopen-preflop-6max-40bb.json' },
+  { stack: 100, url: GTOPEN_PACK_URL },
+];
 
 const close = (a, b, tolerance = 0.011) => Math.abs(a - b) <= tolerance;
 
@@ -46,7 +53,18 @@ function roundedFrequencies(values) {
  * decisions at the pack's table size, stack and rake when only the hero and the last raiser
  * have put chips in voluntarily, and the legal actions match the solved node one for one.
  */
-export function createGtopenPreflopProvider(pack) {
+export function createGtopenPreflopProvider(packs) {
+  const providers = (Array.isArray(packs) ? packs : [packs]).map(packProvider);
+  return (state) => {
+    for (const provider of providers) {
+      const record = provider(state);
+      if (record) return record;
+    }
+    return null;
+  };
+}
+
+function packProvider(pack) {
   validatePack(pack);
   const { game } = pack;
   const byActor = new Map();
@@ -84,7 +102,7 @@ export function createGtopenPreflopProvider(pack) {
         frequency: frequencies[i],
         ev: hand.ev[picks[i]],
       })),
-      source: `GTOpen preflop solve · ${game.players}-max ${game.stack} BB`,
+      source: `GTOpen preflop solve · ${game.players}-max ${game.stack} BB${game.limp === 'SB' ? ', small blind may complete' : ''}`,
       solverOrigin: 'verified',
       solverMeta: {
         algorithm: 'GTOpen preflop CFR',
