@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { contentSecurityPolicy } from '../src/privacy.js';
 
 const sdkUrl = 'https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.119.2.tgz';
 const sdkIntegrity = '4HvF4G2DwdqjmwPBpz9RHnXWfdK0wSkw4yBhxe64CdeF8gdxsTF9WZuHFuNWtQnHllq71ZDyAghr4Q8nC0m/NA==';
@@ -37,4 +38,10 @@ export async function writePagesAccounts(dist, config) {
     }
   }
   await writeFile(new URL('src/account-config.js', dist), `export const accountConfig = ${JSON.stringify(config)};\n`);
+  // Keep the page's Content-Security-Policy in step with the account service this build uses.
+  const indexUrl = new URL('index.html', dist);
+  const index = await readFile(indexUrl, 'utf8');
+  const policy = /(<meta http-equiv="Content-Security-Policy" content=")[^"]*(")/;
+  if (!policy.test(index)) throw new Error('index.html is missing its Content-Security-Policy.');
+  await writeFile(indexUrl, index.replace(policy, `$1${contentSecurityPolicy(config)}$2`));
 }

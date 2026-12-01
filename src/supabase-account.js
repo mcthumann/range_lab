@@ -1,5 +1,4 @@
-const BATCH_SIZE = 50;
-const PAGE_SIZE = 200;
+// Accounts sync settings only. Hand histories never leave the device (see privacy.js).
 
 export function accountReturnUrl(href) {
   return new URL('./?room=profile', href).href;
@@ -76,38 +75,6 @@ export function createSupabaseAccountClient(config, makeClient = loadSupabaseSdk
       const db = await accountDatabase();
       const saved = dataFrom(await db.rpc('rangelab_save_preferences', { expected_account: accountId, changes: preferences }));
       return { preferences: saved };
-    },
-    async loadHands() {
-      const db = await accountDatabase();
-      const hands = [];
-      const files = [];
-      let cursor = 0;
-      let page;
-      do {
-        page = dataFrom(await db.from('rangelab_hands').select('sequence, record').eq('account_id', accountId)
-          .gt('sequence', cursor).order('sequence').limit(PAGE_SIZE));
-        hands.push(...page.map(({ record }) => record));
-        cursor = page.at(-1)?.sequence ?? cursor;
-      } while (page.length === PAGE_SIZE);
-      do {
-        page = dataFrom(await db.from('rangelab_import_files').select('name, count, site').eq('account_id', accountId)
-          .order('name').order('site').range(files.length, files.length + PAGE_SIZE - 1));
-        files.push(...page);
-      } while (page.length === PAGE_SIZE);
-      return { hands, files };
-    },
-    async saveHands(hands, files) {
-      const db = await accountDatabase();
-      for (let start = 0; start < hands.length; start += BATCH_SIZE) {
-        dataFrom(await db.rpc('rangelab_save_imports', { expected_account: accountId, hands: hands.slice(start, start + BATCH_SIZE), files: [] }));
-      }
-      for (let start = 0; start < files.length; start += BATCH_SIZE) {
-        dataFrom(await db.rpc('rangelab_save_imports', { expected_account: accountId, hands: [], files: files.slice(start, start + BATCH_SIZE) }));
-      }
-    },
-    async clearHands() {
-      const db = await accountDatabase();
-      dataFrom(await db.rpc('rangelab_clear_history', { expected_account: accountId }));
     },
   };
 }

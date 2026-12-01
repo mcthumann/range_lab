@@ -50,7 +50,7 @@ function renderUploadNotice(notice) {
 function renderImportArea(uiState) {
   const { uploadedFiles = [], uploadedCount = 0, heroFilter = '', uploadNotice = null, activeSiteGuide = 'pokerstars', siteGuideOpen = false, importOpen = false, sampleLoaded = false, importing = false, account } = uiState;
   const hasUploaded = uploadedCount > 0;
-  const uploadBlocked = importing || account?.status === 'loading' || account?.loadError || account?.saving;
+  const uploadBlocked = importing;
 
   const uploaderContent = `<div class="import-grid">
     <div class="import-drop-col">
@@ -79,7 +79,7 @@ function renderImportArea(uiState) {
     return `<section class="panel import-panel profile-onboarding" aria-labelledby="import-heading">
       <div class="profile-import-heading">
         <h2 id="import-heading">Import your hand history</h2>
-        <p>Find recurring spots in your own play. Files are read in this browser.</p>
+        <p>Find recurring spots in your own play.</p>
       </div>
       ${uploaderContent}
       <button type="button" class="button button-ghost" data-mode="preflop">Practice first ${icon('chevron', 14)}</button>
@@ -160,7 +160,7 @@ function renderPlayerSummary(summary, ai = {}) {
         ? '<button type="button" class="button button-ghost" data-command="cancel-profile-ai">Cancel</button>'
         : ai.provider ? `<button type="button" class="button button-muted" data-command="generate-profile-ai">
           ${icon('spark', 14)} ${ai.saved ? 'Refresh AI summary' : 'Generate AI summary'}
-        </button>` : '<button type="button" class="button button-ghost" data-command="profile-ai-settings">AI settings</button>'}
+        </button>` : ''}
     </div>
     <div class="profile-summary-samples">
       ${imports.count ? `<div><strong>${imports.count} imported ${imports.count === 1 ? 'hand' : 'hands'}</strong>
@@ -175,8 +175,7 @@ function renderPlayerSummary(summary, ai = {}) {
       ? `<p class="profile-summary-note" role="status">${ai.task.download === null || ai.task.download >= 100 ? 'Writing summary…' : `Downloading on-device AI · ${ai.task.download}%`}</p>`
       : ai.notice ? `<p class="profile-summary-note" role="status">${safe(ai.notice)}</p>`
         : ai.saved ? `<div class="profile-summary-ai"><small>${ai.saved.provider === 'on-device' ? 'On-device AI' : 'AI coaching summary'}</small><p>${safe(ai.saved.text)}</p></div>`
-          : ai.provider === 'endpoint' ? '<p class="profile-summary-note">Generation shares aggregate stats with your coaching endpoint.</p>'
-            : !ai.provider ? '<p class="profile-summary-note">AI requires a supported browser or a coaching endpoint.</p>' : ''}
+          : !ai.provider ? '<p class="profile-summary-note">AI summaries run on your device and need a browser with built-in AI.</p>' : ''}
     <div class="profile-summary-grid">${evidence('leaks')}${evidence('strengths')}</div>
     ${imports.count ? '<p class="profile-summary-note">Imported stats use broad six-max cash benchmarks. Small samples and mixed table settings can shift these tendencies.</p>' : ''}
   </section>`;

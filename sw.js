@@ -1,7 +1,7 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
 const scopePath = new URL(self.registration.scope).pathname;
-const CACHE_NAME = `rangelab-v30:${scopePath}`;
+const CACHE_NAME = `rangelab-v31:${scopePath}`;
 const ownsCache = (key) => key.startsWith('rangelab-v')
   && (key.endsWith(`:${scopePath}`) || (scopePath === '/' && /^rangelab-v\d+$/.test(key)));
 const PRECACHE_ASSETS = [
@@ -50,6 +50,7 @@ const PRECACHE_ASSETS = [
   './src/profile-practice.js',
   './src/profile-summary.js',
   './src/pwa.js',
+  './src/privacy.js',
   './solver/rangelab_solver.wasm',
   './data/spot-template.json',
   './data/solver-examples/example-dataset.json',

@@ -1,6 +1,7 @@
 import { accountLink } from './account.js';
 import { SITE_GUIDES } from './hand-history.js';
 import { icon, safe } from './ui.js';
+import { privacyNoteHtml } from './privacy.js';
 
 export const SKILL_LEVELS = Object.freeze([
   { id: 'new', label: 'New to Hold’em' },
@@ -39,16 +40,17 @@ export function renderUploadInput({ importing = false, label = 'Choose hand hist
     <span class="upload-drop-icon">${icon('upload', 20)}</span>
     <strong>${importing ? 'Importing…' : safe(label)}</strong>
     <span>.txt, .log, .csv</span>
-  </label>`;
+  </label>
+  ${privacyNoteHtml()}`;
 }
 
-export function renderAccountPanel({ account, guestHands = 0, savedHandCount = 0, hasPending = false, preferencesPending = false } = {}) {
+export function renderAccountPanel({ account, preferencesPending = false } = {}) {
   if (!account) return '';
-  const { user, status, saving, loadError, provider, authOpen, authBusy, authNotice } = account;
+  const { user, status, provider, authOpen, authBusy, authNotice } = account;
   if (status === 'loading') return '<p class="account-note" role="status">Loading your profile…</p>';
-  if (status === 'unavailable' || account.provider === 'guest') return '<p class="account-note">Guest mode · imports stay on this browser</p>';
+  if (status === 'unavailable' || account.provider === 'guest') return '<p class="account-note">Guest mode · settings and hands stay on this browser</p>';
   if (!user && provider === 'supabase') return `<div class="account-strip">
-    <span>Save your hands across devices</span>
+    <span>Sign in to sync your settings across devices. Hand histories always stay on this device.</span>
     <button type="button" class="button button-muted" data-command="account-signin" aria-expanded="${Boolean(authOpen)}">${authOpen ? 'Close' : 'Sign in'}</button>
     ${authOpen ? `<div class="account-signin-options">
       ${account.google ? `<button type="button" class="button button-muted" data-command="account-google" ${authBusy ? 'disabled' : ''}>Continue with Google</button>` : ''}
@@ -60,26 +62,24 @@ export function renderAccountPanel({ account, guestHands = 0, savedHandCount = 0
       ${authNotice ? `<p class="account-note" role="${authNotice.error ? 'alert' : 'status'}">${safe(authNotice.text)}</p>` : ''}
     </div>` : ''}
   </div>`;
-  if (!user) return `<div class="account-strip"><span>Save your hands across devices</span><a class="button button-muted" href="${accountLink('signin')}" target="_top">Sign in with ChatGPT</a></div>`;
+  if (!user) return `<div class="account-strip"><span>Sign in to sync your settings across devices. Hand histories always stay on this device.</span><a class="button button-muted" href="${accountLink('signin')}" target="_top">Sign in with ChatGPT</a></div>`;
   return `<div class="account-strip">
     <div>
       <strong>${safe(user.name || 'Your account')}</strong>
-      <p class="account-note" role="status">${loadError ? 'Your saved hands could not load.' : saving ? 'Saving to your account…' : hasPending ? 'Some imports still need to be saved.' : preferencesPending ? 'Some setup choices still need to be saved.' : savedHandCount ? 'Hand history saved to your account' : provider === 'supabase' ? 'Signed in' : 'Signed in with ChatGPT'}</p>
+      <p class="account-note" role="status">${preferencesPending ? 'Some setup choices still need to be saved.' : `${provider === 'supabase' ? 'Signed in' : 'Signed in with ChatGPT'} · hand histories stay on this device`}</p>
       ${authNotice?.error ? `<p class="account-note" role="alert">${safe(authNotice.text)}</p>` : ''}
     </div>
     <div class="setup-actions">
-      ${loadError ? '<button type="button" class="button button-muted" data-command="retry-account-load">Try again</button>' : ''}
-      ${!loadError && guestHands ? `<button type="button" class="button button-muted" data-command="save-guest-hands" ${saving || hasPending ? 'disabled' : ''}>Save ${guestHands} browser hand${guestHands === 1 ? '' : 's'}</button>` : ''}
-      ${!saving && (hasPending || preferencesPending) ? '<button type="button" class="button button-muted" data-command="retry-account-save">Retry saving</button>' : ''}
-      ${saving ? '' : provider === 'supabase' ? `<button type="button" class="button button-ghost" data-command="account-signout" ${hasPending || authBusy ? 'disabled' : ''}>Sign out</button>` : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
+      ${preferencesPending ? '<button type="button" class="button button-muted" data-command="retry-account-save">Retry saving</button>' : ''}
+      ${provider === 'supabase' ? `<button type="button" class="button button-ghost" data-command="account-signout" ${authBusy ? 'disabled' : ''}>Sign out</button>` : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
     </div>
   </div>`;
 }
 
-export function renderOnboarding({ stage, preferences, account, guestHands, hasPending, preferencesPending, hands, activeGuide, heroName, importing, notice }) {
+export function renderOnboarding({ stage, preferences, account, preferencesPending, hands, activeGuide, heroName, importing, notice }) {
   const count = hands.length;
   const level = SKILL_LEVELS.find((item) => item.id === preferences.skillLevel);
-  const accountPanel = renderAccountPanel({ account, guestHands, savedHandCount: count, hasPending, preferencesPending });
+  const accountPanel = renderAccountPanel({ account, preferencesPending });
   const practice = '<button type="button" class="button button-ghost" data-command="onboarding-practice">Practice first</button>';
   if (stage === 'level') {
     return `<section class="panel setup-panel" aria-labelledby="setup-heading">

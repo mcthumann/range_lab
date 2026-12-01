@@ -27,13 +27,15 @@
  * - Touch-first delegation: All controls use standard `click`/`input`/`change` delegation with
  *   `touch-action: manipulation` and `focus({ preventScroll: true })` so iOS Safari / WKWebView
  *   never triggers double-tap zoom or unexpected viewport scroll jumps.
- * - Offline & WebView safe: Guest training and imports can use `localStorage`. The hosted
- *   account API adds private cloud storage for signed-in hand imports and setup choices.
+ * - Offline & WebView safe: training data and imported hand histories live in `localStorage`
+ *   only. Imported hands are never sent to any server (see `src/privacy.js`).
  */
+// First import: installs the page's privacy policy before any other module runs.
+import './privacy.js';
 import {
   MAX_PLAYERS, MIN_PLAYERS, createSpot, getSpots, legalActions, positionsFor, preflopCommitted, registerSpot, updateSpot,
 } from './game.js';
-import { betSizeBounds, calculateStrategy, createCoachingProvider, createDatasetProvider, evaluateCustomSizing, leadingAction, sizeGrade, sizingGuide, actionTone } from './strategy.js';
+import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustomSizing, leadingAction, sizeGrade, sizingGuide, actionTone } from './strategy.js';
 import { createRealSolver, workerRunner, SOLVER_SOURCE } from './real-solver.js';
 import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, strategyStudyContent, titleCase } from './ui.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
@@ -107,7 +109,7 @@ function readSettings() {
 function saveSettings() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, coachEndpoint: S.coachEndpoint, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode, dealMode: S.dealMode, reviewEvery: S.reviewEvery,
+      players: S.players, stackDepth: S.stackDepth, profiles: S.profiles, speed: S.speed, showSeatTags: S.showSeatTags, fourColorDeck: S.fourColorDeck, exploitMode: S.exploitMode, dealMode: S.dealMode, reviewEvery: S.reviewEvery,
       ...S.questions,
     }));
   } catch { /* storage unavailable */ }
@@ -116,12 +118,11 @@ function saveSettings() {
 const saved = readSettings();
 const storedHands = readStoredJson(STORAGE_HANDS_KEY, []);
 const oldSampleHands = storedHands.filter(isSampleHand);
-const guestHands = storedHands.filter((hand) => !isSampleHand(hand));
-const guestFiles = readStoredJson(STORAGE_FILES_KEY, []).filter((file) => file.source !== 'sample'
+// Imported hands are kept only in this browser, signed in or not. They are never uploaded.
+const localHands = storedHands.filter((hand) => !isSampleHand(hand));
+const localFiles = readStoredJson(STORAGE_FILES_KEY, []).filter((file) => file.source !== 'sample'
   && !(oldSampleHands.length && file.name === 'sample-6max-session.txt'));
 const accountClient = createAccountClient();
-const pendingHands = new Map();
-const pendingFiles = new Map();
 let pendingPreferences = {};
 let savingPreferences = false;
 const S = {
@@ -195,20 +196,19 @@ const S = {
   hudStreak: 0,
   solver: null,
   solverName: '',
-  coachEndpoint: typeof saved.coachEndpoint === 'string' ? saved.coachEndpoint : '',
   coach: null,
   coachStatus: 'idle',
   coachRequest: 0,
   settingsOpen: false,
   settingsNote: '',
   // Player Profile room (hand-history leak finder, built by the Antigravity workstream).
-  profileHands: [...guestHands],
+  profileHands: [...localHands],
   sampleHands: oldSampleHands,
   trainingHands: readStoredJson(STORAGE_TRAINING_HANDS_KEY, []),
-  profileFiles: [...guestFiles],
+  profileFiles: [...localFiles],
   account: {
     provider: accountClient.provider, email: accountClient.email, google: accountClient.google,
-    status: 'loading', user: null, loadError: false, saving: false, browserHands: guestHands.length,
+    status: 'loading', user: null,
     authOpen: false,
     authBusy: false, authNotice: null, emailAddress: '',
   },
@@ -226,7 +226,7 @@ const S = {
   profileAiTask: null,
   profileAiNotice: null,
 };
-if (S.coachEndpoint) { try { S.coach = createCoachingProvider(S.coachEndpoint); } catch { S.coach = null; } }
+// Imported hands must never leave the device, so no remote coaching endpoint is used.
 
 const root = () => document.getElementById('app-root');
 const handKey = (hand) => `${hand.site}:${hand.id}`;
@@ -237,9 +237,6 @@ function setupView() {
   return {
     account: S.account,
     preferences: S.preferences,
-    guestHands: S.account.browserHands,
-    savedHandCount: S.profileHands.length,
-    hasPending: pendingHands.size > 0 || pendingFiles.size > 0,
     preferencesPending: Object.keys(pendingPreferences).length > 0 && !savingPreferences,
   };
 }
@@ -303,21 +300,6 @@ function setPreferences(changes) {
   void syncPreferences();
 }
 
-async function loadSavedHands() {
-  S.account.status = 'loading';
-  refreshProfile();
-  try {
-    const { hands, files } = await accountClient.loadHands();
-    S.profileHands = hands;
-    S.profileFiles = files;
-    S.account.loadError = false;
-  } catch {
-    S.account.loadError = true;
-  } finally {
-    S.account.status = 'ready';
-  }
-}
-
 async function initializeAccount(room) {
   const search = new URLSearchParams(window.location.search);
   const authReturn = S.account.provider === 'supabase' && ['code', 'error', 'error_code'].some((name) => search.has(name));
@@ -331,25 +313,20 @@ async function initializeAccount(room) {
     }
     if (user) {
       S.preferences = preferences ?? {};
-      S.profileHands = [];
-      S.profileFiles = [];
-      S.sampleHands = [];
-      S.heroFilter = '';
       S.trainingHands = readStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), []);
       S.drillHistory = readStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []);
       S.mistakeBank = readStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), []);
       S.profileAiSaved = readStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
-      await loadSavedHands();
     }
   } catch {
     S.account.status = 'unavailable';
   }
 
   if (S.mode !== 'profile') return;
-  if (!S.account.loadError && (!S.profileHands.length || S.preferences.skillLevel) && !S.preferences.onboardingCompleted
+  if ((!S.profileHands.length || S.preferences.skillLevel) && !S.preferences.onboardingCompleted
     && (S.account.user || !readStoredJson(STORAGE_PRACTICE_FIRST, false))) {
     S.onboardingStage = S.preferences.skillLevel ? 'source' : 'level';
-  } else if (!room && !S.account.loadError) {
+  } else if (!room) {
     return setRoom('preflop', { initial: true });
   }
   refreshProfile();
@@ -371,73 +348,10 @@ function finishOnboarding(practice = false) {
   renderSetup('#profile-drill-heading');
 }
 
-async function syncCloudImports() {
-  if (S.account.saving || S.account.loadError || (!pendingHands.size && !pendingFiles.size)) return;
-  S.account.saving = true;
-  refreshProfile();
-  try {
-    await accountClient.saveHands([...pendingHands.values()], [...pendingFiles.values()]);
-    pendingHands.clear();
-    pendingFiles.clear();
-    if (S.account.browserImport) {
-      S.account.browserHands = 0;
-      S.account.browserImport = false;
-    }
-    if (S.uploadNotice?.type === 'save-error') S.uploadNotice = null;
-  } catch {
-    S.uploadNotice = { type: 'save-error', text: 'Some hands could not be saved to your account. Retry before leaving this page.' };
-  } finally {
-    S.account.saving = false;
-    refreshProfile();
-  }
-}
-
-function importBrowserHands() {
-  if (S.account.saving || S.importing || S.account.loadError || !S.account.browserHands || pendingHands.size || pendingFiles.size) return;
-  const records = new Map(S.profileHands.map((hand) => [handKey(hand), hand]));
-  for (const hand of guestHands) {
-    const key = handKey(hand);
-    if (records.has(key) && (records.get(key).importVersion ?? 0) >= (hand.importVersion ?? 0)) continue;
-    records.set(key, hand);
-    pendingHands.set(key, hand);
-  }
-  const files = new Map(S.profileFiles.map((file) => [importFileKey(file), file]));
-  for (const file of guestFiles) {
-    const key = importFileKey(file);
-    if (files.has(key)) continue;
-    files.set(key, file);
-    pendingFiles.set(key, file);
-  }
-  S.profileHands = [...records.values()];
-  S.profileFiles = [...files.values()];
-  S.account.browserImport = pendingHands.size > 0 || pendingFiles.size > 0;
-  if (S.account.browserImport) return syncCloudImports();
-  S.account.browserHands = 0;
-  refreshProfile();
-}
-
 async function clearImportedHands() {
-  if (S.importing || S.account.saving || S.account.loadError) return;
-  if (S.account.user) {
-    if (!window.confirm('Remove all hand histories saved to your account?')) return;
-    S.account.saving = true;
-    refreshProfile();
-    try {
-      await accountClient.clearHands();
-      pendingHands.clear();
-      pendingFiles.clear();
-      S.account.browserImport = false;
-    } catch {
-      S.uploadNotice = { type: 'error', text: 'Could not clear your saved hands. Try again.' };
-      return;
-    } finally {
-      S.account.saving = false;
-      refreshProfile();
-    }
-  } else {
-    writeStoredJson(STORAGE_HANDS_KEY, []);
-    writeStoredJson(STORAGE_FILES_KEY, []);
-  }
+  if (S.importing) return;
+  writeStoredJson(STORAGE_HANDS_KEY, []);
+  writeStoredJson(STORAGE_FILES_KEY, []);
   S.profileHands = [];
   S.profileFiles = [];
   S.sampleHands = [];
@@ -2144,7 +2058,7 @@ function workspace() {
       hands: S.profileHands,
       activeGuide: S.activeSiteGuide,
       heroName: S.heroFilter,
-      importing: S.importing || S.account.saving,
+      importing: S.importing,
       notice: S.uploadNotice,
     });
     const sampleLoaded = !S.profileHands.length && S.sampleHands.length > 0;
@@ -2236,9 +2150,6 @@ function settingsDialog() {
               <button type="button" class="btn btn-ghost" data-command="load-example">Load example</button>
               ${S.solver ? '<button type="button" class="btn btn-ghost" data-command="clear-solver">Reset</button>' : ''}
             </div>
-          </fieldset>
-          <fieldset class="explorer-fields"><legend>Coaching endpoint</legend>
-            <div class="settings-row"><label class="explorer-field settings-grow"><input type="url" placeholder="https://your-server.example/coach" value="${safe(S.coachEndpoint)}" data-coach-endpoint aria-label="Coaching endpoint URL"></label><button type="button" class="btn btn-ghost" data-command="save-coach">Save</button></div>
           </fieldset>
           <p class="settings-copy">GNU AGPL v3 · Built on <a href="https://github.com/b-inary/postflop-solver" target="_blank" rel="noopener">postflop-solver</a> · <a href="${SOURCE_CODE_URL}" download>Source</a></p>
         </div>
@@ -2608,14 +2519,12 @@ function onClick(event) {
       if (S.basicsCourse.phase === 'complete' && !S.preferences.basicsCompleted) setPreferences({ basicsCompleted: true });
       return renderSetup(cmd === 'basics-answer' ? '[data-command="basics-next"]' : '#basics-course-title');
     }
-    case 'save-guest-hands': return importBrowserHands();
     case 'account-signin':
       S.account.authOpen = !S.account.authOpen;
       return renderSetup(S.account.authOpen ? '#account-email, [data-command="account-google"]' : '[data-command="account-signin"]');
     case 'account-google': return standaloneAuth('google');
     case 'account-signout': return standaloneAuth('signout');
-    case 'retry-account-load': return loadSavedHands().then(refreshProfile);
-    case 'retry-account-save': return Promise.all([syncCloudImports(), syncPreferences()]).then(refreshProfile);
+    case 'retry-account-save': return syncPreferences().then(refreshProfile);
     case 'next-spot': S.activePatternId = null; startHand(); break;
     case 'next-pattern':
       S.learnNodeId = getNextPatternId(S.activePatternId || S.learnNodeId || 'pf-rfi');
@@ -2710,16 +2619,6 @@ function onClick(event) {
       render({ animate: false });
       break;
     case 'generate-profile-ai': requestProfileAi(); break;
-    case 'profile-ai-settings': {
-      S.settingsOpen = true;
-      S.settingsNote = '';
-      render({ animate: false });
-      const endpoint = document.querySelector('[data-coach-endpoint]');
-      const advanced = endpoint?.closest('details');
-      if (advanced) advanced.open = true;
-      endpoint?.focus();
-      break;
-    }
     case 'cancel-profile-ai':
       S.profileAiTask?.controller.abort();
       S.profileAiTask = null;
@@ -2733,18 +2632,6 @@ function onClick(event) {
       if (S.realSpot) compute(S.realSpot, 'Switched to the training estimate');
       render();
       break;
-    case 'save-coach': {
-      const url = document.querySelector('[data-coach-endpoint]')?.value.trim() ?? '';
-      try {
-        S.coach = url ? createCoachingProvider(url) : null;
-        S.coachEndpoint = url;
-        S.settingsNote = url ? 'Coaching endpoint saved.' : 'Coaching endpoint removed.';
-        saveSettings();
-        requestCoaching();
-      } catch (error) { S.settingsNote = error.message; }
-      render({ animate: false });
-      break;
-    }
     default: break;
   }
 }
@@ -2858,7 +2745,7 @@ function profileSummaryEvidence() {
 }
 
 function profileAiSource() {
-  if (S.coachEndpoint) return 'endpoint';
+  // On-device only: the summary is built from imported hands, which never leave this browser.
   return typeof globalThis.LanguageModel?.create === 'function' ? 'on-device' : null;
 }
 
@@ -2883,11 +2770,9 @@ async function requestProfileAi() {
   S.profileAiTask = task;
   S.profileAiNotice = null;
   const refresh = () => { if (S.mode === 'profile') render({ animate: false }); };
-  const timeout = provider === 'endpoint' ? setTimeout(() => controller.abort(new Error('The coaching endpoint timed out.')), 20000) : null;
   refresh();
   try {
     const text = await generateProfileSummary(evidence, {
-      endpoint: S.coachEndpoint,
       signal: controller.signal,
       onDownload(loaded) {
         const percent = Math.round(loaded * 100);
@@ -2901,11 +2786,9 @@ async function requestProfileAi() {
     writeStoredJson(localProfileKey(STORAGE_PROFILE_AI), S.profileAiSaved);
   } catch (error) {
     if (S.profileAiTask === task) {
-      if (provider === 'endpoint') S.profileAiNotice = { key, text: 'The coaching endpoint could not generate a summary.' };
-      else S.profileAiNotice = { key, text: 'On-device AI could not generate a summary. You can connect a coaching endpoint in Settings.' };
+      S.profileAiNotice = { key, text: 'On-device AI could not generate a summary.' };
     }
   } finally {
-    clearTimeout(timeout);
     if (S.profileAiTask === task) {
       S.profileAiTask = null;
       refresh();
@@ -2951,12 +2834,10 @@ function ingestHandHistoryFiles(entries) {
       if (index === undefined) {
         positions.set(key, S.profileHands.length);
         S.profileHands.push(record);
-        if (S.account.user) pendingHands.set(key, record);
         added += 1;
       } else if (S.profileHands[index].importVersion !== HAND_HISTORY_IMPORT_VERSION
         || S.profileHands[index].heroName !== hand.heroName) {
         S.profileHands[index] = record;
-        if (S.account.user) pendingHands.set(key, record);
         updated += 1;
       }
     }
@@ -2964,7 +2845,6 @@ function ingestHandHistoryFiles(entries) {
       const file = { name, count, site };
       const key = importFileKey(file);
       files.set(key, file);
-      if (S.account.user) pendingFiles.set(key, file);
     }
     if (recognized.size) recognizedFiles += 1;
     if (parsed.needsHero) {
@@ -2982,7 +2862,7 @@ function ingestHandHistoryFiles(entries) {
   }
 
   S.profileFiles = [...files.values()];
-  const saved = S.account.user || (writeStoredJson(STORAGE_HANDS_KEY, S.profileHands) && writeStoredJson(STORAGE_FILES_KEY, S.profileFiles));
+  const saved = writeStoredJson(STORAGE_HANDS_KEY, S.profileHands) && writeStoredJson(STORAGE_FILES_KEY, S.profileFiles);
   S.sampleHands = [];
   S.profilePracticeNotice = '';
   S.importOpen = needsHero;
@@ -2999,7 +2879,7 @@ function ingestHandHistoryFiles(entries) {
 
 async function handleFileListUpload(fileList) {
   const files = [...(fileList || [])];
-  if (!files.length || S.importing || S.account.saving || S.account.loadError || S.account.status === 'loading') return;
+  if (!files.length || S.importing) return;
   S.importing = true;
   S.uploadNotice = null;
   render({ animate: false });
@@ -3012,7 +2892,6 @@ async function handleFileListUpload(fileList) {
       readError: result.status === 'rejected',
     }));
     imported = ingestHandHistoryFiles(entries);
-    if (imported && S.account.user) await syncCloudImports();
   } catch {
     S.uploadNotice = { type: 'error', text: 'Could not complete this upload.' };
   } finally {

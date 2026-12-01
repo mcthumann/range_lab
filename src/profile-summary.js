@@ -117,7 +117,7 @@ export async function generateProfileSummary(evidence, {
   } else {
     const availability = await model?.availability(language);
     if (!availability || availability === 'unavailable') {
-      throw new Error('On-device AI is unavailable here. You can connect a coaching endpoint in Settings.');
+      throw new Error('On-device AI is unavailable here.');
     }
     const session = await model.create({
       ...language, signal,

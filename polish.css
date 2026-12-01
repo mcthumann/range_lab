@@ -2056,3 +2056,33 @@ html, body {
 .insight-more[open] > summary::before { transform: rotate(90deg); }
 .insight-more-body { display: grid; gap: 8px; padding-top: 6px; }
 .insight-more-body p { font-size: 14px; color: var(--muted, #c9c3e6); }
+
+/* ---------- Hand-history privacy note (src/privacy.js) ---------- */
+.privacy-note {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: rgba(73, 164, 120, 0.06);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  text-align: left;
+}
+.privacy-note > summary {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.privacy-note > summary::-webkit-details-marker { display: none; }
+.privacy-note > summary:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; border-radius: var(--radius-md); }
+.privacy-note strong { color: var(--text); font-weight: 600; }
+.privacy-lock { flex: none; margin-top: 2px; color: var(--positive); }
+.privacy-more { color: var(--accent-bright); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.privacy-note[open] .privacy-more { display: none; }
+.privacy-check { padding: 0 12px 12px 36px; }
+.privacy-check ol { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 6px; }
+.privacy-check p { margin: 0; }
+.privacy-check code { font-size: 12px; color: var(--text); background: var(--bg-elevated); padding: 1px 4px; border-radius: 4px; }
