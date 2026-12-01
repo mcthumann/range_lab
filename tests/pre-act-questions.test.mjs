@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { newHand, advance, applyHeroAction, heroToAct, toSpot } from '../src/simulation.js';
 import {
   QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, equityBucket, equityPrice, headsUpOpponent,
-  rangeDistance, renderAsk, renderReview,
+  rangeDistance, renderAsk, renderRangeFeedback, renderReview,
 } from '../src/pre-act-questions.js';
 
 // Collects heads-up hero decisions from passive hands (call or check every time).
@@ -209,8 +209,15 @@ test('range answer review names the action and the hand classes the wider choice
   };
   const missed = renderReview([question]);
   assert.match(missed, /After BTN’s turn call, the simulator discounts hands such as T8o and J9o/);
+  const immediate = renderRangeFeedback(question);
+  assert.match(immediate, /Correct range A/);
+  assert.match(immediate, /Missed/);
+  assert.match(immediate, /After BTN’s turn call/);
+  assert.match(immediate, /uses its own estimate of the opponent’s range/);
+  assert.match(immediate, /data-command="continue-preact"/);
   const right = renderReview([{ ...question, answerId: 'A' }]);
   assert.match(right, /the modeled range still includes hands such as QJs and KQs/);
+  assert.match(renderRangeFeedback({ ...question, type: 'perceivedQuestions', answerId: 'A' }), /uses its own estimate of your range/);
 });
 
 test('equity answer review distinguishes a closing call from a turn call with betting left', () => {
@@ -272,7 +279,7 @@ test('the action trail shows every street as tiles, with runs of folds collapsed
     { street: 'flop', type: 'deal', label: 'Flop', cards: ['As', '7d', '2c'] },
   ], '3 BB to call');
   assert.match(html, /at-street">Pre</);
-  assert.match(html, /title="UTG, HJ fold"><i>2×<\/i>/);
+  assert.match(html, /title="UTG, HJ fold"><b class="ls-fold-label">2 folds<\/b>/);
   assert.match(html, /ls-tile is-bet[^>]*><i>CO<\/i><b>↑<small>2\.5/);
   assert.match(html, /<i>YOU<\/i><b>=<small>1\.5/);
   assert.match(html, /at-street">Flop<\/span><span class="at-cards">/);

@@ -124,7 +124,8 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
   const share = kindShares(result.actions ?? [best]).get(kindKey(best.id)) ?? best.frequency;
   const clear = share >= 90 ? 'a clear' : share >= 60 ? 'mostly a' : 'a close';
   const hand = `${handPhrase(spot)} ${situation(spot, opp)}`;
-  add(conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}, even though the equity is just short of the price.` : `${hand} is ${clear} ${NOUN[kind]}.`, 1, 'what');
+  add(conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}, while the available equity estimate ${kind === 'call' ? 'falls below' : 'is above'} the break-even price.`
+    : `${hand} is ${clear} ${NOUN[kind]}.`, 1, 'what');
 
   // Where you stand against their range (the bar under the text shows the same split).
   if (read) {
@@ -157,43 +158,33 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
   // Bets: a semi-bluff, thin value, or a bluff that needs folds.
   const exact = Boolean(result?.exact);
   if (AGGRESSIVE.has(kind)) {
-    const draw = (spot.board ?? []).length >= 3 && handKind(spot.heroCards ?? [], spot.board) === 'draws';
-    const small = (result.actions ?? []).find((a) => a.id === 'bet-small');
-    const large = (result.actions ?? []).find((a) => a.id === 'bet-large');
+    const draw = ['flop', 'turn'].includes(spot.street) && handKind(spot.heroCards ?? [], spot.board) === 'draws';
     if (draw) add('A bet with this draw wins the pot when they fold and can still improve when called (a semi-bluff).', 30, 'semi');
-    else if (exact && read && read.ahead.share >= 0.5 && small && large && best.id === 'bet-small' && small.ev > large.ev) {
-      add('Thin value: a small bet still gets called by enough worse hands, while a big one would fold most of them.', 50, 'thin-value');
+    if (spot.street === 'river') {
+      add(best.pro, 82, 'river');
+      add(best.con, 49, 'river-risk');
+      if (!(spot.toCall > 0) && exact && result.solverMeta?.equity <= 10 && best.size > 0) {
+        const need = Math.round(100 * best.size / (spot.pot + best.size));
+        add(`A pure bluff of this size needs ${need}% folds to break even if the hand always loses when called and has no showdown value.`, 46, 'bluff-price');
+      }
     }
-    if (spot.street === 'river' && !(spot.toCall > 0) && exact && Number.isFinite(result.solverMeta?.equity) && result.solverMeta.equity <= 15 && best.size > 0) {
-      const need = Math.round((best.size / ((spot.pot ?? 0) + best.size)) * 100);
-      const bet = best.id === 'all-in' ? 'going all-in' : `a ${sizeName(best, spot)} bet`;
-      add(`Pure bluff: you almost never win at showdown, and ${bet} only has to make them fold ${need}% of the time to break even (${BB(best.size)} to win ${BB(spot.pot)}).`, 62, 'bluff');
-    }
+  } else if (spot.street === 'river' && kind === 'call') {
+    add(best.pro, 52, 'river');
+  } else if (result?.solverMeta?.rangeCheckOnly && kind === 'check') {
+    add(best.pro, 85, 'range-check');
   } else if (kind === 'check' && read && read.behind.share >= 0.4) {
     add('Much of their range beats you, so checking keeps the pot small on the way to showdown (pot control).', 22, 'control');
   }
 
-  // A real mix: the two most-played kinds of play are worth the same.
-  if (exact && !result.exploitActive) {
-    const byKind = new Map();
-    for (const a of result.actions ?? []) {
-      const k = kindKey(a.id);
-      const prev = byKind.get(k);
-      if (!prev || a.frequency > prev.frequency) byKind.set(k, { ...a, share: (prev?.share ?? 0) + a.frequency });
-      else prev.share += a.frequency;
+  // The chart carries the percentages. Here we explain why a rare action can
+  // have the same displayed EV, even in a very uneven mix.
+  if (spot.street !== 'preflop' && !result.exploitActive) {
+    const tolerance = Math.max(0.025, (spot.pot ?? 0) * 0.005);
+    const near = (result.actions ?? []).find((action) => action.id !== best.id && action.frequency > 0
+      && !action.offTree && Math.abs(action.ev - best.ev) <= tolerance);
+    if (near) {
+      add(`${cap(gerund(best, spot))} and ${gerund(near, spot)} have nearly equal EV here. The mix accounts for the rest of the range, and either action is defensible with this hand.`, 45, 'mix');
     }
-    const played = [...byKind.values()].filter((a) => a.share >= 10).sort((a, b) => b.share - a.share);
-    if (played.length >= 2 && Math.abs(played[0].ev - played[1].ev) <= Math.max(0.15, (spot.pot ?? 0) * 0.01)) {
-      const [x, y] = played;
-      add(`${cap(gerundFor(x.id, spot))} and ${gerundFor(y.id, spot)} are worth the same here (${BB(x.ev)} and ${BB(y.ev)}), so the solver mixes them and either is fine.`, accepted ? 72 : 45, 'mix');
-    }
-  }
-  // The split between sizes, or the other play in the mix.
-  const second = [...(result.actions ?? [])].sort((a, b) => b.frequency - a.frequency).find((a) => a.id !== best.id);
-  if (second && best.frequency < 90 && second.frequency >= 10 && !pool.some((x) => x.tag === 'mix')) {
-    add(kindKey(second.id) === kindKey(best.id)
-      ? `The ${NOUN[kind]} is split between sizes: ${sizeName(best, spot)} ${Math.round(best.frequency)}% of the time and ${sizeName(second, spot)} ${Math.round(second.frequency)}%.`
-      : `It is a mix: ${gerund(second, spot)} ${Math.round(second.frequency)}% of the time is fine too.`, 12, 'split');
   }
 
   // A board card that decides it (a tested comparison from the strategy engine).
@@ -257,9 +248,9 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
 function whyNot(alt, best, ctx) {
   const { result, spot } = ctx;
   const { text, specific } = whyNotText(alt, best, ctx);
-  const top = (result?.actions ?? []).reduce((m, a) => (!m || a.ev > m.ev ? a : m), null);
+  const top = (result?.actions ?? []).filter((a) => !a.offTree && !a.evModel).reduce((m, a) => (!m || a.ev > m.ev ? a : m), null);
   const real = (result?.actions ?? []).some((a) => a.id !== 'all-in' && Math.abs(a.ev) > 0.001);
-  if (!real || !top || !Number.isFinite(alt.ev) || top.id === alt.id) return { text, specific };
+  if (!real || !top || alt.offTree || alt.evModel || !Number.isFinite(alt.ev) || top.id === alt.id) return { text, specific };
   const lost = Math.round((top.ev - alt.ev) * 100) / 100;
   if (lost < 0.05) return { text, specific };
   const cost = `${cap(gerund(alt, spot))} is worth ${BB(alt.ev)} against ${BB(top.ev)} for ${gerund(top, spot)}.`;
@@ -280,6 +271,9 @@ function whyNotText(alt, best, { spot, read, nums }) {
     return yes('Limping lets the blinds see a cheap flop; raising first in wins the blinds when everyone folds and takes the initiative when someone calls.');
   }
   const { need, equity } = nums;
+  if (alt.offTree) return yes(alt.con);
+  if (spot.street === 'river' && AGGRESSIVE.has(b) && a === 'check') return no('');
+  if (spot.street === 'river' && AGGRESSIVE.has(a)) return no(alt.con);
   if (AGGRESSIVE.has(a) && AGGRESSIVE.has(b)) return no(`${name} is close; the strategy prefers ${gerund(best, spot)} here.`);
   if (AGGRESSIVE.has(a)) {
     return read && read.behind.share >= 0.15 && behind
@@ -324,7 +318,7 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   const accepted = Boolean(other && (tone ? tone !== 'miss' : other.frequency >= 10));
   const sized = mine && !other && mine.id !== best.id && tone === 'miss' ? mine : null;
   let pool = reasonPool(best, ctx, { reasoning: full ? reasoning : null, other, accepted, sized, tone });
-  if (!full) pool = pool.filter((x) => ['what', 'read', 'price', 'thin', 'whynot', 'cost', 'size', 'open', 'pre'].includes(x.tag));
+  if (!full) pool = pool.filter((x) => ['what', 'read', 'price', 'thin', 'whynot', 'cost', 'size', 'open', 'pre', 'river', 'range-check', 'mix'].includes(x.tag));
   if (tone === 'miss') for (const x of pool) if (['split', 'mix', 'also'].includes(x.tag)) x.weight = Math.min(x.weight, 3);
   const ranked = [...pool].sort((x, y) => y.weight - x.weight);
   const key = ranked[0];

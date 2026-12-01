@@ -2,9 +2,10 @@
 // last decision stood up against it.
 //
 // Estimate the simulated player's range by weighting each live combo by the likelihood of its
-// observed actions under villainDecision(), using sampled policy runs and a uniform deal prior.
+// observed actions under villainDecision(), starting from a uniform deal prior. Charted actions
+// have exact training-model likelihoods. Other actions use deterministic, stratified samples.
 import { DECK, RANGE_HANDS } from './game.js';
-import { createRng, decisionKind, decisionRaiseAmount, evaluateHand, handName, postflopStrength, villainDecision } from './simulation.js';
+import { chartedVillainActions, createRng, decisionKind, decisionRaiseAmount, evaluateHand, handName, postflopStrength, villainDecision } from './simulation.js';
 import { canonicalHand } from './preflop-gto.js';
 
 const SAMPLES = 24;
@@ -34,22 +35,23 @@ function replaySamples(count, seed) {
 }
 
 /** Share of sampled policy runs that match the action and, for a wager, its size. */
-function actionShare(d, cards, samples) {
+function actionShare(d, cards, samples, matchChartSizes) {
   let draws;
   let index;
   const hand = {
     rng: () => draws[index++] ?? 0.5, street: d.street, players: d.players, positions: d.positions, currentBet: d.currentBet, raises: d.raises,
-    limpers: d.limpers, preflopAggressor: d.preflopAggressor, aggressor: d.aggressor, board: d.board, pot: d.pot, seats: [],
+    limpers: d.limpers, preflopAggressor: d.preflopAggressor, aggressor: d.aggressor, board: d.board, pot: d.pot, seats: [], stackDepth: d.stackDepth,
   };
   const seat = { position: d.position, profile: d.profile, committed: d.committed, stack: d.stack, cards };
+  const matches = (action, matchSize = true) => decisionKind(d, action) === d.kind
+    && (!matchSize || d.kind !== 'raise' || !Number.isFinite(d.amount) || Math.abs(decisionRaiseAmount(d, action) - d.amount) <= 0.005);
+  const chart = chartedVillainActions(hand, seat);
+  if (chart) return chart.reduce((sum, action) => sum + (matches(action, matchChartSizes) ? action.weight : 0), 0);
   const madeHand = d.street === 'preflop' ? null : postflopStrength(cards, d.board);
   let hits = 0;
   for (draws of samples) {
     index = 0;
-    const decision = villainDecision(hand, seat, madeHand);
-    if (decisionKind(d, decision) !== d.kind) continue;
-    if (d.kind === 'raise' && Number.isFinite(d.amount) && Math.abs(decisionRaiseAmount(d, decision) - d.amount) > 0.005) continue;
-    hits += 1;
+    if (matches(villainDecision(hand, seat, madeHand))) hits += 1;
   }
   return hits / samples.length;
 }
@@ -58,7 +60,7 @@ function actionShare(d, cards, samples) {
  * Range of `position` given its decisions (optionally only those before log index `before`).
  * `dead` holds the cards the hero can see. Returns [{ cards, weight }] with weight > 0.
  */
-export function lineRange(hand, position, { dead = [], before = Infinity, seed = 7, prior = null, skip = 0, samples = SAMPLES } = {}) {
+export function lineRange(hand, position, { dead = [], before = Infinity, seed = 7, prior = null, skip = 0, samples = SAMPLES, matchChartSizes = true } = {}) {
   // `prior` (a range already built from the first `skip` decisions) lets a caller extend a range
   // decision by decision instead of replaying the whole line every time.
   const decisions = (hand.decisions ?? []).filter((d) => d.position === position && d.logIndex < before).slice(skip);
@@ -70,7 +72,7 @@ export function lineRange(hand, position, { dead = [], before = Infinity, seed =
     let weight = w0;
     for (const [index, d] of decisions.entries()) {
       if (d.board.some((c) => cards.includes(c))) { weight = 0; break; }
-      weight *= actionShare(d, cards, trials[index]);
+      weight *= actionShare(d, cards, trials[index], matchChartSizes);
       if (weight === 0) break;
     }
     if (weight > 0) out.push({ cards, weight });
@@ -117,6 +119,12 @@ export function classWeights(range, dead = []) {
   }
   const perClass = (key) => live.get(key) || 1;
   return new Map([...sum].map(([key, w]) => [key, Math.min(1, w / perClass(key))]));
+}
+
+/** Complete chart for a replayed line, including classes with no remaining model weight. */
+export function lineClassWeights(range, dead = []) {
+  const weights = classWeights(range, dead);
+  return Object.fromEntries(RANGE_HANDS.map((hand) => [hand, weights.get(hand) ?? 0]));
 }
 
 const CATEGORY_LABELS = ['Air', 'One pair', 'Two pair', 'Trips', 'Straight', 'Flush', 'Full house', 'Quads', 'Straight flush'];
@@ -216,38 +224,38 @@ export function narrowSpotRanges(spot, hand) {
   if (!spot || !hand || spot.street === 'preflop' || (spot.board?.length ?? 0) < 3) return spot;
   const dead = spot.board;
   let heroRangeWeights = spot.heroRangeWeights ?? {};
+  let heroRangeRetainedHand = spot.heroRangeRetainedHand;
   let opponentRangeWeights = spot.opponentRangeWeights ?? {};
   let narrowed = false;
 
   const vPrior = (hand.decisions ?? []).filter((d) => d.position === spot.opponentPosition && d.street !== spot.street);
   if (vPrior.length && !Object.keys(opponentRangeWeights).length) {
-    const vRange = lineRange({ decisions: vPrior }, spot.opponentPosition, { dead, samples: 12 });
+    // The start-of-street model is range-vs-range. The solver applies private
+    // card removal for each possible hero hand instead of baking in one combo.
+    const vRange = lineRange({ decisions: vPrior }, spot.opponentPosition, { dead });
     const vTotal = vRange.reduce((s, x) => s + x.weight, 0);
     if (vTotal >= 3) {
-      const vMap = classWeights(vRange, dead);
-      const floor = (spot.toCall ?? 0) > 0 ? 0.02 : 0;
-      opponentRangeWeights = Object.fromEntries(RANGE_HANDS.map((h) => {
-        const w = Math.round((vMap.get(h) ?? 0) * 100) / 100;
-        return [h, w > 0 ? Math.max(w, floor) : 0];
-      }));
+      opponentRangeWeights = lineClassWeights(vRange, dead);
       narrowed = true;
     }
   }
 
   const hPrior = (hand.heroLine ?? []).filter((d) => d.street !== spot.street);
   if (hPrior.length && !Object.keys(heroRangeWeights).length) {
-    const hRange = lineRange({ decisions: hPrior }, spot.heroPosition, { dead, samples: 12 });
+    // A player can choose sizing outside the chart. Their first-in or defense
+    // action still identifies a useful prior, without assuming the chart has that size.
+    const hRange = lineRange({ decisions: hPrior }, spot.heroPosition, { dead, matchChartSizes: false });
     const hTotal = hRange.reduce((s, x) => s + x.weight, 0);
     if (hTotal >= 3) {
-      const hMap = classWeights(hRange, dead);
+      heroRangeWeights = lineClassWeights(hRange, dead);
       const heroClass = spot.heroCards?.length === 2 ? canonicalHand(spot.heroCards) : null;
-      heroRangeWeights = Object.fromEntries(RANGE_HANDS.map((h) => {
-        const w = Math.round((hMap.get(h) ?? 0) * 100) / 100;
-        return [h, h === heroClass ? Math.max(w, 0.05) : w];
-      }));
+      if (heroClass && !heroRangeWeights[heroClass]) {
+        heroRangeWeights[heroClass] = 0.05;
+        heroRangeRetainedHand = heroClass;
+      }
       narrowed = true;
     }
   }
 
-  return narrowed ? { ...spot, heroRangeWeights, opponentRangeWeights, narrowedRanges: true } : spot;
+  return narrowed ? { ...spot, heroRangeWeights, heroRangeRetainedHand, opponentRangeWeights, narrowedRanges: true } : spot;
 }

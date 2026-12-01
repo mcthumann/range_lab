@@ -3351,6 +3351,53 @@ button.street-tab:disabled {
 }
 
 /* Hand Review / Notable Hands */
+.paste-history,
+.key-pots {
+  margin-block: 8px 12px;
+}
+
+.paste-history summary,
+.key-pots summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.paste-history form,
+.paste-history label {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.paste-history textarea {
+  padding: 8px;
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  resize: vertical;
+}
+
+.paste-history button {
+  justify-self: start;
+}
+
+.profile-hand-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+
+.mix-ev-note {
+  color: var(--text-muted);
+  font-size: .8rem;
+}
+
 .notable-hands-list {
   display: grid;
   gap: 8px;

@@ -12,7 +12,9 @@
 // To add a question type, write those four and append it to QUESTION_TYPES.
 import { DECK } from './game.js';
 import { chenScore, heroDecisionPrice, postflopStrength } from './simulation.js';
-import { classWeights, equityVsRange, lineRange } from './range-recap.js';
+import { equityVsRange, lineClassWeights, lineRange } from './range-recap.js';
+import { preflopOpeningRange } from './preflop-gto.js';
+import { rangeWeightBand, rangeWeightText } from './ranges.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const LETTERS = ['A', 'B', 'C'];
@@ -32,10 +34,13 @@ function cachedLine(hand, position, profile, dead) {
   const cache = (hand._pqLines ??= {});
   const key = `${position}|${profile ?? ''}`;
   const prev = cache[key];
+  const deadKey = dead.join('');
+  if (prev?.n === decisions.length && prev.deadKey === deadKey) return prev.range;
+  const matchChartSizes = !hand._pqPlayerView;
   const range = prev && prev.n <= decisions.length
-    ? lineRange(src, position, { dead, prior: prev.range, skip: prev.n })
-    : lineRange(src, position, { dead });
-  cache[key] = { n: decisions.length, range };
+    ? lineRange(src, position, { dead, prior: prev.range, skip: prev.n, matchChartSizes })
+    : lineRange(src, position, { dead, matchChartSizes });
+  cache[key] = { n: decisions.length, range, deadKey };
   return range;
 }
 const total = (range) => range.reduce((n, x) => n + x.weight, 0);
@@ -102,15 +107,17 @@ function loosen(range, all, factor) {
 
 const KIND_LABEL = { correct: 'Best match', tight: 'Narrower', loose: 'Wider' };
 
-/** The hero's only live opponent, when exactly one is left and they have made a decision. */
 /** The heads-up opponent and their range for the line so far (shared cache with the questions). */
 export function opponentLine(hand) {
   const villain = headsUpOpponent(hand);
   if (!villain) return null;
   const hero = hand.seats.find((s) => s.isHero);
-  return { villain, hero, range: cachedLine(hand, villain.position, null, [...hero.cards, ...(hand.board ?? [])]) };
+  const dead = [...hero.cards, ...(hand.board ?? [])];
+  const range = cachedLine(hand, villain.position, null, dead);
+  return { villain, hero, range, weights: lineClassWeights(range, dead) };
 }
 
+/** The hero's only live opponent, when exactly one is left and they have made a decision. */
 export function headsUpOpponent(hand) {
   const live = hand.seats.filter((s) => !s.isHero && !s.folded);
   if (live.length !== 1) return null;
@@ -164,10 +171,10 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
   }
   const options = chosen.map((c, i) => ({
     id: LETTERS[i], kind: c.kind, combos: Number(total(c.range).toPrecision(3)),
-    weights: Object.fromEntries(classWeights(c.range, deadList)),
+    weights: lineClassWeights(c.range, deadList),
   }));
   return options.map((option) => {
-    const examples = Object.entries(option.weights).map(([key, weight]) => {
+    const examples = Object.entries(option.weights).filter(([, weight]) => weight > 0).map(([key, weight]) => {
       const otherWeight = Math.max(...options.filter((other) => other !== option).map((other) => other.weights[key] ?? 0));
       return { key, difference: weight - otherWeight, weight };
     }).sort((a, b) => b.difference - a.difference || b.weight - a.weight).slice(0, 3).map(({ key }) => key);
@@ -176,8 +183,6 @@ export function rangeOptions(hand, position, { rng = Math.random, correct } = {}
 }
 
 function miniGrid(weights, { labels = true } = {}) {
-  // Shades are relative to the range's most likely hand class, so thin late-street ranges stay readable.
-  const top = Math.max(0.0001, ...Object.values(weights));
   // The standard 13×13 chart with the hand written in every square (AKs above the diagonal, AKo
   // below), like the analysis tab's range grid. `labels: false` draws a plain thumbnail.
   let cells = '';
@@ -186,8 +191,9 @@ function miniGrid(weights, { labels = true } = {}) {
       const a = GRID_RANKS[i];
       const b = GRID_RANKS[j];
       const key = i === j ? a + b : i < j ? `${a}${b}s` : `${b}${a}o`;
-      const w = (weights[key] ?? 0) / top;
-      cells += `<i class="${w > 0.01 ? 'is-in' : ''}" style="--w:${w.toFixed(2)}" title="${key}">${labels ? key : ''}</i>`;
+      const weight = weights[key] ?? 0;
+      const band = rangeWeightBand(weight);
+      cells += `<i class="${band ? 'is-in' : ''}" style="--w:${band / 4}" title="${key} · ${esc(rangeWeightText(weight, 'modeled'))} estimated weight">${labels ? key : ''}</i>`;
     }
   }
   return `<span class="pq-grid ${labels ? 'is-labeled' : 'is-thumb'}" aria-hidden="true">${cells}</span>`;
@@ -212,19 +218,20 @@ function extraRangeHands(reference, comparison) {
 function explainRangeAnswer(question, picked, modeled) {
   const player = question.type === 'perceivedQuestions' ? 'your' : question.position + '’s';
   const cue = question.street && question.move ? 'After ' + player + ' ' + question.street + ' ' + question.move : 'After this line';
+  const opening = question.openingPercent == null ? '' : ` The first-in chart opens about ${Math.round(question.openingPercent)}% of starting combos. The grids account for your blockers.`;
   if (picked?.kind === 'loose') {
     const extra = extraRangeHands(picked, modeled);
     return extra
-      ? cue + ', the simulator discounts hands such as ' + extra + '. The wider choice gives them more weight.'
-      : cue + ', the simulator keeps a narrower range. The wider choice carries more combinations through the line than the model does.';
+      ? cue + ', the simulator discounts hands such as ' + extra + '. The wider choice gives them more weight.' + opening
+      : cue + ', the simulator keeps a narrower range. The wider choice carries more combinations through the line than the model does.' + opening;
   }
 
   const narrower = picked?.kind === 'tight' ? picked : question.options.find(option => option.kind === 'tight');
   const kept = narrower && extraRangeHands(modeled, narrower);
   if (kept) {
-    return cue + ', the modeled range still includes hands such as ' + kept + '. The narrower choice gives those hands less room.';
+    return cue + ', the modeled range still includes hands such as ' + kept + '. The narrower choice gives those hands less room.' + opening;
   }
-  return cue + ', some less obvious hands still take this line in the simulator. Compare the hand classes that remain across the range grids.';
+  return cue + ', some less obvious hands still take this line in the simulator. Compare the hand classes that remain across the range grids.' + opening;
 }
 
 const rangeQuestion = {
@@ -240,6 +247,10 @@ const rangeQuestion = {
     if (change < RANGE_CHANGE) return null;
     const options = rangeOptions(hand, villain.position, { correct: ctx.range() });
     if (!options) return null;
+    const openingPercent = latest.street === 'preflop' && latest.profile === 'gto' && latest.kind === 'raise'
+      && latest.raises === 0 && !latest.limpers && villain.position !== 'BB'
+      ? preflopOpeningRange(villain.position, latest.players, latest.stackDepth).percent
+      : null;
     return {
       type: 'rangeQuestions',
       change,
@@ -247,6 +258,7 @@ const rangeQuestion = {
       position: villain.position,
       street: latest.street,
       move: rangeAction(latest),
+      openingPercent,
       prompt: `Which range fits ${villain.position}’s line so far?`,
       options,
       correctId: options.find((o) => o.kind === 'correct').id,
@@ -257,7 +269,7 @@ const rangeQuestion = {
     return `<div class="pq-options pq-ranges" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
       <button type="button" class="pq-option ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="Range ${o.id} (key ${o.id}: ${esc(o.examples.join(', '))})">
         ${miniGrid(o.weights)}
-        <span class="pq-caption"><b>${o.id}</b> ≈${o.combos} combos</span>
+        <span class="pq-caption"><b>${o.id}</b> ≈${o.combos} live combos</span>
       </button>`).join('')}</div>`;
   },
   review(q) {
@@ -269,7 +281,7 @@ const rangeQuestion = {
     const pair = `<div class="pq-pair">${shown.map((o) => `
       <figure class="pq-pair-item is-${o.kind === 'correct' ? 'right' : 'wrong'}">
         ${miniGrid(o.weights, { labels: o.kind === 'correct' })}
-        <figcaption><b>${o.id}</b> ${o.kind === 'correct' ? (correct ? 'Correct · yours' : 'Correct') : `Yours · ${KIND_LABEL[o.kind]}`}<span>≈${o.combos} combos</span></figcaption>
+        <figcaption><b>${o.id}</b> ${o.kind === 'correct' ? (correct ? 'Correct · yours' : 'Correct') : `Yours · ${KIND_LABEL[o.kind]}`}<span>≈${o.combos} live combos</span></figcaption>
       </figure>`).join('')}</div>`;
     const html = `${pair}<details class="pq-compare"><summary>Compare ranges</summary><div class="pq-options pq-ranges is-review">${q.options.map((o) => `
       <div class="pq-option is-${o.kind === 'correct' ? 'right' : o.id === q.answerId ? 'wrong' : 'other'} ${o.id === q.answerId ? 'is-picked' : ''}">
@@ -292,6 +304,7 @@ function heroView(hand) {
     decisions: hand.heroLine ?? [],
     seats: hand.seats.map((s) => (s.isHero ? { ...s, cards: [] } : s)),
     board: hand.board ?? [],
+    _pqPlayerView: true,
     _pqLines: (hand._pqPerceived ??= {}),
   };
 }
@@ -727,6 +740,21 @@ export function renderAsk(questions) {
   }).join('');
 }
 
+/** Range feedback is shown before the player makes their poker decision. */
+export function renderRangeFeedback(question) {
+  const review = questionType(question).review(question);
+  const estimate = question.type === 'perceivedQuestions'
+    ? 'The trainer still uses its own estimate of your range.'
+    : 'The trainer still uses its own estimate of the opponent’s range.';
+  return `<section class="panel pq-review-item pq-immediate-feedback ${review.correct ? 'is-correct' : 'is-wrong'}">
+    <header class="pq-review-head" aria-live="polite"><strong>Correct range ${esc(question.correctId)}</strong><span class="pq-mark">${review.correct ? '✓ Right' : '✗ Missed'}</span></header>
+    <p>${esc(review.text)}</p>
+    ${review.html}
+    <p class="pq-feedback-estimate">${estimate}</p>
+    <button type="button" class="btn btn-primary" data-command="continue-preact">Continue</button>
+  </section>`;
+}
+
 /**
  * Review of the answered questions, shown after the action's verdict and explanation, one card per
  * question in the order they were asked.
@@ -768,7 +796,7 @@ const STREET_SHORT = { Preflop: 'Pre', Flop: 'Flop', Turn: 'Turn', River: 'River
 
 /**
  * Every player's actions so far, one row per street (board cards first), as the same tiles as the
- * question strip. Runs of folds collapse into one "N ✕" tile. `status` (e.g. "3 BB to call") ends
+ * question strip. Runs of folds collapse into one "N folds" tile. `status` (e.g. "3 BB to call") ends
  * the trail as a highlighted pill.
  */
 export function renderActionTrail(log, status = '') {
@@ -785,7 +813,7 @@ export function renderActionTrail(log, status = '') {
   }
   if (!streets.length && !status) return '';
   const tile = (m) => (m.folds
-    ? `<span class="ls-tile is-fold is-others" title="${esc(m.folds.join(', '))} fold${m.folds.length > 1 ? '' : 's'}"><i>${m.folds.length > 1 ? `${m.folds.length}×` : esc(m.folds[0])}</i><b>${MOVE_GLYPH.fold}</b></span>`
+    ? `<span class="ls-tile is-fold is-others" title="${esc(m.folds.join(', '))} fold${m.folds.length > 1 ? '' : 's'}">${m.folds.length > 1 ? `<b class="ls-fold-label">${m.folds.length} folds</b>` : `<i>${esc(m.folds[0])}</i><b>${MOVE_GLYPH.fold}</b>`}</span>`
     : `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.hero ? 'You' : m.who)}: ${esc(m.label)}"><i>${esc(m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b>${shareTag(m.share)}</span>`);
   const showStatus = status && !/^(?:unopened pot|checked to you|first to act|option in the big blind|big blind option|your turn)$/i.test(status.trim());
   const rowPot = (st) => (st.name === 'Preflop' ? '' : potTag(st.pot));
@@ -825,6 +853,6 @@ export function renderLineStrip(hand, villainPosition) {
   return `<div class="ls-wrap"><ol class="line-strip" reversed aria-label="The hand so far, latest street first">${[...streets].reverse().map((st) => `
     <li class="ls-street">
       <div class="ls-head"><b>${esc(st.name)}</b>${st.cards.map(miniCard).join('')}${potTag(st.pot)}</div>
-      <div class="ls-moves">${st.folds ? `<span class="ls-tile is-fold is-others" title="${st.folds} other player${st.folds > 1 ? 's' : ''} folded"><i>+${st.folds}</i><b>${MOVE_GLYPH.fold}</b></span>` : ''}${st.moves.map((m) => `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.who)}: ${esc(m.label)}"><i>${esc(m.hero ? 'YOU' : m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b>${shareTag(m.share)}</span>`).join('')}${st.moves.length || st.folds ? '' : '<span class="ls-wait">Your move</span>'}</div>
+      <div class="ls-moves">${st.folds ? `<span class="ls-tile is-fold is-others" title="${st.folds} other player${st.folds > 1 ? 's' : ''} folded"><b class="ls-fold-label">${st.folds} fold${st.folds > 1 ? 's' : ''}</b></span>` : ''}${st.moves.map((m) => `<span class="ls-tile is-${m.kind} ${m.hero ? 'is-hero' : ''}" title="${esc(m.who)}: ${esc(m.label)}"><i>${esc(m.hero ? 'YOU' : m.who)}</i><b>${MOVE_GLYPH[m.kind] ?? ''}${(m.kind === 'bet' || m.kind === 'call') && m.amount > 0 ? `<small>${esc(m.amount)}</small>` : ''}</b>${shareTag(m.share)}</span>`).join('')}${st.moves.length || st.folds ? '' : '<span class="ls-wait">Your move</span>'}</div>
     </li>`).join('')}</ol>${legend}</div>`;
 }

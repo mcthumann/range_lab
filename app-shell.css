@@ -321,6 +321,10 @@ summary {
 
   .upload-controls {
     flex-direction: column;
+  }
+
+  .upload-controls .upload-hero-filter {
+    flex-basis: auto;
     align-items: stretch;
   }
 
@@ -354,15 +358,8 @@ summary {
 
   .site-guide-tabs {
     display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
+    flex-wrap: wrap;
     padding-bottom: 2px;
-  }
-
-  .site-guide-tabs::-webkit-scrollbar {
-    display: none;
   }
 
   .site-tab {
@@ -385,6 +382,10 @@ summary {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
+  }
+
+  .notable-hand-left {
+    flex-basis: auto;
   }
 
   .notable-hand-right {
@@ -436,6 +437,40 @@ summary {
 }
 
 .sizing-scale { min-width: 0; }
+
+.sizing-entry-copy,
+.scenario-preview-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: .8rem;
+}
+
+#app .sizing-control .sizing-amount input {
+  width: 7rem !important;
+}
+
+#app .sizing-control .sizing-slider {
+  height: 36px !important;
+  background: linear-gradient(#414a54, #414a54) center / 100% 8px no-repeat !important;
+}
+
+#app .pq-immediate-feedback > .btn {
+  justify-self: end;
+}
+
+#app .pq-immediate-feedback .pq-feedback-estimate {
+  color: var(--text-muted);
+}
+
+.replay-bar {
+  min-height: 42px;
+}
+
+.table-win-sparks {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+}
 
 .sizing-slider {
   display: block;

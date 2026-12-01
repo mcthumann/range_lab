@@ -778,19 +778,19 @@ details.ranges-collapsible { box-shadow: none; }
 .map-columns { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 10px; color: var(--text-muted); font-size: .68rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; text-align: center; }
 .map-columns span:nth-child(4) { color: #d6c9ff; }
 .map-canvas { position: relative; }
-.map-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.map-edges { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .map-edge { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 1.5; vector-effect: non-scaling-stroke; transition: stroke .25s; }
 .map-edge.is-lit { stroke: rgba(168, 140, 255, .55); stroke-width: 2; }
 .map-node {
-  position: absolute; width: calc(100% / 7 * .84); height: 62px; padding: 7px 9px; display: grid; align-content: center; gap: 2px; text-align: left;
+  position: absolute; z-index: 1; width: calc(100% / 7 * .84); height: 62px; padding: 7px 9px; display: grid; align-content: center; gap: 2px; text-align: left;
   border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: linear-gradient(180deg, rgba(40, 32, 58, .95), rgba(24, 19, 36, .98));
   color: var(--text); font: inherit; cursor: pointer; transition: transform .18s, border-color .2s, opacity .25s, box-shadow .2s;
 }
 .map-node strong { font-size: .76rem; line-height: 1.15; font-weight: 700; }
 .map-node span { color: var(--text-muted); font-size: .64rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-node:hover { transform: translateY(-2px); border-color: rgba(168, 140, 255, .45); }
-.map-node.is-dim { opacity: .38; }
-.map-node.is-dim:hover { opacity: .85; }
+.map-node.is-dim { color: var(--text-muted); }
+.map-node.is-dim:hover { color: var(--text); }
 .map-node.col-pot { background: linear-gradient(180deg, rgba(56, 42, 96, .95), rgba(30, 23, 54, .98)); border-color: rgba(168, 140, 255, .25); }
 .map-node.is-selected { border-color: var(--accent-bright, #c4b2ff); box-shadow: 0 0 0 3px rgba(168, 140, 255, .2), 0 10px 26px rgba(0, 0, 0, .45); }
 

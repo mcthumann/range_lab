@@ -68,7 +68,7 @@ function positionWidth(position, players) {
 const PROFILE_WIDTH = { balanced: 0, tight: -1.15, wide: 1.4, polarized: 0 };
 
 function clampWeight(weight) {
-  return Math.round(Math.max(0, Math.min(1, Number(weight) || 0)) * 100) / 100;
+  return Math.max(0, Math.min(1, Number(weight) || 0));
 }
 
 function presetWeight(hand, profile, position, players) {
@@ -97,7 +97,24 @@ function presetWeight(hand, profile, position, players) {
 
 export function rangeMatrix(profile = "balanced", position, overrides = {}, players = DEFAULT_PLAYERS) {
   return HAND_MATRIX.map((row) => row.map((hand) => {
-    const weight = typeof profile === "object" && profile !== null ? profile[hand] ?? 0 : presetWeight(hand, profile, position, players);
+    const weight = typeof profile === "object" && profile !== null
+      ? profile[hand] ?? 0
+      : Math.round(presetWeight(hand, profile, position, players) * 100) / 100;
     return { hand, weight: clampWeight(overrides?.[hand] ?? weight) };
   }));
+}
+
+/** One fixed intensity scale across the explorer and range quizzes. */
+export function rangeWeightBand(weight) {
+  return Math.ceil(clampWeight(weight) * 4);
+}
+
+/** Show replay estimates without false precision and keep small positive weights visible. */
+export function rangeWeightText(weight, basis) {
+  const percentage = clampWeight(weight) * 100;
+  if (basis !== 'modeled') return percentage > 0 && percentage < 0.1 ? '<0.1%' : `${Math.round(percentage * 10) / 10}%`;
+  if (percentage === 0 || percentage === 100) return `${percentage}%`;
+  if (percentage < 10) return '<10%';
+  if (percentage > 90) return '>90%';
+  return `≈${Math.round(percentage / 10) * 10}%`;
 }

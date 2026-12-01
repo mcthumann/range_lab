@@ -97,7 +97,11 @@ export const SITE_GUIDES = Object.freeze([
   },
 ]);
 export const PROFILE_MIN_SAMPLES = Object.freeze({
-  playstyleRating: 15, // Combined hands + graded decisions needed before displaying Player Rating
+  playstyleRating: 30, // Reach this many hands or this many graded decisions independently.
+  ratingWindow: 100,
+  winRate: 100,
+  positionWinRate: 30,
+  aggressionCalls: 5,
   drillOverall: 10,    // Graded decisions before declaring overall training-room strength/leak
   drillDomain: 6,      // Graded decisions in one domain before declaring domain-level leak/strength
   positionSeat: 8,     // Hands in a specific seat (UTG/BTN) before positional verdict
@@ -151,8 +155,8 @@ export const STAT_BENCHMARKS = Object.freeze({
   },
   af: {
     id: 'af', label: 'Postflop AF', fullName: 'Postflop Aggression Factor',
-    min: 2.0, max: 3.6, scaleMax: 7, unit: '×', minSample: 12,
-    description: 'Ratio of postflop bets + raises to calls. Below 1.8 is passive; above 4.5 risks spewing.',
+    min: 2.0, max: 3.6, scaleMax: 7, unit: '×', minSample: 24,
+    description: 'Postflop bets and raises divided by calls. The ratio needs enough calls to be interpretable.',
   },
 });
 
@@ -1228,11 +1232,17 @@ function statAlignmentScore(stat) {
   return Math.max(20, Math.round(100 - (dist / span) * 45));
 }
 
+export function keyPots(hands) {
+  const losses = hands.filter((hand) => hand.netBB < -2).sort((a, b) => a.netBB - b.netBB);
+  const wins = hands.filter((hand) => hand.netBB > 3).sort((a, b) => b.netBB - a.netBB);
+  return [...losses.slice(0, 5), ...wins.slice(0, 3)];
+}
+
 export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
   const nowMs = options.nowMs ?? Date.now();
   const totalHands = hands.length;
   const netBB = round(hands.reduce((sum, h) => sum + (h.netBB || 0), 0), 2) ?? 0;
-  const bbPer100 = totalHands ? round((netBB / totalHands) * 100, 1) : null;
+  const bbPer100 = totalHands >= PROFILE_MIN_SAMPLES.winRate ? round((netBB / totalHands) * 100, 1) : null;
 
   // Compute BOTH unweighted (all-time) and moderate recency-weighted hand metrics
   let wTotal = 0;
@@ -1302,7 +1312,8 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
   const wtsd = pctStat(wWtsd, wSawFlop);
   const wsd = pctStat(wsdWonCount, wtsdCount);
   const postflopActions = betsRaises + calls;
-  const af = postflopActions > 0 ? round(wCalls > 0 ? wBetsRaises / wCalls : wBetsRaises, 2) : null;
+  const aggressionReady = postflopActions >= STAT_BENCHMARKS.af.minSample && calls >= PROFILE_MIN_SAMPLES.aggressionCalls;
+  const af = aggressionReady ? round(wBetsRaises / wCalls, 2) : null;
 
   // Unweighted all-time baseline stats (to detect historical leaks that recent play fixed!)
   const rawStats = {
@@ -1315,7 +1326,7 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
     cbetFlop: pctStat(cbetAttempt, cbetOpp),
     foldToCbet: pctStat(foldToCbet, foldToCbetOpp),
     wtsd: pctStat(wtsdCount, sawFlopCount),
-    af: postflopActions > 0 ? round(calls > 0 ? betsRaises / calls : betsRaises, 2) : null,
+    af: aggressionReady ? round(betsRaises / calls, 2) : null,
   };
 
   const statList = [
@@ -1328,7 +1339,7 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
     { ...STAT_BENCHMARKS.cbetFlop, value: cbetFlop, allTime: rawStats.cbetFlop, sample: cbetOpp, status: classifyStat(cbetFlop, cbetOpp, STAT_BENCHMARKS.cbetFlop) },
     { ...STAT_BENCHMARKS.foldToCbet, value: foldToCbetPct, allTime: rawStats.foldToCbet, sample: foldToCbetOpp, status: classifyStat(foldToCbetPct, foldToCbetOpp, STAT_BENCHMARKS.foldToCbet) },
     { ...STAT_BENCHMARKS.wtsd, value: wtsd, allTime: rawStats.wtsd, sample: sawFlopCount, status: classifyStat(wtsd, sawFlopCount, STAT_BENCHMARKS.wtsd) },
-    { ...STAT_BENCHMARKS.af, value: af, allTime: rawStats.af, sample: postflopActions, status: classifyStat(af, postflopActions, STAT_BENCHMARKS.af) },
+    { ...STAT_BENCHMARKS.af, value: af, allTime: rawStats.af, sample: postflopActions, calls, minCalls: PROFILE_MIN_SAMPLES.aggressionCalls, status: classifyStat(af, postflopActions, STAT_BENCHMARKS.af) },
   ];
 
   const statsById = Object.fromEntries(statList.map((item) => [item.id, item]));
@@ -1342,7 +1353,7 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
       pfr: pctStat(b.pfr, b.hands),
       rfi: pctStat(b.rfiAtt, b.rfiOpp),
       netBB: round(b.netBB, 2) ?? 0,
-      bbPer100: b.hands ? round((b.netBB / b.hands) * 100, 1) : null,
+      bbPer100: b.hands >= PROFILE_MIN_SAMPLES.positionWinRate ? round((b.netBB / b.hands) * 100, 1) : null,
     };
   });
 
@@ -1746,7 +1757,7 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
   }
 
   const btn = positions.find((p) => p.position === 'BTN');
-  if (btn && btn.hands >= PROFILE_MIN_SAMPLES.positionSeat && btn.netBB > 2) {
+  if (btn?.bbPer100 != null && btn.netBB > 2) {
     pushStrength({
       id: 'str-btn',
       category: 'Position',
@@ -1918,31 +1929,29 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
   const severityOrder = { high: 0, medium: 1, watch: 2 };
   leaks.sort((a, b) => (severityOrder[a.severity] ?? 3) - (severityOrder[b.severity] ?? 3));
 
-  // Notable hands (biggest losses + biggest wins for review)
-  const biggestLosses = [...hands].filter((h) => h.netBB < -2).sort((a, b) => a.netBB - b.netBB).slice(0, 5);
-  const biggestWins = [...hands].filter((h) => h.netBB > 3).sort((a, b) => b.netBB - a.netBB).slice(0, 3);
-  const notableHands = [...biggestLosses, ...biggestWins];
-
-  // Unified Recency-Weighted Player Rating (0–100) + Trend vs All-Time Unweighted Rating
-  const computeRating = (drillAcc, drillLoss, statScoreList) => {
+  const ratingTarget = PROFILE_MIN_SAMPLES.playstyleRating;
+  const computeRating = (drills, statScoreList) => {
     const parts = [];
-    if (drillAcc != null && totalDrills >= 1) {
-      const evScore = Math.max(20, Math.min(100, 100 - (drillLoss || 0) * 35));
+    if (drills.length >= ratingTarget) {
+      const drillAcc = drills.filter((d) => d.grade !== 'off').length / drills.length * 100;
+      const drillLoss = drills.reduce((sum, d) => sum + Math.abs(d.evLoss || 0), 0) / drills.length;
+      const evScore = Math.max(20, Math.min(100, 100 - drillLoss * 35));
       const drillScore = drillAcc * 0.65 + evScore * 0.35;
-      parts.push({ score: drillScore, weight: Math.min(1, totalDrills / 8) * 1.15 });
+      const weight = drills.length / (drills.length + ratingTarget);
+      parts.push({ score: 75 + (drillScore - 75) * weight, weight: weight * 1.15 });
     }
-    if (statScoreList.length) {
+    if (totalHands >= ratingTarget && statScoreList.length) {
       const avgStat = statScoreList.reduce((s, v) => s + v, 0) / statScoreList.length;
-      parts.push({ score: avgStat, weight: Math.min(1, totalHands / 20) });
+      const sample = Math.min(totalHands, PROFILE_MIN_SAMPLES.ratingWindow);
+      const weight = sample / (sample + ratingTarget);
+      parts.push({ score: 75 + (avgStat - 75) * weight, weight });
     }
     if (!parts.length) return null;
     const sumW = parts.reduce((s, p) => s + p.weight, 0);
     return Math.max(15, Math.min(99, Math.round(parts.reduce((s, p) => s + p.score * p.weight, 0) / sumW)));
   };
 
-  // Playstyle Unlock Progress: explicitly gates ratings & shows exact remaining hands per category
-  const totalActivity = totalHands + totalDrills;
-  const ratingTarget = PROFILE_MIN_SAMPLES.playstyleRating;
+  const totalActivity = Math.max(totalHands, totalDrills);
   const ratingUnlocked = totalActivity >= ratingTarget;
   const unlockCategories = [
     { id: 'preflop', label: 'Preflop habits (VPIP / PFR)', current: totalHands, target: STAT_BENCHMARKS.vpip.minSample, unit: 'hands', mode: 'preflop', cta: 'Play Preflop' },
@@ -1962,13 +1971,17 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
     .filter((c) => !c.unlocked)
     .sort((a, b) => (b.pct - a.pct) || (a.remaining - b.remaining))[0] ?? null;
 
-  const recentStatScores = statList.map(statAlignmentScore).filter((v) => v != null);
+  const recentStats = totalHands <= PROFILE_MIN_SAMPLES.ratingWindow ? statList : analyzeProfile(
+    [...hands].sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0)).slice(-PROFILE_MIN_SAMPLES.ratingWindow), [], { nowMs },
+  ).stats;
+  const recentStatScores = recentStats.map(statAlignmentScore).filter((v) => v != null);
   const allTimeStatScores = statList
     .map((s) => statAlignmentScore({ ...s, value: s.allTime, status: classifyStat(s.allTime, s.sample, s) }))
     .filter((v) => v != null);
 
-  const rating = ratingUnlocked ? computeRating(drillAccuracy, avgEvLoss, recentStatScores) : null;
-  const allTimeRating = ratingUnlocked ? computeRating(allTimeDrillAccuracy, allTimeAvgEvLoss, allTimeStatScores) : null;
+  const recentDrills = [...drillHistory].sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0)).slice(-PROFILE_MIN_SAMPLES.ratingWindow);
+  const rating = ratingUnlocked ? computeRating(recentDrills, recentStatScores) : null;
+  const allTimeRating = ratingUnlocked ? computeRating(drillHistory, allTimeStatScores) : null;
   const ratingDelta = rating != null && allTimeRating != null ? rating - allTimeRating : 0;
   const ratingTrend = rating == null
     ? 'none'
@@ -1994,6 +2007,8 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
     },
     unlockProgress: {
       totalActivity,
+      ratingHands: totalHands,
+      ratingDecisions: totalDrills,
       ratingTarget,
       ratingRemaining: Math.max(0, ratingTarget - totalActivity),
       ratingPct: Math.min(100, Math.round((totalActivity / ratingTarget) * 100)),
@@ -2008,7 +2023,7 @@ export function analyzeProfile(hands = [], drillHistory = [], options = {}) {
     leaks,
     strengths,
     resolvedLeaks,
-    notableHands,
+    notableHands: keyPots(hands),
     drillSummary: {
       total: totalDrills,
       strong: strongDrills,

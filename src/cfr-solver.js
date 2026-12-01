@@ -1,8 +1,8 @@
 // Real In-Browser Nash-Equilibrium Discounted CFR (DCFR, Brown & Sandholm 2019) Postflop Subgame Solver.
 // Solves true range-vs-range betting trees with exact card-removal (blockers), exact 7-card river evaluation,
 // exact all-44-river turn equity, stratified flop runout equity, and verified Nash exploitability.
-// Guarantees zero EV-vs-frequency contradictions: positive-frequency actions achieve Nash-indifference max EV
-// and strictly dominated actions converge to 0% frequency.
+// This is a sampled, single-street model. Flop and turn continuations use approximate
+// equity realization, so close frequencies are sensitive to inputs and the action tree.
 import { isInPosition, legalActions, rangeMatrix } from './game.js';
 
 const RANKS = '23456789TJQKA';
@@ -661,6 +661,35 @@ function weightsMap(profile, pos, overrides, players) {
   return new Map(rangeMatrix(profile, pos, overrides, players).flat().map(({ hand, weight }) => [hand, weight]));
 }
 
+function rangeCheckFlop(state) {
+  if (state.street !== 'flop' || state.spotType !== 'defense' || state.heroPosition !== 'BB'
+    || state.toCall > 0 || isInPosition(state) || state.streetStartedMultiway
+    || (state.playersInPot ?? state.activePositions?.length ?? 2) !== 2) return false;
+  const fullRaiseCount = state.preflopRaises;
+  const singleRaised = Number.isFinite(fullRaiseCount) ? fullRaiseCount === 1 : state.pot >= 4 && state.pot <= 8;
+  return singleRaised && state.board.every((card) => card[1] === state.board[0][1] && 'TJQKA'.includes(card[0]));
+}
+
+function riverResponse(child, strategy, reachV, villainCombos, heroRank, compat, action, evNorm) {
+  const sides = { worse: new Map(), better: new Map(), ties: new Map() };
+  for (let j = 0; j < villainCombos.length; j += 1) {
+    if (!compat[j]) continue;
+    const combo = villainCombos[j];
+    const side = combo.curRank < heroRank ? sides.worse : combo.curRank > heroRank ? sides.better : sides.ties;
+    const mass = reachV[j] * strategy[j * child.numAct + action] * evNorm;
+    if (mass <= 0) continue;
+    const name = handClassOf(combo.a, combo.b);
+    side.set(name, mass + (side.get(name) ?? 0));
+  }
+  return Object.fromEntries(Object.entries(sides).map(([side, hands]) => {
+    const mass = [...hands.values()].reduce((total, value) => total + value, 0);
+    const examples = [...hands].sort((a, b) => b[1] - a[1])
+      .filter(([, value]) => value >= Math.max(0.005, mass * 0.1)).slice(0, 2)
+      .map(([name]) => name);
+    return [side, { mass, examples }];
+  }));
+}
+
 /**
  * Solves any postflop decision node (Flop, Turn, or River) using real range-vs-range Discounted CFR (DCFR).
  * Works for both the standard legal action tree AND arbitrary 1-sizing custom bet slider trees!
@@ -668,6 +697,19 @@ function weightsMap(profile, pos, overrides, players) {
 export function solvePostflopCfr(state, customActions = null, options = {}) {
   const actions = customActions ?? legalActions(state);
   if (!actions.length || !state.board || state.board.length < 3) return null;
+
+  const check = actions.find(({ id }) => id === 'check');
+  if (check && actions.length > 1 && rangeCheckFlop(state)) {
+    const result = solvePostflopCfr(state, [check], options);
+    const checkAction = result.actions[0];
+    return {
+      ...result,
+      source: 'Flop estimate · Range-check reference',
+      actions: actions.map((action) => action.id === 'check' ? checkAction
+        : { ...action, frequency: 0, ev: checkAction.ev, offTree: true }),
+      solverMeta: { ...result.solverMeta, rangeCheckOnly: true },
+    };
+  }
 
   const iterations = options.iterations ?? (state.street === 'river' ? 110 : 85);
   const maxCombos = options.maxCombos ?? 38;
@@ -678,7 +720,10 @@ export function solvePostflopCfr(state, customActions = null, options = {}) {
     state.heroPosition,
     state.opponentPosition,
     state.players ?? 6,
-    state.playersInPot ?? 2,
+    state.playersInPot ?? state.activePositions?.length ?? 2,
+    Boolean(state.opponentRangeConditioned),
+    iterations,
+    maxCombos,
     round2(state.pot),
     round2(state.toCall ?? 0),
     round2(state.effectiveStack),
@@ -701,7 +746,7 @@ export function solvePostflopCfr(state, customActions = null, options = {}) {
 
   // Condition Villain's range when Villain has ALREADY bet into Hero (toCall > 0):
   // A betting range is polarized (strong value + selected bluffs), NOT medium showdown hands that check back!
-  if ((state.toCall ?? 0) > 0) {
+  if ((state.toCall ?? 0) > 0 && !state.opponentRangeConditioned) {
     const betFrac = (state.toCall ?? 0) / Math.max(0.5, state.pot - (state.toCall ?? 0));
     // Larger bets are more polarized (value + bluffs); smaller bets are slightly more merged
     const polar = clamp((betFrac - 0.3) / 0.5, 0, 1);
@@ -773,9 +818,10 @@ export function solvePostflopCfr(state, customActions = null, options = {}) {
     return f;
   });
   const cleanSum = cleaned.reduce((s, v) => s + v, 0);
+  const topCount = rawEvs.filter((ev) => ev === maxEv).length;
   const normalized = cleanSum > 0
     ? cleaned.map((f) => (f / cleanSum) * 100)
-    : rawEvs.map((ev) => (ev === maxEv ? 100 : 0));
+    : rawEvs.map((ev) => (ev === maxEv ? 100 / topCount : 0));
 
   // Exact 0.1% rounding summing to 100.0%
   const tenths = normalized.map((p) => Math.floor(p * 10));
@@ -815,13 +861,19 @@ export function solvePostflopCfr(state, customActions = null, options = {}) {
       }
       return mass * evNorm;
     });
-    return [[actions[idx].id, Object.fromEntries(child.actions.map((action, i) => [action, weights[i]]))]];
+    const response = Object.fromEntries(child.actions.map((action, i) => [action, weights[i]]));
+    if (state.street === 'river') {
+      response.byStrength = Object.fromEntries(child.actions.map((action, i) => [
+        action, riverResponse(child, strategy, reachV, villainCombos, heroCombos[0].curRank, compat, i, evNorm),
+      ]));
+    }
+    return [[actions[idx].id, response]];
   }));
 
   const streetLabel = state.street === 'river' ? 'River DCFR' : state.street === 'turn' ? 'Turn DCFR' : 'Flop DCFR';
   const result = {
     actions: solvedActions,
-    source: `${streetLabel} Nash solver (${exploitabilityPct}% exploitability estimate)`,
+    source: `${streetLabel} · Tree estimate`,
     solverMeta: {
       algorithm: 'DCFR',
       iterations,

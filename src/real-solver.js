@@ -67,7 +67,24 @@ export function rangeString(profile, position, overrides, players, mustInclude =
 }
 
 function isMultiway(state) {
-  return (state.playersInPot ?? 2) > 2 || (Array.isArray(state.activePositions) && state.activePositions.length > 2);
+  return Boolean(state.streetStartedMultiway) || (state.playersInPot ?? 2) > 2
+    || (Array.isArray(state.activePositions) && state.activePositions.length > 2);
+}
+
+function replayStreet(state, heroStreet, toCall, startStack) {
+  const recorded = state.liveStreetLine;
+  if (!recorded || recorded.street !== state.street || recorded.hero !== state.heroPosition
+    || recorded.opponent !== state.opponentPosition || recorded.toCall !== toCall
+    || recorded.heroCommitted !== heroStreet) return null;
+
+  const committed = new Map([[recorded.hero, 0], [recorded.opponent, 0]]);
+  return recorded.actions.map(({ type, position, amount }) => {
+    if (type === 'check') return { a: 'check' };
+    const to = committed.get(position) + chips(amount);
+    committed.set(position, to);
+    if (type === 'call') return { a: 'call' };
+    return to >= startStack ? { a: 'allin' } : { a: type, to };
+  });
 }
 
 /**
@@ -90,17 +107,20 @@ export function buildSolveRequest(state, { curve = false, settings = STREET_SETT
   const startStack = chips(state.effectiveStack + heroStreet);
   if (startPot <= 0 || startStack <= 0) return { skip: 'No chips behind' };
 
-  const line = [];
+  let line = replayStreet(state, heroStreet, toCall, startStack);
   const wager = (to, raise) => (to >= startStack ? { a: 'allin' } : { a: raise ? 'raise' : 'bet', to });
-  if (toCall === 0) {
-    if (heroStreet > 0) return { skip: 'Unexpected line' };
-    if (heroIP) line.push({ a: 'check' });
-  } else if (heroStreet === 0) {
-    if (!heroIP) line.push({ a: 'check' });
-    line.push(wager(chips(villainStreet), false));
-  } else {
-    if (heroIP) line.push({ a: 'check' });
-    line.push(wager(chips(heroStreet), false), wager(chips(villainStreet), true));
+  if (!line) {
+    line = [];
+    if (toCall === 0) {
+      if (heroStreet > 0) return { skip: 'Unexpected line' };
+      if (heroIP) line.push({ a: 'check' });
+    } else if (heroStreet === 0) {
+      if (!heroIP) line.push({ a: 'check' });
+      line.push(wager(chips(villainStreet), false));
+    } else {
+      if (heroIP) line.push({ a: 'check' });
+      line.push(wager(chips(heroStreet), false), wager(chips(villainStreet), true));
+    }
   }
 
   // Hero's node offers exactly the app's actions (plus extra sizes when a size curve is wanted).
@@ -149,7 +169,8 @@ export function buildSolveRequest(state, { curve = false, settings = STREET_SETT
     max_memory_mb: 900,
   };
   const heroRange = rangeString(state.heroRange, state.heroPosition, state.heroRangeWeights, state.players, hero);
-  const villainRange = rangeString(villainProfile, state.opponentPosition, state.opponentRangeWeights, state.players);
+  const villainRange = rangeString(villainProfile, state.opponentPosition,
+    state.streetStartOpponentRangeWeights ?? state.opponentRangeWeights, state.players);
   request.ranges[heroPlayer] = heroRange;
   request.ranges[1 - heroPlayer] = villainRange;
   return { request, legal };
@@ -163,7 +184,8 @@ function solverKey([kind, to], startStack) {
 /**
  * Maps a solver response back onto the engine's legal actions. Frequencies of extra curve sizes
  * go to the nearest legal size (log distance), so the bar always shows the app's own buttons.
- * EVs are in BB, measured from the start of the street (fold = 0), for the hero's exact hand.
+ * EVs are additional BB from this decision for the hero's exact hand. The native solver
+ * already sets fold to zero, including when Hero put chips in earlier on this street.
  */
 export function readSolveResponse(state, request, legal, response) {
   if (!response?.ok) return null;
@@ -231,7 +253,11 @@ export function readSolveResponse(state, request, legal, response) {
 
 /** Key for one decision node (same fields strategy.js matches imported records on). */
 export function decisionKey(state) {
-  return JSON.stringify(strategyMatch(state)) + `|${state.heroCommitted ?? 0}|${state.players ?? ''}|${(state.activePositions ?? []).length}`;
+  const streetStart = Object.entries(state.streetStartOpponentRangeWeights ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  const line = replayStreet(state, state.heroCommitted ?? 0, state.toCall ?? 0,
+    chips(state.effectiveStack + (state.heroCommitted ?? 0)));
+  return JSON.stringify([strategyMatch(state), state.heroCommitted ?? 0, Boolean(state.streetStartedMultiway), line,
+    (state.activePositions ?? []).length, Object.hasOwn(state, 'streetStartOpponentRangeWeights') ? streetStart : null]);
 }
 
 /**
@@ -256,15 +282,7 @@ export function wasmRunner(instance) {
 export function solveWith(run, state, options = {}) {
   const built = buildSolveRequest(state, options);
   if (built.skip) return built;
-  let response = run(built.request);
-  if (!response.ok && (Object.keys(state.heroRangeWeights || {}).length || Object.keys(state.opponentRangeWeights || {}).length)) {
-    const fallbackState = { ...state, heroRangeWeights: {}, opponentRangeWeights: {}, narrowedRanges: false };
-    const fallbackBuilt = buildSolveRequest(fallbackState, options);
-    if (!fallbackBuilt.skip) {
-      response = run(fallbackBuilt.request);
-      if (response.ok) return readSolveResponse(fallbackState, fallbackBuilt.request, fallbackBuilt.legal, response) ?? { skip: 'Solver tree did not match the legal actions' };
-    }
-  }
+  const response = run(built.request);
   if (!response.ok) return { skip: response.error ?? 'Solver error' };
   return readSolveResponse(state, built.request, built.legal, response) ?? { skip: 'Solver tree did not match the legal actions' };
 }
@@ -295,29 +313,21 @@ export function createRealSolver({ runAsync, cacheSize = 200, onUpdate = null } 
     return built.skip ? { state: 'skipped', reason: built.skip } : { state: 'idle' };
   }
   function solve(state, { timeoutMs = Infinity, curve = true } = {}) {
-    const key = decisionKey(state);
+    // A tree with extra wager sizes can legitimately change the strategy. Reasoning
+    // solves on compact trees must never replace the review's reference solution.
+    const key = curve ? decisionKey(state) : `${decisionKey(state)}|compact`;
     if (cache.has(key)) return Promise.resolve(cache.get(key));
     let job = pending.get(key);
     if (!job) {
       const built = buildSolveRequest(state, { curve });
       if (built.skip) { skipped.set(key, built.skip); return Promise.resolve(null); }
-      job = Promise.resolve(runAsync(built.request)).then(async (response) => {
-        let finalState = state;
-        let finalBuilt = built;
-        let finalResp = response;
-        if (!finalResp?.ok && (Object.keys(state.heroRangeWeights || {}).length || Object.keys(state.opponentRangeWeights || {}).length)) {
-          const fallbackState = { ...state, heroRangeWeights: {}, opponentRangeWeights: {}, narrowedRanges: false };
-          const fallbackBuilt = buildSolveRequest(fallbackState, { curve });
-          if (!fallbackBuilt.skip) {
-            finalResp = await Promise.resolve(runAsync(fallbackBuilt.request));
-            finalState = fallbackState;
-            finalBuilt = fallbackBuilt;
-          }
-        }
+      job = Promise.resolve(runAsync(built.request)).then((response) => {
         pending.delete(key);
-        const record = finalResp?.ok ? readSolveResponse(finalState, finalBuilt.request, finalBuilt.legal, finalResp) : null;
+        // If these ranges cannot be solved, let the caller use its approximation.
+        // An exact result for a different range belongs to a different decision.
+        const record = response?.ok ? readSolveResponse(state, built.request, built.legal, response) : null;
         if (record) remember(key, record);
-        else skipped.set(key, finalResp?.error ?? 'Solver tree did not match the legal actions');
+        else skipped.set(key, response?.error ?? 'Solver tree did not match the legal actions');
         onUpdate?.(state, record);
         return record;
       }, (error) => { pending.delete(key); skipped.set(key, String(error?.message ?? error)); return null; });

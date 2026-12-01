@@ -1,9 +1,7 @@
-// Real 169-Hand Cash-Game GTO Preflop Equilibrium Solver (6-max & 9-max, 40bb / 100bb / 200bb).
-// Calibrated to standard raked NLHE cash-game solver equilibria (GTO Wizard / PioSolver preflop solutions):
-// - Pure raise-or-fold RFI for non-SB seats (0% open-limp!)
-// - Exact position-aware RFI, IP/OOP 3-betting, BB blind defense, 3-way squeeze, 4-bet, and 5-bet trees
-// - Strictly Nash-consistent EVs (mixed actions share max EV; dominated actions have strictly lower EV and 0% freq)
-import { isInPosition, legalActions, positionsFor } from './game.js';
+// Built-in NLHE cash training charts. The weights are authored approximations for common
+// raked games, with stack and price adjustments. They are not imported solver outputs.
+import { isInPosition, legalActions, positionsFor, RANGE_HANDS } from './game.js';
+import { estimatePreflopShove } from './preflop-shove.js';
 
 const RANKS = 'AKQJT98765432';
 
@@ -63,7 +61,7 @@ function parseRangeSpec(spec) {
   return map;
 }
 
-// ---------- Exact 100bb Cash-Game GTO RFI Charts (Raked 6-Max & Full-Ring) ----------
+// ---------- 100 BB Cash-Game Opening Estimates (Raked 6-Max & Full-Ring) ----------
 const RFI_CHARTS = {
   // 8–10 handed early (~12–15%)
   early9: parseRangeSpec(
@@ -73,11 +71,11 @@ const RFI_CHARTS = {
   utg6: parseRangeSpec(
     '55+, 44:0.6, 33:0.4, 22:0.3, A8s+, A7s:0.8, A6s:0.65, A5s-A4s, A3s:0.6, A2s:0.4, KTs+, K9s:0.6, K8s:0.2, QTs+, Q9s:0.35, J9s+, T9s, 98s:0.7, 87s:0.45, 76s:0.25, ATo+, KQo, KJo:0.6, QJo:0.2',
   ),
-  // HJ (~21–23%)
+  // 6-max HJ (~22% at 100 BB).
   hj: parseRangeSpec(
-    '33+, 22:0.6, A2s+, K8s+, K7s:0.45, K6s:0.3, Q9s+, Q8s:0.3, J9s+, T8s+, 98s, 87s, 76s:0.75, 65s:0.45, A9o:0.45, ATo+, KTo:0.5, KJo+, QJo:0.75, QTo:0.2',
+    '33+, 22:0.6, A2s+, K8s+, K7s:0.6, K6s:0.3, Q9s+, Q8s:0.55, J9s+, J8s:0.35, T8s+, 98s, 97s:0.4, 87s, 76s:0.75, 65s:0.45, 54s:0.25, A9o:0.75, ATo+, KTo:0.5, KJo+, QJo:0.75, QTo:0.2',
   ),
-  // CO (~28%)
+  // CO (~29% at 100 BB).
   co: parseRangeSpec(
     '22+, A2s+, K5s+, K4s:0.4, K3s:0.25, Q8s+, Q7s:0.4, J8s+, J7s:0.3, T8s+, T7s:0.3, 97s+, 86s:0.6, 87s, 76s, 75s:0.4, 65s, 64s:0.3, 54s:0.75, A8o+, A7o:0.35, A5o:0.35, KTo+, K9o:0.3, QTo+, JTo',
   ),
@@ -99,7 +97,7 @@ const RFI_CHARTS = {
   ),
 };
 
-// ---------- Exact 100bb Facing-Open Charts ----------
+// ---------- 100 BB Facing-Open Estimates ----------
 // IP vs CO/HJ Open (BTN/CO facing single raise — raked cash 3-bet-or-fold heavy)
 const IP_3BET_VS_OPEN = parseRangeSpec(
   'QQ+, JJ:0.85, TT:0.45, AKs, AQs, AJs:0.8, ATs:0.45, A5s:0.85, A4s:0.75, A3s:0.35, KQs, KJs:0.65, KTs:0.4, K9s:0.3, QJs:0.55, QTs:0.35, JTs:0.4, T9s:0.35, 98s:0.3, 87s:0.25, 76s:0.25, AKo, AQo:0.85, AJo:0.45, KQo:0.6',
@@ -224,6 +222,66 @@ function blendChart(early, late, lateness, hand) {
   return (early.get(hand) ?? 0) * (1 - lateness) + (late.get(hand) ?? 0) * lateness;
 }
 
+/** First-in action weights used by the strategy, table simulation and opening chart. */
+export function preflopOpeningMix(hand, position, players = 6, stackDepth = 100) {
+  let raise = rfiChartForSeat(position, players).get(hand) ?? 0;
+  const high = RANKS.indexOf(hand[0]);
+  const suitedConnector = hand.endsWith('s') && Math.abs(high - RANKS.indexOf(hand[1])) <= 2 && high >= 4;
+  if (stackDepth <= 50 && suitedConnector) raise = clamp(raise - 0.15, 0, 1);
+  if (stackDepth >= 160 && (suitedConnector || (hand.length === 2 && high >= 7))) raise = clamp(raise + 0.12, 0, 1);
+  const limp = position === 'SB' ? RFI_CHARTS.sbLimp.get(hand) ?? 0 : 0;
+  const call = Math.min(limp, 1 - raise);
+  return { raise, call, fold: Math.max(0, 1 - raise - call) };
+}
+
+/** Class weights and unblocked range width; live hand counts account for card removal separately. */
+export function preflopOpeningRange(position, players = 6, stackDepth = 100) {
+  const weights = Object.fromEntries(RANGE_HANDS.map((hand) => [hand, preflopOpeningMix(hand, position, players, stackDepth).raise]));
+  const combos = RANGE_HANDS.reduce((sum, hand) => sum + weights[hand] * (hand.length === 2 ? 6 : hand.endsWith('s') ? 4 : 12), 0);
+  return { weights, combos, percent: combos / 1326 * 100 };
+}
+
+/** BB response to a single open. The price is based on chips owed after posting the blind. */
+export function preflopBbDefenseMix(hand, position, players, toCall, pot) {
+  if (players === 2) {
+    const raise = BB_3BET_VS_HU.get(hand) ?? 0;
+    return { raise, call: Math.min(BB_CALL_VS_HU.get(hand) ?? 0, 1 - raise) };
+  }
+  const late = openerLateness(position, players);
+  const raise = blendChart(BB_3BET_VS_EARLY, BB_3BET_VS_LATE, late, hand);
+  let call = blendChart(BB_CALL_VS_EARLY, BB_CALL_VS_LATE, late, hand);
+  if (toCall / Math.max(0.5, pot + toCall) < 0.22) call *= 1.12;
+  return { raise, call: Math.min(call, 1 - raise) };
+}
+
+/** Matchup charts for the balanced preflop model in the range explorer. */
+export function preflopRangeChart(state, side) {
+  if (state.street !== 'preflop' || state[`${side}Range`] !== 'balanced') return null;
+  const { players = 6, heroPosition, opponentPosition, stackDepth = 100, spotType, toCall = 0, pot = 1.5 } = state;
+  if (side === 'hero' && spotType === 'rfi') {
+    const chart = preflopOpeningRange(heroPosition, players, stackDepth);
+    return { ...chart, label: `First-in raises · ≈${Math.round(chart.percent)}% of starting combos` };
+  }
+  if (spotType !== 'blind-defense' || heroPosition !== 'BB' || (state.playersInPot ?? 2) > 2) return null;
+  if (side === 'opponent') {
+    if (state.opponentProfile && state.opponentProfile !== 'gto') return null;
+    const chart = preflopOpeningRange(opponentPosition, players, stackDepth);
+    return { ...chart, label: `First-in raises · ≈${Math.round(chart.percent)}% of starting combos` };
+  }
+  const openSize = Math.round((toCall + (state.heroCommitted ?? 1)) * 100) / 100;
+  // Above the reference price, the individual decision applies an additional
+  // equity adjustment. A baseline chart cannot represent that custom solve.
+  const oversized = toCall / (pot + toCall) > 0.34;
+  const weights = Object.fromEntries(RANGE_HANDS.map((hand) => {
+    const { raise, call } = preflopBbDefenseMix(hand, opponentPosition, players, toCall, pot);
+    return [hand, raise + call];
+  }));
+  const label = oversized
+    ? `Baseline defense vs ${opponentPosition} · standard open`
+    : `Continue vs ${opponentPosition} ${openSize} BB open`;
+  return { weights, label };
+}
+
 function isEarlySeat(pos, players = 6) {
   if (['UTG', 'UTG+1', 'UTG+2', 'MP', 'LJ'].includes(pos)) return true;
   if (pos === 'HJ' && players >= 7) return true;
@@ -231,11 +289,7 @@ function isEarlySeat(pos, players = 6) {
 }
 
 /**
- * Computes exact Nash-consistent preflop frequencies and EVs for any legal preflop action set.
- * Guarantees:
- * - Zero EV-vs-frequency contradictions (actions with freq > 0 share max EV; dominated actions get 0% & lower EV).
- * - Zero open-limps for non-SB RFI spots.
- * - Real 169-hand GTO frequencies calibrated to position, stack depth (40/100/200bb), facing bet size, and 3-way pots.
+ * Returns modeled preflop frequencies and estimated EVs for a legal preflop action set.
  */
 export function solvePreflopGto(state, actions = legalActions(state), heroEquity = 0.5) {
   if (!actions.length) return null;
@@ -262,23 +316,11 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
   let fPassive = 0;
   let fRaise = 0;
   let fJam = 0;
-  let scenarioTag = 'Preflop GTO';
+  let scenarioTag = 'Preflop';
 
   if (isRfi) {
-    scenarioTag = heroPos === 'SB' ? 'SB vs BB GTO' : players === 2 ? 'Heads-up BTN GTO' : `${heroPos} RFI GTO`;
-    const openChart = rfiChartForSeat(heroPos, players);
-    let openW = openChart.get(hand) ?? 0;
-    // Stack-depth nuance: slightly tighter at 40bb with low implied-odds suited connectors, slightly wider at 200bb
-    const isSuitedConn = hand.endsWith('s') && Math.abs(RANKS.indexOf(hand[0]) - RANKS.indexOf(hand[1])) <= 2 && RANKS.indexOf(hand[0]) >= 4;
-    if (stackDepth <= 50 && isSuitedConn) openW = clamp(openW - 0.15, 0, 1);
-    if (stackDepth >= 160 && (isSuitedConn || (hand.length === 2 && RANKS.indexOf(hand[0]) >= 7))) openW = clamp(openW + 0.12, 0, 1);
-
-    let limpW = heroPos === 'SB' ? (RFI_CHARTS.sbLimp.get(hand) ?? 0) : 0;
-    if (openW + limpW > 1) limpW = Math.max(0, 1 - openW);
-
-    fRaise = openW;
-    fPassive = limpW;
-    fFold = Math.max(0, 1 - fRaise - fPassive);
+    scenarioTag = heroPos === 'SB' ? 'SB vs BB' : players === 2 ? 'Heads-up BTN' : `${heroPos} first in`;
+    ({ raise: fRaise, call: fPassive, fold: fFold } = preflopOpeningMix(hand, heroPos, players, stackDepth));
 
     // If short-stacked (< 14bb), opens become all-in shoves
     if (state.effectiveStack <= 14 && fRaise > 0) {
@@ -286,7 +328,7 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
       fRaise = 0;
     }
   } else if (is5BetSpot) {
-    scenarioTag = 'Facing 4-Bet GTO';
+    scenarioTag = 'Facing a 4-bet';
     let jamW = FIVE_BET_JAM.get(hand) ?? 0;
     let callW = CALL_VS_4BET.get(hand) ?? 0;
     if (stackDepth <= 55) {
@@ -298,7 +340,7 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
     fPassive = callW;
     fFold = Math.max(0, 1 - fJam - fPassive);
   } else if (is4BetSpot) {
-    scenarioTag = 'Facing 3-Bet GTO';
+    scenarioTag = 'Facing a 3-bet';
     const hu3bet = players === 2;
     let fourBetW = (hu3bet ? FOUR_BET_VS_HU : FOUR_BET_VALUE_BLUFF).get(hand) ?? 0;
     let callW = (hu3bet ? CALL_VS_3BET_HU : CALL_VS_3BET).get(hand) ?? 0;
@@ -322,28 +364,20 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
     let r3 = 0;
     let callW = 0;
     if (is3Way) {
-      scenarioTag = '3-Way Facing Open + Call GTO';
+      scenarioTag = 'Facing an open and a call';
       r3 = SQUEEZE_3BET.get(hand) ?? 0;
       callW = SQUEEZE_CALL.get(hand) ?? 0;
-    } else if (heroPos === 'BB' && players === 2) {
-      scenarioTag = 'Heads-up BB Defense GTO';
-      r3 = BB_3BET_VS_HU.get(hand) ?? 0;
-      callW = BB_CALL_VS_HU.get(hand) ?? 0;
     } else if (heroPos === 'BB') {
-      scenarioTag = `BB Defense vs ${oppPos} GTO`;
-      const late = openerLateness(oppPos, players);
-      r3 = blendChart(BB_3BET_VS_EARLY, BB_3BET_VS_LATE, late, hand);
-      callW = blendChart(BB_CALL_VS_EARLY, BB_CALL_VS_LATE, late, hand);
-      // Min-raises give the BB a better price than the chart assumes: flat a little wider.
-      if (toCall / Math.max(0.5, pot + toCall) < 0.22) callW = clamp(callW * 1.12, 0, 1);
+      scenarioTag = players === 2 ? 'Heads-up BB defense' : `BB defense vs ${oppPos}`;
+      ({ raise: r3, call: callW } = preflopBbDefenseMix(hand, oppPos, players, toCall, pot));
     } else if (heroPos === 'SB') {
       // Out of position against the opener and the BB still to act: mostly 3-bet or fold.
-      scenarioTag = `SB vs ${oppPos} Open GTO`;
+      scenarioTag = `SB vs ${oppPos} open`;
       const late = openerLateness(oppPos, players);
       r3 = blendChart(SB_3BET_VS_EARLY, SB_3BET_VS_LATE, late, hand);
       callW = blendChart(SB_CALL_VS_EARLY, SB_CALL_VS_LATE, late, hand);
     } else {
-      scenarioTag = `${heroPos} vs ${oppPos} Open GTO`;
+      scenarioTag = `${heroPos} vs ${oppPos} open`;
       const late = openerLateness(oppPos, players);
       r3 = blendChart(IP_3BET_VS_EARLY, IP_3BET_VS_OPEN, late, hand);
       callW = blendChart(IP_CALL_VS_EARLY, IP_CALL_VS_OPEN, late, hand);
@@ -396,10 +430,8 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
   for (let k = 0; k < rem; k += 1) tenths[order[k % order.length].idx] += 1;
   const freqs = tenths.map((t) => round1(t / 10));
 
-  // Compute Nash-consistent EVs (strictly aligned with equilibrium frequencies!):
-  // - Baseline EV of the best legal action scales realistically with hand equity, pot, and position.
-  // - Any action played with positive frequency in equilibrium has EV == bestEv (Nash indifference!).
-  // - Any action played at 0% frequency has strictly lower EV reflecting how badly dominated it is.
+  // These reference EVs approximate the chart's ordinary actions. The jam has
+  // a separate fold-or-call calculation with its own calling-range assumptions.
   const realization = inPos ? 1.04 : 0.91;
   const potOdds = toCall > 0 ? toCall / (pot + toCall) : 0;
   const edge = heroEquity * realization - (isRfi ? 0.5 : potOdds);
@@ -412,17 +444,16 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
     let ev = bestEv;
     if (a.id === 'fold') {
       ev = 0;
+    } else if (a.id === 'all-in') {
+      const jam = estimatePreflopShove(state, a.size);
+      if (jam) return { ...a, frequency: f, ev: round2(jam.ev), evModel: 'preflop-shove', shoveEstimate: jam };
     } else if (f > 0) {
       // Nash indifference: mixed strategies share the equilibrium EV (fold is 0 -> bestEv ~ 0 on threshold mixes)
       ev = fFold > 0 && fFold < 1 ? 0 : bestEv;
     } else {
       // Strictly dominated (0% freq): EV is strictly below equilibrium EV
       const eqGap = Math.max(0.05, Math.abs(edge));
-      if (a.id === 'all-in') {
-        // Deep-stack random jam loses heavily vs calling range
-        const overRisk = Math.max(0, (a.size ?? 0) - pot * 2.5);
-        ev = round2(bestEv - Math.max(0.65, overRisk * (1 - heroEquity * 0.65) * 0.35));
-      } else if (a.id === 'call' && isRfi) {
+      if (a.id === 'call' && isRfi) {
         // Open-limping sacrifices fold equity & invites squeezes
         ev = round2(bestEv - Math.max(0.18, pot * 0.22));
       } else if (a.id === 'call' || a.id === 'check') {
@@ -435,12 +466,12 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
     return { ...a, frequency: f, ev };
   });
 
-  // Final strict Nash invariant guard: Fold is ALWAYS 0 BB; active non-fold actions share >= 0 EV;
-  // strictly 0% non-fold actions always sit strictly below active EV.
+  // Put the chart's estimated mixed actions on its reference baseline.
   const hasFoldActive = solvedActions.some((a) => a.id === 'fold' && a.frequency > 0);
-  const rawMaxActive = Math.max(...solvedActions.filter((a) => a.frequency > 0).map((a) => a.ev), 0);
+  const rawMaxActive = Math.max(...solvedActions.filter((a) => a.frequency > 0 && !a.evModel).map((a) => a.ev), 0);
   const eqEv = hasFoldActive ? 0 : Math.max(0.05, rawMaxActive);
   for (const a of solvedActions) {
+    if (a.evModel) continue;
     if (a.id === 'fold') {
       a.ev = 0;
     } else if (a.frequency > 0) {
@@ -457,7 +488,7 @@ export function solvePreflopGto(state, actions = legalActions(state), heroEquity
       algorithm: 'GTO-169-Chart',
       handClass: hand,
       scenarioTag,
-      exploitabilityPct: 0,
+      exploitabilityPct: null,
       iterations: 0,
     },
   };

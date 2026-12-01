@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createSpot } from '../src/game.js';
-import { SITE_GUIDES, analyzeProfile, classifyDrillDomain, decodeHandHistory, handToProfileRecord, parseHandHistory, recencyWeight } from '../src/hand-history.js';
+import { SITE_GUIDES, PROFILE_MIN_SAMPLES, analyzeProfile, classifyDrillDomain, decodeHandHistory, handToProfileRecord, parseHandHistory, recencyWeight } from '../src/hand-history.js';
+import { renderProfile } from '../src/profile-ui.js';
 
 const SAMPLE_PATH = new URL('../data/sample-hands/sample-6max-session.txt', import.meta.url);
 
@@ -258,23 +259,47 @@ test('small samples withhold claims and report unlock progress; statistically re
   ];
   const early = analyzeProfile([], tinyDrills);
   assert.equal(early.drillSummary.total, 4);
-  assert.equal(early.totals.rating, null, 'Player Rating must stay locked below 15 hands/decisions');
+  assert.equal(early.totals.rating, null);
   assert.equal(early.drillSummary.accuracy, null, 'Drill accuracy stays locked below 10 decisions');
   assert.equal(early.strengths.length, 0, 'Must not claim strengths from only 4 decisions');
   assert.equal(early.leaks.length, 0, 'Must not claim leaks from only 4 decisions');
-  assert.equal(early.unlockProgress.ratingRemaining, 11);
+  assert.equal(early.unlockProgress.ratingRemaining, PROFILE_MIN_SAMPLES.playstyleRating - 4);
 
-  const readyDrills = Array.from({ length: 15 }, (_, i) => ({
+  const readyDrills = Array.from({ length: PROFILE_MIN_SAMPLES.playstyleRating }, (_, i) => ({
     mode: i % 2 === 0 ? 'postflop' : 'preflop',
     spotId: i % 2 === 0 ? 'flop-dry-cbet' : 'preflop-co-open',
     grade: 'strong',
     evLoss: 0.01,
   }));
   const profile = analyzeProfile([], readyDrills);
-  assert.equal(profile.drillSummary.total, 15);
+  assert.equal(profile.drillSummary.total, PROFILE_MIN_SAMPLES.playstyleRating);
   assert.equal(profile.drillSummary.accuracy, 100);
-  assert.ok(profile.totals.rating != null, 'Player Rating unlocks at 15+ hands/decisions');
+  assert.ok(profile.totals.rating != null);
+  assert.equal(analyzeProfile(Array(16).fill({ heroPosition: 'BTN' }), readyDrills.slice(-16)).totals.rating, null);
   assert.ok(profile.strengths.some((s) => s.id === 'str-drills'));
+});
+
+test('position win rate and postflop aggression require their own observed samples', () => {
+  const hand = { heroPosition: 'BTN', netBB: 1, postflopBetsRaises: 4, postflopCalls: 0 };
+  const tiny = analyzeProfile([hand]);
+  assert.equal(tiny.totals.bbPer100, null);
+  assert.equal(tiny.positions.find(({ position }) => position === 'BTN').bbPer100, null);
+  const manyNoCalls = analyzeProfile(Array(30).fill(hand));
+  assert.equal(manyNoCalls.stats.find(({ id }) => id === 'af').value, null);
+  assert.equal(manyNoCalls.positions.find(({ position }) => position === 'BTN').bbPer100, 100);
+  const actions = analyzeProfile(Array(12).fill({ ...hand, postflopCalls: 2 }));
+  assert.equal(actions.stats.find(({ id }) => id === 'af').value, 2);
+});
+
+test('all-hand review includes records outside Key Pots and paginates an import', async () => {
+  const { hands } = parseHandHistory(await readFile(SAMPLE_PATH, 'utf8'));
+  const firstFive = hands.slice(0, 5).map((hand, i) => ({ ...hand, id: String(248100001 + i), netBB: [8, 0, 6, -2, -3][i] }));
+  const review = renderProfile(analyzeProfile(firstFive), { profileTab: 'hands', reviewHands: firstFive, uploadedCount: 5 });
+  assert.match(review, /All imported hands/);
+  assert.match(review, /Key pots \(3 of 5\)/);
+  assert.equal((review.match(/data-replay-hand="248100004"/g) ?? []).length, 1);
+  const lastPage = renderProfile(analyzeProfile(hands), { profileTab: 'hands', reviewHands: hands, uploadedCount: 24, profileReviewPage: 1 });
+  assert.match(lastPage, /21–24 of 24/);
 });
 
 test('recencyWeight applies moderate decay with a non-zero history floor', () => {
@@ -325,16 +350,15 @@ test('old statistically significant leak downgrades to Improving and clears to F
   assert.ok(resolved.strengths.some((s) => s.id === 'resolved-leak-cbet-high' && s.badge === 'Fixed'));
 });
 
-test('continuous training-room play updates Player Rating with moderate recency trend', () => {
+test('Player Rating smooths the most recent 100 decisions and compares it with the all-time record', () => {
   const now = Date.now();
-  // 15 older mistakes followed by 15 recent strong decisions
-  const olderMisses = Array.from({ length: 15 }, (_, i) => ({
+  const olderMisses = Array.from({ length: 110 }, (_, i) => ({
     mode: 'postflop', street: 'flop', toCall: 0, domain: 'flop-cbet', grade: 'off', evLoss: 1.1,
-    ts: now - (25 - i * 0.5) * 86_400_000,
+    ts: now - (120 - i) * 86_400_000,
   }));
-  const recentHits = Array.from({ length: 15 }, (_, i) => ({
+  const recentHits = Array.from({ length: 40 }, (_, i) => ({
     mode: 'postflop', street: 'flop', toCall: 0, domain: 'flop-cbet', grade: 'strong', evLoss: 0.02,
-    ts: now - (15 - i) * 60_000,
+    ts: now - (40 - i) * 60_000,
   }));
   const profile = analyzeProfile([], [...olderMisses, ...recentHits], { nowMs: now });
   assert.equal(profile.totals.ratingTrend, 'up');

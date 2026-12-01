@@ -57,13 +57,13 @@ test('an exact solve gives the equity against the betting range, flags a thin ca
   assert.match(all(out), /this bet comes mostly from the hands that beat you/);
 });
 
-test('a bet split across sizes is one clear bet, with the split named', () => {
+test('a bet split across sizes is one clear bet, with percentages left to the distribution', () => {
   const river = { ...spot, street: 'river', board: ['Qd', '7s', '2c', '9s', '3c'], toCall: 0, pot: 22 };
   const split = { factors: [], actions: [{ id: 'check', frequency: 0, ev: 1.12 }, { id: 'bet-small', size: 7.26, frequency: 35.7, ev: 2.53 },
     { id: 'bet-large', size: 16.5, frequency: 58.8, ev: 2.61 }, { id: 'all-in', size: 87, frequency: 5.5, ev: 2.45 }] };
   const out = decisionInsight({ spot: river, result: split, read, chosen: split.actions[0], tone: 'miss' });
   assert.match(all(out), /is a clear bet\./);
-  assert.match(all(out), /split between sizes: 75% pot 59% of the time and 33% pot 36%/);
+  assert.doesNotMatch(all(out), /59%|36%/);
 });
 
 test('the wrong size of the right play is named, with what the size cost', () => {

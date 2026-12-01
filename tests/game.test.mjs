@@ -67,13 +67,33 @@ test('updateSpot recomputes SPR and texture and keeps cards distinct', () => {
   const spot = createSpot('flop-dry-cbet');
   const deeper = updateSpot(spot, { effectiveStack: 40 });
   assert.equal(deeper.effectiveStack, 40);
-  assert.ok(Math.abs(deeper.spr - 40 / deeper.pot) < 1e-9);
+  assert.equal(deeper.spr, Number((40 / deeper.pot).toFixed(2)));
 
   const wet = updateSpot(spot, { texture: 'monotone' });
   assert.equal(wet.texture, 'monotone');
   const clash = updateSpot(spot, { heroCards: [spot.board[0], 'Ac'] });
   const all = [...clash.heroCards, ...clash.board];
   assert.equal(new Set(all).size, all.length);
+});
+
+test('cash first-in training removes non-blind limps and preserves blind completes and overlimps', () => {
+  const base = createSpot('preflop-co-open');
+  const canCall = (spot) => legalActions(spot).some((action) => action.id === 'call');
+  assert.equal(canCall(base), false);
+  assert.equal(canCall({ ...base, heroPosition: 'SB', toCall: 0.5 }), true);
+  assert.equal(canCall({ ...base, players: 2, heroPosition: 'BTN', toCall: 0.5 }), true);
+  assert.equal(canCall({ ...base, spotType: 'iso-raise' }), true);
+});
+
+test('editing one range preset drops only that side’s inherited line weights and labels', () => {
+  const base = { ...createSpot('flop-dry-cbet'), heroRangeWeights: { AA: 0.4 }, opponentRangeWeights: { KK: 0.5 },
+    opponentRangeLabel: 'Modeled line', opponentRangeConditioned: true, streetStartOpponentRangeWeights: { KK: 1 } };
+  const next = updateSpot(base, { opponentRange: 'tight' });
+  assert.equal(next.opponentRangeWeights, undefined);
+  assert.equal(next.opponentRangeLabel, undefined);
+  assert.equal(next.opponentRangeConditioned, undefined);
+  assert.equal(next.streetStartOpponentRangeWeights, undefined);
+  assert.deepEqual(next.heroRangeWeights, base.heroRangeWeights);
 });
 
 test('a full hand can be played to completion without illegal states', () => {

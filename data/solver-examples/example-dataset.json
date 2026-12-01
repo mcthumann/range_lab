@@ -4,6 +4,7 @@
     {
       "match": {
         "street": "flop",
+        "players": 9,
         "spotType": "continuation-bet",
         "heroPosition": "CO",
         "opponentPosition": "BB",
@@ -65,6 +66,7 @@
     {
       "match": {
         "street": "flop",
+        "players": 9,
         "spotType": "continuation-bet",
         "heroPosition": "BTN",
         "opponentPosition": "BB",
@@ -124,6 +126,7 @@
     {
       "match": {
         "street": "preflop",
+        "players": 9,
         "spotType": "blind-defense",
         "heroPosition": "BB",
         "opponentPosition": "BTN",

@@ -8,9 +8,10 @@
 //   applyHeroAction(hand, action); // action from legalActions(spot)
 //   advance(hand);                 // ...and so on until hand.complete
 //
-// Opponents follow simple, transparent heuristics (Chen-formula preflop thresholds and
-// made-hand/draw strength postflop). The balanced profile is the simulator's default policy.
+// The balanced profile uses training charts for first-in and BB-defense spots. Other preflop
+// lines and profiles use Chen thresholds. Postflop decisions use made-hand and draw strength.
 import { DECK, positionsFor, POSTFLOP_ORDER } from './game.js';
+import { canonicalHand, preflopBbDefenseMix, preflopOpeningMix } from './preflop-gto.js';
 
 export const PROFILES = Object.freeze({
   gto: {
@@ -457,11 +458,45 @@ function behindCount(hand, position) {
   return hand.positions.length - 1 - index;
 }
 
+/** Chart-backed branches shared by live decisions and the range replay. */
+export function chartedVillainActions(hand, seat) {
+  if (hand.street !== 'preflop' || seat.profile !== 'gto' || hand.limpers) return null;
+  const stackTotal = seat.stack + seat.committed;
+  const sizeTo = (to) => (to >= stackTotal * 0.4 ? stackTotal : round2(to));
+  const handClass = canonicalHand(seat.cards);
+  let mix;
+  let target;
+  if (hand.raises === 0 && seat.position !== 'BB') {
+    mix = preflopOpeningMix(handClass, seat.position, hand.players, hand.stackDepth ?? stackTotal);
+    target = sizeTo(seat.position === 'SB' ? 3 : 2.5);
+  } else if (hand.raises === 1 && seat.position === 'BB' && hand.aggressor) {
+    const pot = potTotal(hand);
+    const toCall = Math.max(0, hand.currentBet - seat.committed);
+    // An extra caller changes the decision, and large opens fall outside this base chart.
+    if (pot > hand.currentBet + 1.51 || toCall / (pot + toCall) > 0.34) return null;
+    mix = preflopBbDefenseMix(handClass, hand.aggressor, hand.players, toCall, pot);
+    target = sizeTo(hand.currentBet * 3.8);
+  } else {
+    return null;
+  }
+  return [
+    { type: 'raise', to: target, weight: mix.raise },
+    { type: 'call', weight: mix.call },
+    { type: 'fold', weight: Math.max(0, 1 - mix.raise - mix.call) },
+  ];
+}
+
 /** Decides an opponent action: { type, to }. Exported so profiles can be unit-tested. */
 export function villainDecision(hand, seat, madeHand = null) {
   const p = PROFILES[seat.profile] ?? PROFILES.gto;
   const rng = hand.rng;
-  const jitter = (rng() - 0.5) * 1.6;
+  const firstDraw = rng();
+  const chart = chartedVillainActions(hand, seat);
+  if (chart) {
+    if (firstDraw < chart[0].weight) return { type: 'raise', to: chart[0].to };
+    return { type: firstDraw < chart[0].weight + chart[1].weight ? 'call' : 'fold' };
+  }
+  const jitter = (firstDraw - 0.5) * 1.6;
   const toCall = round2(Math.max(0, hand.currentBet - seat.committed));
   const stackTotal = seat.stack + seat.committed;
   const sizeTo = (to) => (to >= stackTotal * 0.4 ? stackTotal : round2(to));
@@ -536,7 +571,7 @@ export function villainDecision(hand, seat, madeHand = null) {
 function decisionContext(hand, seat) {
   return {
     position: seat.position, profile: seat.profile, street: hand.street, board: [...hand.board],
-    players: hand.players, positions: hand.positions, currentBet: hand.currentBet, raises: hand.raises,
+    players: hand.players, positions: hand.positions, currentBet: hand.currentBet, raises: hand.raises, stackDepth: hand.stackDepth,
     limpers: hand.limpers, preflopAggressor: hand.preflopAggressor, aggressor: hand.aggressor, pot: potTotal(hand),
     committed: seat.committed, stack: seat.stack, minRaise: hand.minRaise, logIndex: hand.log.length,
   };
@@ -638,6 +673,18 @@ export function toSpot(hand, mode = 'hand') {
   } else {
     spotType = hand.preflopAggressor === hero.position ? 'continuation-bet' : 'defense';
   }
+  const postflopContext = hand.street === 'preflop' ? {} : {
+    activePositions: active(hand).map((seat) => seat.position),
+    playersInPot: active(hand).length,
+    preflopRaises: hand.log.filter((entry) => entry.street === 'preflop' && ACTION_KIND[entry.type] === 'raise').length,
+    streetStartedMultiway: active(hand).length > 2
+      || hand.log.some((entry) => entry.street === hand.street && entry.type === 'fold'),
+    liveStreetLine: {
+      street: hand.street, hero: hero.position, opponent: villain.position, toCall, heroCommitted: hero.committed,
+      actions: hand.log.filter((entry) => entry.street === hand.street && ACTION_KIND[entry.type])
+        .map(({ type, position, amount }) => ({ type, position, amount })),
+    },
+  };
   return {
     id: `random-${hand.street}-${hand.log.length}`,
     mode,
@@ -648,6 +695,7 @@ export function toSpot(hand, mode = 'hand') {
     group: 'Random hands',
     description: '',
     players: hand.players,
+    ...postflopContext,
     heroPosition: hero.position,
     opponentPosition: villain.position,
     stackDepth: hand.stackDepth,
@@ -668,7 +716,7 @@ export function toSpot(hand, mode = 'hand') {
     history: [],
     complete: hand.complete,
     roundComplete: false,
-    spr: effectiveStack / pot,
+    spr: round2(effectiveStack / pot),
   };
 }
 

@@ -11,6 +11,8 @@
  *   personal history (`My play`) Decision Graph views with curved SVG transition edges.
  */
 import { DECK, RANGE_PROFILES, getSpots, positionsFor, rangeMatrix } from './game.js';
+import { canonicalHand, preflopRangeChart } from './preflop-gto.js';
+import { rangeWeightBand, rangeWeightText } from './ranges.js';
 import { strategyStudy } from './ui.js';
 import {
   CURRICULUM_CHAPTERS,
@@ -90,19 +92,20 @@ function rangeOptions(current) {
   return profiles;
 }
 
-export function renderScenarioEditor(state) {
+export function renderScenarioEditor(state, { hasLiveHand = false } = {}) {
   const hero = state.heroCards ?? [];
   const board = state.board ?? [];
   const unavailable = new Set([...hero, ...board]);
   const positions = positionsFor(state.players).map(position => [position, position]);
   const stackDepths = [...new Set([40, 100, 200, state.stackDepth])].sort((a, b) => a - b);
   const stackOptions = stackDepths.map(depth => [depth, `${depth} bb`]);
-  const spr = state.pot > 0 ? Number((state.effectiveStack / state.pot).toFixed(2)) : 0;
+  const spr = state.pot > 0 ? Math.round(state.effectiveStack / state.pot * 100) / 100 : 0;
   const boardCardNames = ['Flop 1', 'Flop 2', 'Flop 3', 'Turn', 'River'];
   return `<section class="explorer-dialog scenario-editor" id="scenario-editor" aria-labelledby="scenario-editor-title">
     <header class="explorer-dialog-header">
       <div>
-        <h2 id="scenario-editor-title" tabindex="-1">Scenario</h2>
+        <h2 id="scenario-editor-title" tabindex="-1">Scenario preview</h2>
+        <p class="scenario-preview-note">${hasLiveHand ? 'Explore a copy of this spot. Resume hand returns to the live hand.' : 'Explore a copy of this spot.'}</p>
       </div>
       <button class="explorer-close" type="button" data-close-editor aria-label="Close scenario editor">×</button>
     </header>
@@ -145,17 +148,17 @@ export function renderScenarioEditor(state) {
   </section>`;
 }
 
-function weightingBand(weight) {
-  return Math.ceil(Math.max(0, Math.min(weight, 1)) * 4);
-}
-
-function matrixCell(cell, side, title, heroHand) {
+function matrixCell(cell, side, heroHand, basis, retainedHand) {
   const weight = Number(cell.weight) || 0;
-  const percentage = Math.round(weight * 1000) / 10;
   const current = side === 'hero' && cell.hand === heroHand;
+  const term = basis === 'modeled' ? 'estimated line weight' : basis === 'chart' ? 'training chart weight' : 'range weight';
+  const weightDescription = current && retainedHand === cell.hand ? 'included for analysis' : `${rangeWeightText(weight, basis)} ${term}`;
+  const description = current && !weight
+    ? 'dealt hand, outside this range'
+    : `${weightDescription}${current ? ', dealt hand' : ''}`;
   return `<button type="button" class="explorer-range-cell${current ? ' is-current-hand' : ''}"
-    data-range-side="${side}" data-range-hand="${escapeHtml(cell.hand)}" data-weight="${weightingBand(weight)}"
-    title="${escapeHtml(cell.hand)} · ${percentage}%" aria-label="${escapeHtml(cell.hand)}, ${percentage}% in ${title.toLowerCase()}${current ? ', current hand' : ''}">
+    data-range-side="${side}" data-range-hand="${escapeHtml(cell.hand)}" data-weight="${rangeWeightBand(weight)}"
+    title="${escapeHtml(cell.hand)} · ${escapeHtml(description)}" aria-label="${escapeHtml(cell.hand)}, ${escapeHtml(description)}">
     ${escapeHtml(cell.hand)}
   </button>`;
 }
@@ -164,32 +167,27 @@ function renderRange(state, side, label) {
   const position = state[`${side}Position`];
   const profile = state[`${side}Range`];
   const weights = state[`${side}RangeWeights`];
-  const matrix = rangeMatrix(profile, position, weights, state.players);
-  const isCustom = typeof profile === 'object' || Boolean(weights && Object.keys(weights).length);
-  // A range rebuilt from the opponent's actual line (app.js withLineRange) is named for that.
-  const profileName = state[`${side}RangeLabel`] ?? (isCustom ? 'Custom mix' : RANGE_PROFILES[profile] ?? profile);
-  const [first, second] = state.heroCards ?? [];
-  let heroHand = '';
-  if (first && second) {
-    const ranks = 'AKQJT98765432';
-    const firstRank = first[0];
-    const secondRank = second[0];
-    if (firstRank === secondRank) {
-      heroHand = firstRank + secondRank;
-    } else {
-      const [high, low] = [firstRank, secondRank].sort((a, b) => ranks.indexOf(a) - ranks.indexOf(b));
-      heroHand = high + low + (first.at(-1) === second.at(-1) ? 's' : 'o');
-    }
-  }
+  const lineLabel = state[`${side}RangeLabel`];
+  const chart = lineLabel ? null : preflopRangeChart(state, side);
+  const matrix = rangeMatrix(chart?.weights ?? profile, position, weights, state.players);
+  const isCustom = !lineLabel && (typeof profile === 'object' || Boolean(weights && Object.keys(weights).length));
+  const basis = state[`${side}RangeBasis`] ?? (lineLabel ? 'modeled' : chart && !isCustom ? 'chart' : 'preset');
+  const profileName = lineLabel ?? (isCustom ? 'Custom mix' : chart?.label ?? RANGE_PROFILES[profile] ?? profile);
+  const definition = basis === 'modeled'
+    ? 'Estimated share of each available hand class retained after the actions shown. Can change with actions and blockers.'
+    : basis === 'chart'
+      ? 'Training chart estimates of how often each hand takes this action or continues.'
+      : 'Starting preset or custom weights for each hand class.';
+  const heroHand = state.heroCards?.length === 2 ? canonicalHand(state.heroCards) : '';
   return `<section class="explorer-range" aria-label="${label} range matrix">
     <div class="explorer-range-heading">
       <div>
         <h3>${label} range</h3>
-        <p>${escapeHtml(position)} <span aria-hidden="true">·</span> ${escapeHtml(profileName)}</p>
+        <p title="${escapeHtml(definition)}">${escapeHtml(position)} <span aria-hidden="true">·</span> ${escapeHtml(profileName)} <span aria-hidden="true">·</span> ${basis === 'modeled' ? 'Estimated weights' : basis === 'chart' ? 'Training chart' : 'Range weights'}</p>
       </div>
       ${isCustom ? `<button class="explorer-reset" type="button" data-range-reset="${side}">Reset</button>` : ''}
     </div>
-    <div class="explorer-matrix">${matrix.flat().map(cell => matrixCell(cell, side, label, heroHand)).join('')}</div>
+    <div class="explorer-matrix" role="group" aria-label="${escapeHtml(definition)}">${matrix.flat().map(cell => matrixCell(cell, side, heroHand, basis, state.heroRangeRetainedHand)).join('')}</div>
   </section>`;
 }
 

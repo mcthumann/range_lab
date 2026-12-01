@@ -93,7 +93,7 @@ function normalizeSpot(spot) {
     heroRangeWeights: { ...spot.heroRangeWeights },
     opponentRangeWeights: { ...spot.opponentRangeWeights },
     texture: getBoardTexture(spot.board),
-    spr: spot.effectiveStack / spot.pot,
+    spr: bb(spot.effectiveStack / spot.pot),
     history: [],
     complete: false,
     roundComplete: false,
@@ -209,16 +209,25 @@ export function updateSpot(state, patch) {
   const betSizes = (Array.isArray(patch.betSizes) && patch.betSizes.length === 2)
     ? patch.betSizes.map((size, index) => clampNumber(size, 1, 500, state.betSizes[index])).sort((a, b) => a - b)
     : state.betSizes;
+  const replaceHeroRange = Object.hasOwn(patch, 'heroRange') && isRange(patch.heroRange);
+  const replaceOpponentRange = Object.hasOwn(patch, 'opponentRange') && isRange(patch.opponentRange);
   return {
     ...state,
     players, street, stackDepth, effectiveStack, pot, toCall, heroPosition, opponentPosition, heroCards, board,
     heroRange: isRange(patch.heroRange) ? patch.heroRange : state.heroRange,
     opponentRange: isRange(patch.opponentRange) ? patch.opponentRange : state.opponentRange,
-    heroRangeWeights: isRangeMap(patch.heroRangeWeights) ? patch.heroRangeWeights : state.heroRangeWeights,
-    opponentRangeWeights: isRangeMap(patch.opponentRangeWeights) ? patch.opponentRangeWeights : state.opponentRangeWeights,
+    heroRangeWeights: isRangeMap(patch.heroRangeWeights) ? patch.heroRangeWeights : replaceHeroRange ? undefined : state.heroRangeWeights,
+    opponentRangeWeights: isRangeMap(patch.opponentRangeWeights) ? patch.opponentRangeWeights : replaceOpponentRange ? undefined : state.opponentRangeWeights,
+    heroRangeLabel: replaceHeroRange ? undefined : state.heroRangeLabel,
+    heroRangeBasis: replaceHeroRange ? undefined : state.heroRangeBasis,
+    heroRangeRetainedHand: replaceHeroRange ? undefined : state.heroRangeRetainedHand,
+    opponentRangeLabel: replaceOpponentRange ? undefined : state.opponentRangeLabel,
+    opponentRangeBasis: replaceOpponentRange ? undefined : state.opponentRangeBasis,
+    opponentRangeConditioned: replaceOpponentRange ? undefined : state.opponentRangeConditioned,
+    streetStartOpponentRangeWeights: replaceOpponentRange ? undefined : state.streetStartOpponentRangeWeights,
     betSizes: betSizes[0] !== betSizes[1] ? betSizes : state.betSizes,
     texture: getBoardTexture(board),
-    spr: effectiveStack / pot,
+    spr: bb(effectiveStack / pot),
   };
 }
 
@@ -248,8 +257,13 @@ export function legalActions(state) {
   const { toCall, effectiveStack, pot, street, spotType } = state;
   const call = Math.min(toCall, effectiveStack);
   const actions = toCall > 0
-    ? [{ id: "fold", label: "Fold", size: 0 }, { id: "call", label: "Call", size: call }]
+    ? [{ id: "fold", label: "Fold", size: 0 }]
     : [{ id: "check", label: "Check", size: 0 }];
+  // In an unopened cash pot, teach non-blind seats to open or fold. The small blind can
+  // complete, including the button that posts the small blind heads up. Overlimps use another spot type.
+  const firstInOpenOrFold = street === 'preflop' && spotType === 'rfi'
+    && state.heroPosition !== 'SB' && !(state.players === 2 && state.heroPosition === 'BTN');
+  if (toCall > 0 && !firstInOpenOrFold) actions.push({ id: 'call', label: 'Call', size: call });
 
   if (street === "preflop" || toCall > 0) {
     const minimum = minimumRaiseSize(state);
@@ -285,7 +299,7 @@ function historyEntry(state, actor, action, label, size = 0) {
 function addToPot(state, amount, heroInvestment = 0) {
   const pot = bb(state.pot + amount);
   const effectiveStack = bb(state.effectiveStack - heroInvestment);
-  return { ...state, pot, effectiveStack, spr: effectiveStack / pot };
+  return { ...state, pot, effectiveStack, spr: bb(effectiveStack / pot) };
 }
 
 export function applyOpponentAction(state, size) {

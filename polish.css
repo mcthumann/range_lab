@@ -292,8 +292,9 @@ html { scrollbar-gutter: stable; }
 #app .analysis-modal {
   width: min(100%, 1080px);
   max-height: calc(100dvh - 40px);
-  overflow-y: auto;
+  overflow: hidden;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 16px;
   padding: 18px 20px 20px;
   background: #141619;
@@ -329,8 +330,11 @@ html { scrollbar-gutter: stable; }
 #app .analysis-modal-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #262b32;
 }
 
 #app .analysis-modal-grid {
@@ -338,6 +342,8 @@ html { scrollbar-gutter: stable; }
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   gap: 16px;
   align-items: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 #app .analysis-modal-left,
@@ -945,7 +951,7 @@ html { scrollbar-gutter: stable; }
     display: none !important;
   }
   #app .training-grid .table-shell > .decision-bar { padding: 8px 0 0 !important; min-height: 0; }
-  #app .training-grid .table-shell > .session-stats { position: absolute; right: 0; bottom: 18px; padding: 0; }
+  #app .training-grid .table-shell > .session-stats { margin: 10px 0 0; padding: 0; }
   #app .training-grid .log-panel { position: absolute; left: 0; bottom: 0; z-index: 7; margin: 0; width: auto; max-width: 380px; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
   #app .training-grid .log-panel > summary { padding: 8px 12px; border-radius: 8px; background: rgba(255, 255, 255, .04); }
   #app .training-grid .log-panel[open] > .log-body {
@@ -986,7 +992,7 @@ html { scrollbar-gutter: stable; }
 
 /* ---------- Action history as tiles (Claude) ----------
    One square per action: who on top (YOU or the seat), a symbol and amount below, coloured by
-   action. Other players' folds collapse into one "+N ✕" tile. */
+   action. Other players' folds collapse into one labelled tile. */
 #app .ls-wrap { flex: 1; min-width: 0; display: grid; gap: 4px; }
 #app .ls-wrap > .line-strip { flex: none; }
 #app .ls-moves { display: flex; flex-wrap: nowrap; gap: 4px; align-items: stretch; }
@@ -1001,6 +1007,7 @@ html { scrollbar-gutter: stable; }
 #app .ls-tile.is-call { background: rgba(110, 160, 230, .2); color: #a9c8f2; }
 #app .ls-tile.is-check { background: rgba(255, 255, 255, .08); color: #cfd6de; }
 #app .ls-tile.is-fold { background: rgba(255, 255, 255, .03); color: #8a929c; }
+#app .ls-tile.is-fold > .ls-fold-label { font-size: .72rem; }
 #app .ls-tile.is-hero { box-shadow: inset 0 0 0 1.5px rgba(168, 140, 255, .75); }
 #app .ls-tile.is-hero i { color: #cbb9ff; opacity: 1; }
 #app .ls-wait { align-self: center; font-size: .68rem; color: var(--text-muted, #9aa3ad); }
@@ -1126,25 +1133,6 @@ html { scrollbar-gutter: stable; }
 #app .hand-read-seen b { color: #cbb9ff; margin-right: 4px; }
 #app .coach-reason.is-factor { background: rgba(110, 160, 230, .16); color: #a9c8f2; }
 
-/* ---------- Analysis popup placement (Claude) ----------
-   Desktop: the popup is only as wide as its columns need, sits above the action-button row, and
-   its buttons dock exactly over the action buttons (app.js placePopupActions sets --act-cx and
-   --act-top from the decision bar), so acting and continuing are one small mouse move apart. */
-@media (min-width: 921px) and (min-height: 561px) {
-  #app .analysis-overlay.has-docked-actions { place-items: center; padding: 14px 20px calc(100dvh - var(--act-top) + 12px); }
-  #app .analysis-overlay.has-docked-actions > .analysis-modal {
-    width: fit-content; max-width: calc(100vw - 40px);
-    max-height: calc(var(--act-top) - 26px);
-  }
-  #app .analysis-overlay.has-docked-actions .analysis-modal-actions {
-    position: fixed; left: var(--act-cx); top: var(--act-top); translate: -50% 0; z-index: 2;
-    display: flex; gap: 8px; padding: 6px; border-radius: 12px;
-    background: rgba(20, 22, 25, .96); box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 12px 30px rgba(0, 0, 0, .55);
-  }
-  #app .analysis-overlay.has-docked-actions .analysis-modal-actions .btn { min-height: 44px; padding-inline: 18px; font-size: .95rem; }
-}
-
-
 /* ---------- Analysis popup: layout by content (Claude) ----------
    .layout-1: just the verdict column. .layout-2: verdict + explanation or answers. .layout-3: all
    three. Each column is its own stack, so no box is stretched to match a taller neighbour. */
@@ -1154,6 +1142,9 @@ html { scrollbar-gutter: stable; }
 #app .analysis-modal-grid.layout-1 { grid-template-columns: minmax(0, 460px); }
 #app .analysis-modal-grid.layout-2 { grid-template-columns: minmax(0, 400px) minmax(0, 460px); }
 #app .analysis-modal-grid.layout-3 { grid-template-columns: minmax(0, 380px) minmax(0, 440px) minmax(0, 400px); }
+#app .analysis-modal:has(> .layout-1) { width: min(100%, 510px); }
+#app .analysis-modal:has(> .layout-2) { width: min(100%, 930px); }
+#app .analysis-modal:has(> .layout-3) { width: min(100%, 1300px); }
 @media (max-width: 1099.98px) {
   #app .analysis-modal-grid.layout-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   #app .analysis-modal-grid.layout-3 > .analysis-modal-mid { grid-column: 1 / -1; }
@@ -1792,10 +1783,6 @@ html, body {
     font-size: 0.68rem !important;
   }
 
-  /* Hide redundant text session-stats line on portrait phone (HUD ring/streak already shows on table) */
-  #app .session-stats {
-    display: none !important;
-  }
 }
 
 /* ---------- Decision insight (Claude) ----------
@@ -2022,17 +2009,16 @@ html, body {
   border-color: #6b7280 !important;
 }
 
-/* ---------- Session panel (Claude) ----------
-   "12 hands · +3.5 BB · 82% accuracy" opening (upward) to win rate, EV lost and accuracy by situation. */
-#app .session-panel { position: relative; opacity: 1; }
+/* Session details stay in the table's layout as their content grows. */
+#app .session-panel { justify-self: end; width: min(100%, 360px); opacity: 1; }
 #app .session-panel > summary {
-  list-style: none; cursor: pointer; padding: 5px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700;
+  display: inline-block; list-style: none; cursor: pointer; padding: 7px 11px; border-radius: 999px; font-size: .78rem; font-weight: 700;
   color: #d9ccff; background: rgba(168, 140, 255, .1); border: 1px solid rgba(168, 140, 255, .3); white-space: nowrap;
 }
 #app .session-panel > summary::-webkit-details-marker { display: none; }
 #app .session-panel[open] > summary { background: rgba(168, 140, 255, .22); color: #fff; }
 #app .session-panel .ss-body {
-  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 40; width: 300px; max-width: calc(100vw - 24px);
+  margin-top: 6px;
   padding: 12px 14px; border-radius: 12px; text-align: left; background: #1d1636; border: 1px solid rgba(168, 140, 255, .35);
   box-shadow: 0 16px 40px rgba(0, 0, 0, .55); color: #ece8ff; font-size: .84rem;
 }
@@ -2042,10 +2028,23 @@ html, body {
 #app .ss-row span { flex: 1; color: #cfc6ee; }
 #app .ss-row b { font-variant-numeric: tabular-nums; }
 #app .ss-row small, #app .ss-spot small { color: #a99ad6; font-size: .72rem; }
-#app .ss-spot { display: grid; grid-template-columns: minmax(0, 1fr) 60px 36px 34px; align-items: center; gap: 6px; padding: 3px 0; }
-#app .ss-spot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc6ee; }
+#app .ss-spot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(24px, 17%) 36px 34px; align-items: center; gap: 6px; padding: 3px 0; }
+#app .ss-spot span { overflow-wrap: anywhere; color: #cfc6ee; }
 #app .ss-spot i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #8ff0c0 var(--a), rgba(255, 255, 255, .1) var(--a)); }
 #app .ss-spot b { text-align: right; font-variant-numeric: tabular-nums; }
+
+#app .recap-grid-scroll { min-width: 0; overflow-x: auto; }
+@media (max-width: 600px) {
+  #app .analysis-modal .pq-pair { grid-template-columns: minmax(0, 1fr) !important; }
+  #app .analysis-modal .pq-pair-item .pq-grid { width: 100%; max-width: 300px !important; }
+  #app .analysis-modal .pq-pair-item .pq-grid.is-labeled i { font-size: max(9px, 4cqi); }
+  #app .analysis-modal .recap-grid { width: 100%; min-width: 250px; max-width: 340px; }
+  #app .analysis-modal .rg-cell { font-size: 9px; }
+  #app .analysis-modal .explorer-range-layout { grid-template-columns: minmax(0, 1fr); }
+  #app .analysis-modal .explorer-range { overflow-x: auto; }
+  #app .analysis-modal .explorer-matrix { min-width: 265px; }
+  #app .analysis-modal .explorer-range-cell { font-size: .65rem; }
+}
 
 /* ---------- Explanation: one key line, the rest behind "Why?" (insight.js insightHtml) ---------- */
 .decision-insight .insight-key { font-size: 15.5px; line-height: 1.55; font-weight: 500; }

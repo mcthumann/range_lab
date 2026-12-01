@@ -101,6 +101,20 @@ test('flop, preflop and multiway spots are left to the built-in engine', () => {
   assert.ok(buildSolveRequest(riverSpot({ street: 'flop', board: ['Kc', '7d', '2s'] })).skip);
   assert.ok(buildSolveRequest(riverSpot({ street: 'preflop', board: [] })).skip);
   assert.ok(buildSolveRequest(riverSpot({ activePositions: ['BTN', 'BB', 'CO'] })).skip);
+  assert.ok(buildSolveRequest(riverSpot({ activePositions: ['BTN', 'BB'], streetStartedMultiway: true })).skip);
+});
+
+test('a live river reraising line replays each prior action and price edits make the line synthetic', () => {
+  const spot = riverSpot({ heroPosition: 'BB', opponentPosition: 'BTN', pot: 60, toCall: 24, heroCommitted: 8,
+    effectiveStack: 82, liveStreetLine: { street: 'river', hero: 'BB', opponent: 'BTN', toCall: 24, heroCommitted: 8,
+      actions: [{ type: 'check', position: 'BB', amount: 0 }, { type: 'bet', position: 'BTN', amount: 3 },
+        { type: 'raise', position: 'BB', amount: 8 }, { type: 'raise', position: 'BTN', amount: 29 }] } });
+  assert.deepEqual(buildSolveRequest(spot).request.line, [
+    { a: 'check' }, { a: 'bet', to: 300 }, { a: 'raise', to: 800 }, { a: 'raise', to: 3200 },
+  ]);
+  assert.deepEqual(buildSolveRequest({ ...spot, toCall: 16 }).request.line, [
+    { a: 'bet', to: 800 }, { a: 'raise', to: 2400 },
+  ]);
 });
 
 test('a river solve maps 1:1 onto the legal actions and feeds strategy.js as an exact provider', () => {
@@ -112,6 +126,44 @@ test('a river solve maps 1:1 onto the legal actions and feeds strategy.js as an 
   const strategy = calculateStrategy(state, () => record);
   assert.equal(strategy.exact, true);
   assert.equal(strategy.source, record.source);
+});
+
+test('river facing a raise uses the current decision EV with prior investment sunk', () => {
+  const spot = riverSpot({ heroPosition: 'BB', opponentPosition: 'BTN', heroCards: ['As', 'Qh'],
+    board: ['Qd', '7s', '2c', '9s', 'Kh'], pot: 54, toCall: 20, heroCommitted: 7, effectiveStack: 83 });
+  const record = solveWith(run, spot);
+  assert.ok(record.actions, record.skip);
+  const { request } = buildSolveRequest(spot);
+  const raw = run(request);
+  assert.equal(record.actions.find(({ id }) => id === 'fold').ev, 0);
+  near(record.actions.find(({ id }) => id === 'call').ev, raw.equity * (spot.pot + spot.toCall) - spot.toCall,
+    0.011, 'river call only subtracts the amount due now');
+});
+
+test('native solver replays the street from prior-street ranges and never silently substitutes a preset', async () => {
+  const spot = riverSpot({ opponentRangeWeights: { AA: 1 }, streetStartOpponentRangeWeights: { QQ: 1 } });
+  const { request } = buildSolveRequest(spot);
+  const villain = 1 - request.hero_player;
+  const expected = rangeString(spot.opponentRange, spot.opponentPosition, { QQ: 1 }, spot.players);
+  assert.equal(request.ranges[villain], expected);
+  let calls = 0;
+  const unavailable = () => { calls += 1; return { ok: false, error: 'Unsolvable input ranges' }; };
+  assert.equal(solveWith(unavailable, spot).skip, 'Unsolvable input ranges');
+  const provider = createRealSolver({ runAsync: unavailable });
+  assert.equal(await provider.solve(spot), null);
+  assert.equal(provider.provider(spot), null);
+  assert.equal(calls, 2);
+});
+
+test('reasoning on a compact tree does not replace the review solution', async () => {
+  const spot = riverSpot();
+  const provider = createRealSolver({ runAsync: run });
+  const compact = await provider.solve(spot, { curve: false });
+  assert.ok(compact?.actions);
+  assert.equal(provider.provider(spot), null);
+  const review = await provider.solve(spot);
+  assert.equal(provider.provider(spot), review);
+  assert.ok(review.sizeCurve.length > compact.sizeCurve.length);
 });
 
 test('top pair top kicker value-bets the river when checked to, and the nuts never fold', () => {

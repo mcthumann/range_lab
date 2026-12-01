@@ -44,6 +44,16 @@ export function renderUploadInput({ importing = false, label = 'Choose hand hist
   ${privacyNoteHtml()}`;
 }
 
+export function renderPasteHistory({ importing = false, pasteText = '' } = {}) {
+  return `<details class="paste-history" ${pasteText ? 'open' : ''}>
+    <summary>Paste hand history</summary>
+    <form data-hand-history-paste>
+      <label><span>Hand history text</span><textarea name="history" rows="5" required spellcheck="false" ${importing ? 'disabled' : ''}>${safe(pasteText)}</textarea></label>
+      <button type="submit" class="button button-muted" ${importing ? 'disabled' : ''}>Import pasted hands</button>
+    </form>
+  </details>`;
+}
+
 export function renderAccountPanel({ account, preferencesPending = false } = {}) {
   if (!account) return '';
   const { user, status, provider, authOpen, authBusy, authNotice } = account;
@@ -76,7 +86,7 @@ export function renderAccountPanel({ account, preferencesPending = false } = {})
   </div>`;
 }
 
-export function renderOnboarding({ stage, preferences, account, preferencesPending, hands, activeGuide, heroName, importing, notice }) {
+export function renderOnboarding({ stage, preferences, account, preferencesPending, hands, activeGuide, heroName, importing, notice, pasteText }) {
   const count = hands.length;
   const level = SKILL_LEVELS.find((item) => item.id === preferences.skillLevel);
   const accountPanel = renderAccountPanel({ account, preferencesPending });
@@ -117,6 +127,7 @@ export function renderOnboarding({ stage, preferences, account, preferencesPendi
         <ul aria-label="Hands by poker room">${[...roomCounts].map(([site, total]) => `<li>${safe(site)} · ${total.toLocaleString()}</li>`).join('')}</ul>
       </div>` : ''}
       ${renderUploadInput({ importing, heroName, label: count ? 'Add more hand history files' : 'Choose hand history files', needsName: sources.includes('pokernow') || notice?.issues?.some(({ text }) => text.includes('display name')) })}
+      ${renderPasteHistory({ importing, pasteText })}
       ${errors}
       ${count ? `<button type="button" class="button button-primary setup-finish" data-command="onboarding-finish">View my profile ${icon('chevron', 14)}</button>` : ''}
     </div>` : ''}

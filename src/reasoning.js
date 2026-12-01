@@ -14,6 +14,7 @@
 import { evaluateHand } from './simulation.js';
 import { handKind } from './hand-read.js';
 import { rangeMatrix } from './ranges.js';
+import { preflopOpeningRange } from './preflop-gto.js';
 
 const RANKS = '23456789TJQKA';
 const SUITS = ['s', 'h', 'd', 'c'];
@@ -424,25 +425,18 @@ export function boardChangeLine(spot) {
 
 /**
  * Preflop, first in: is the hand inside this position's opening range, and how wide is that range?
- * From the app's own opening chart (rangeMatrix for the hero's position and profile).
+ * Uses the same first-in chart as the strategy and balanced training opponents.
  */
 export function openRangeLine(spot) {
   const hero = spot.heroCards ?? [];
   if (hero.length !== 2) return '';
   const mine = classOf(hero);
-  let total = 0;
-  let weight = 0;
-  for (const row of rangeMatrix(spot.heroRange ?? 'balanced', spot.heroPosition, spot.heroRangeWeights ?? {}, spot.players)) {
-    for (const cell of row) {
-      const combos = cell.hand.length === 2 ? 6 : cell.hand[2] === 's' ? 4 : 12;
-      total += combos * cell.weight;
-      if (cell.hand === mine) weight = cell.weight;
-    }
-  }
-  const width = Math.round((total / 1326) * 100);
+  const { weights, percent } = preflopOpeningRange(spot.heroPosition, spot.players, spot.stackDepth);
+  const weight = weights[mine] ?? 0;
+  const width = Math.round(percent);
   const name = comboText(hero);
   const pos = spot.heroPosition ? `the ${spot.heroPosition}` : 'this seat';
-  if (weight >= 0.9) return `${name} is a standard open: ${pos} opens about ${width}% of hands, and this one is well inside that range.`;
-  if (weight >= 0.15) return `${name} is at the edge of ${pos}'s opening range (about ${width}% of hands), so it is opened only some of the time.`;
-  return `${name} is outside ${pos}'s opening range: ${pos} opens about ${width}% of hands, and this one is not among them.`;
+  if (weight >= 0.9) return `${name} is a standard open. The training chart raises about ${width}% of starting combos from ${pos}, and this hand is well inside that range.`;
+  if (weight > 0) return `${name} is at the edge of ${pos}'s opening range. The training chart raises about ${width}% of starting combos from this seat and mixes with this hand.`;
+  return `${name} is outside ${pos}'s opening range. The training chart raises about ${width}% of starting combos from this seat.`;
 }

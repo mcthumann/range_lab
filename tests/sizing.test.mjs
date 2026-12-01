@@ -57,11 +57,11 @@ test('raise-to sizing respects the prior raise increment and chips already commi
   assert.equal(heroSeat(hand).committed, 4);
 });
 
-test('evaluateCustomSizing sums to 100% smoothly across the full slider range without duplicate-action dilution', () => {
+test('custom wager trees normalize across the slider without splitting or moving the action grade', () => {
   const spot = createSpot('flop-dry-cbet');
   const bounds = betSizeBounds(spot);
   const steps = 15;
-  let prevCheck = null;
+  let actionLevel = null;
   for (let i = 0; i <= steps; i += 1) {
     const size = bounds.minSize + ((bounds.maxSize - bounds.minSize) * i) / steps;
     const result = evaluateCustomSizing(spot, size);
@@ -70,12 +70,9 @@ test('evaluateCustomSizing sums to 100% smoothly across the full slider range wi
     const total = result.actions.reduce((s, a) => s + a.frequency, 0);
     assert.ok(Math.abs(total - 100) < 0.25, `size ${size} summed to ${total}`);
     assert.ok(result.sizingMeta && Number.isFinite(result.sizingMeta.evDiffVsOptimal));
-    const checkFreq = result.actions[0].frequency;
-    if (prevCheck != null) {
-      // Smooth continuous curve (no sudden 80-point step jumps between adjacent slider notches)
-      assert.ok(Math.abs(checkFreq - prevCheck) < 60, `step jump ${prevCheck} -> ${checkFreq}`);
-    }
-    prevCheck = checkFreq;
+    const mix = result.actionLevel.actions.map(({ id, frequency }) => [id, frequency]);
+    if (actionLevel) assert.deepEqual(mix, actionLevel);
+    else actionLevel = mix;
   }
 });
 

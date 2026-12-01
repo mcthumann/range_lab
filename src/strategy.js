@@ -2,21 +2,9 @@
  * @module strategy
  * Core strategy evaluation, continuous bet-sizing translation, and coaching explanation engine.
  *
- * Organized into 4 functional subsystems:
- * 1. Hand Evaluator & Range Equity (`evaluateSeven`, `estimateRangeMetrics`, `describeHand`):
- *    Deterministic 7-card evaluator and seeded Monte Carlo equity/range-advantage calculator.
- * 2. Solver Dispatch & Bidirectional Force Explanations (`calculateStrategy`, `explainForces`,
- *    `buildActionNarrative`, `buildStreetPlans`):
- *    Combines baseline equity heuristics with exact 169×169 preflop Nash tables (`src/preflop-gto.js`),
- *    the in-browser postflop DCFR solver (`src/cfr-solver.js`), or async TexasSolver WASM overrides
- *    (`src/real-solver.js`), and generates plain-English `forForces` / `againstForces` coaching copy.
- * 3. Continuous Bet Sizing & Action Translation (`betSizeBounds`, `sizingCurve`, `sizingStopDetail`,
- *    `evaluateCustomSizing`, `sizingGuide`):
- *    Evaluates arbitrary slider sizes in big blinds and maps between off-tree sizes and solver stops
- *    using Ganzfried–Sandholm randomized pseudo-harmonic action translation.
- * 4. Action & Sizing Verdict Grading (`strategyMatch`, `sizeGrade`, `decisionBenchmark`,
- *    `createDatasetProvider`, `createCoachingProvider`):
- *    Grades hero actions (`"best"`, `"viable"`, `"close"`, `"mistake"`) and custom bet sizes.
+ * A shared decision benchmark serves live training, study and the scenario editor.
+ * Matched solver records supply their solved tree. Other decisions use authored
+ * preflop charts or a sampled postflop tree, with distinct strategy source labels.
  */
 import { getBoardTexture, isInPosition, legalActions, minimumRaiseSize, preflopCommitted, reraiseTo, positionsFor, rangeMatrix } from './game.js';
 import { solvePostflopCfr } from './cfr-solver.js';
@@ -195,6 +183,7 @@ function weightsFor(profile, position, overrides, players) {
 function equityKey(state) {
   return JSON.stringify([
     [...state.heroCards].sort(), state.board, state.heroPosition, state.opponentPosition,
+    state.players,
     stableRange(state.heroRange), stableRange(state.opponentRange),
     stableRange(state.heroRangeWeights), stableRange(state.opponentRangeWeights),
   ]);
@@ -205,6 +194,7 @@ function equityData(state) {
   if (equityCache.has(key)) return equityCache.get(key);
   const board = state.board.map(toCard);
   const [a, b] = state.heroCards.map(toCard);
+  const river = board.length === 5;
   const hero = { a, b };
   const combos = comboList(
     board,
@@ -223,7 +213,7 @@ function equityData(state) {
   let rangeEquity = 0;
   let compatibleRanges = 0;
   for (let draw = 0; draw < samples; draw += 1) {
-    handEquity += showdown(board, hero, liveVillain(handRandom), handRandom);
+    if (!river) handEquity += showdown(board, hero, liveVillain(handRandom), handRandom);
     const rangeHand = heroSampler(rangeRandom);
     let opponentHand = villainSampler(rangeRandom);
     for (let attempt = 0; attempt < 12 && overlaps(rangeHand, opponentHand); attempt += 1) opponentHand = villainSampler(rangeRandom);
@@ -239,6 +229,9 @@ function equityData(state) {
   let villainTopWeight = 0;
   let allBlocked = 0;
   let topBlocked = 0;
+  const madeValue = board.length ? evaluate([a, b, ...board]) : preflopValue(a, b);
+  const riverHands = { worse: new Map(), better: new Map() };
+  let riverPotShare = 0;
   for (const combo of combos) {
     const top = combo.value >= topValue;
     heroWeight += combo.hero;
@@ -250,17 +243,29 @@ function equityData(state) {
     if (overlaps(combo, hero)) {
       allBlocked += combo.villain;
       if (top) topBlocked += combo.villain;
+    } else if (river && combo.villain > 0) {
+      riverPotShare += combo.villain * (combo.value === madeValue ? 0.5 : Number(combo.value < madeValue));
+      if (combo.value === madeValue) continue;
+      const hands = combo.value < madeValue ? riverHands.worse : riverHands.better;
+      const name = handClass(combo.a, combo.b);
+      const prior = hands.get(name);
+      hands.set(name, { weight: (prior?.weight ?? 0) + combo.villain, value: combo.value });
     }
   }
+  const examples = (hands, order) => [...hands].filter(([, hand]) => hand.weight >= 0.1)
+    .sort(([, first], [, second]) => (first.value - second.value) * order)
+    .slice(0, 2).map(([name]) => name);
   const result = {
-    equity: handEquity / samples,
+    equity: river && villainWeight > allBlocked ? riverPotShare / (villainWeight - allBlocked)
+      : river ? 0.5 : handEquity / samples,
     rangeEquity: compatibleRanges ? rangeEquity / compatibleRanges : 0.5,
     nutEdge: (heroTopWeight / heroWeight || 0) - (villainTopWeight / villainWeight || 0),
     blockedPremium: topBlocked / villainTopWeight || 0,
     blockedOverall: allBlocked / villainWeight || 0,
     uniformFallback: villainWeight === allBlocked,
-    heroNut: state.board.length ? evaluate([a, b, ...board]) >= topValue : preflopValue(a, b) >= topValue,
-    handName: state.board.length ? handNames[Math.floor(evaluate([a, b, ...board]) / handRankUnit)] : handClass(a, b),
+    heroNut: madeValue >= topValue,
+    handName: board.length ? handNames[Math.floor(madeValue / handRankUnit)] : handClass(a, b),
+    riverExamples: river ? { worse: examples(riverHands.worse, -1), better: examples(riverHands.better, 1) } : null,
     strongHand: [cardCode(sorted[0].a), cardCode(sorted[0].b)],
     weakHand: [cardCode(sorted.at(-1).a), cardCode(sorted.at(-1).b)],
   };
@@ -293,6 +298,53 @@ function decisionContext(state, data) {
   return { ...data, firstIn, toCall, inPosition, lastStreet, preflop, spr, texture, boardPressure, blockerEdge, realization, potOdds, mdf };
 }
 
+function riverWagerForces(action, context, state, evidence) {
+  const response = evidence?.responses?.[action.id]?.byStrength;
+  const worseCalls = response?.call?.worse;
+  const betterCalls = response?.call?.better;
+  const betterFolds = response?.fold?.better;
+  const raiseMass = evidence?.responses?.[action.id]?.raise ?? 0;
+  const list = (names) => new Intl.ListFormat('en').format(names);
+  const worse = worseCalls?.examples?.length ? list(worseCalls.examples) : '';
+  const folds = betterFolds?.examples?.length ? list(betterFolds.examples) : '';
+  const sampleWorse = list(context.riverExamples?.worse ?? []);
+  const sampleBetter = list(context.riverExamples?.better ?? []);
+  const phrase = state.toCall > 0 ? 'Raising' : 'Betting';
+  if (worse && worseCalls.mass > (betterCalls?.mass ?? 0) && worseCalls.mass >= (betterFolds?.mass ?? 0)) {
+    return {
+      pro: `${phrase} earns value from worse calls such as ${worse} in this model.`,
+      con: betterCalls?.examples?.length
+        ? `${list(betterCalls.examples)} continue and beat you.${raiseMass > 0.03 ? ' The opponent can also raise and put you to another decision.' : ''}`
+        : 'A larger price can lose calls from the weaker hands that make this size worthwhile.',
+    };
+  }
+  if (folds && betterFolds.mass > 0.01) {
+    return {
+      pro: `${phrase} can bluff better hands such as ${folds} out of the pot in this model.`,
+      con: worse ? `Worse calls such as ${worse} help, while stronger hands can also continue.`
+        : 'Your wager loses when the opponent continues with a better hand.',
+    };
+  }
+  if (response) {
+    return {
+      pro: worse ? `This size draws some worse calls such as ${worse} in the model.`
+        : !context.inPosition && state.toCall === 0
+          ? 'A small bet can set the showdown price when the opponent calls.'
+          : 'This wager needs worse calls or better folds to add value.',
+      con: betterCalls?.examples?.length ? `${list(betterCalls.examples)} can call and beat you. A weak hand folding does not add value if you already beat it.`
+        : 'A fold from a hand you already beat adds little if checking can reach showdown.',
+    };
+  }
+  const likelyValue = context.equity >= 0.5 && sampleWorse;
+  return {
+    pro: likelyValue ? `${phrase} can earn value if weaker hands such as ${sampleWorse} call at this price.`
+      : sampleBetter ? `${phrase} as a bluff depends on whether better hands such as ${sampleBetter} will fold.`
+        : `${phrase} gains when a worse hand calls or a better hand folds.`,
+    con: likelyValue && sampleBetter ? `Better hands in the range, including ${sampleBetter}, still beat you. Higher prices make it harder for worse hands to call.`
+      : 'Folding weaker hands gives up the chance to win against them at showdown.',
+  };
+}
+
 function describeForces(action, context, state, evidence, foldEv = 0) {
   const { equity, handName, potOdds, toCall, inPosition, firstIn, lastStreet, preflop, texture, boardPressure, rangeEquity, nutEdge, spr } = context;
   const price = potOdds === null ? 'the current price' : `the ${percent(potOdds)} break-even price`;
@@ -312,6 +364,11 @@ function describeForces(action, context, state, evidence, foldEv = 0) {
     ? 'The evaluated call earns more than surrendering the pot.'
     : callEdge < -0.02 ? 'The evaluated call gives up value against a fold.' : 'Calling and folding have nearly the same evaluated value.';
   const closesHand = lastStreet || toCall >= state.effectiveStack;
+  if (action.offTree) return {
+    pro: 'A lead changes the action before the preflop raiser has a chance to bet.',
+    con: 'The range-check reference teaches checking to the raiser on this high monotone flop. Leads are outside this training tree.',
+  };
+  if (lastStreet && !['fold', 'check', 'call'].includes(action.id)) return riverWagerForces(action, context, state, evidence);
   switch (action.id) {
     case 'fold':
       return {
@@ -326,6 +383,8 @@ function describeForces(action, context, state, evidence, foldEv = 0) {
       return {
         pro: lastStreet
           ? `${hand} can reach showdown without putting more chips in. ${inPosition ? 'Checking back also closes the action.' : 'Checking leaves the opponent free to set the price.'}`
+          : evidence?.rangeCheckOnly
+            ? 'Check to the preflop raiser on this high monotone board. Keeping strong hands in the checking range leaves room to call or check-raise.'
           : `Checking keeps ${hand.toLowerCase()} in a smaller pot. ${texture === 'dry' ? 'The dry board gives fewer draws a free chance to catch up.' : position}`,
         con: lastStreet
           ? 'A bet can collect from worse hands or make better hands fold. Checking gives up both opportunities.'
@@ -339,6 +398,8 @@ function describeForces(action, context, state, evidence, foldEv = 0) {
       return {
         pro: firstIn
           ? `Limping costs ${size} and keeps weaker hands in the pot, leaving ${handName} a chance to improve without building a large pot.`
+          : closesHand
+            ? `Calling ${size} wins at showdown when ${opponent} is bluffing or betting a worse hand. ${callWorth}`
           : `Calling ${size} keeps ${opponent}’s bluffs and weaker hands in. ${callWorth}`,
         con: firstIn
           ? 'Limping gives up the chance to win the blinds immediately and lets players behind enter cheaply or raise.'
@@ -347,6 +408,10 @@ function describeForces(action, context, state, evidence, foldEv = 0) {
             : `Paying ${price} buys another street, where future bets can change how much equity the hand converts to profit. ${position}`,
       };
     case 'all-in':
+      if (action.shoveEstimate) return {
+        pro: 'A shove wins the current pot when every remaining player folds. Your cards remove some possible calls.',
+        con: `This estimate assumes at least one call ${percent(1 - action.shoveEstimate.folds)} of the time and ${percent(action.shoveEstimate.equity)} equity against one caller. Different calling ranges change the payoff.`,
+      };
       return {
         pro: spr <= 1.15
           ? `The remaining stack is close to the size of the pot. Shoving puts the full price on ${opponent} now and removes any later betting decision.`
@@ -425,18 +490,19 @@ export function leadingAction(actions) {
 }
 
 function decisionTakeaway(actions, factors) {
+  const comparable = actions.filter(({ offTree, evModel }) => !offTree && !evModel);
   const leader = leadingAction(actions);
   if (!leader) return '';
-  const bestEv = Math.max(...actions.map(({ ev }) => ev));
-  const close = actions.filter(({ ev }) => bestEv - ev <= 0.025);
-  const used = actions.filter(({ frequency }) => frequency >= 5);
-  const mixed = close.filter(({ frequency }) => frequency >= 5);
+  const bestEv = Math.max(...comparable.map(({ ev }) => ev));
+  const close = comparable.filter(({ ev }) => bestEv - ev <= 0.025);
+  const used = comparable.filter(({ frequency }) => frequency >= 5);
+  const mixed = close.filter(({ frequency }) => frequency > 0);
   let tradeoff = '';
   if (mixed.length > 1) {
     const names = new Intl.ListFormat('en').format(mixed.map(({ label }) => label));
     tradeoff = `${names} earn nearly the same EV here. The strategy can mix between them while keeping the ranges balanced.`;
-  } else if (leader.ev < bestEv - 0.025) {
-    const best = actions.find(({ ev }) => ev === bestEv);
+  } else if (!leader.evModel && leader.ev < bestEv - 0.025) {
+    const best = comparable.find(({ ev }) => ev === bestEv);
     tradeoff = `${leader.label} is the most-used line, and ${best.label} returns more in this estimate. The EV column shows the trade-off.`;
   } else if (used.length > 1) {
     tradeoff = `The estimate uses ${new Intl.ListFormat('en').format(used.map(({ label }) => label))} and gives ${leader.label.toLowerCase()} an EV edge. A true equilibrium mix has equal EV for the same hand, so treat this split as approximate.`;
@@ -561,6 +627,8 @@ function stableRange(range) {
 export function strategyMatch(state) {
   return {
     street: state.street,
+    players: state.players ?? 6,
+    playersInPot: state.playersInPot ?? state.activePositions?.length ?? 2,
     spotType: state.spotType,
     heroPosition: state.heroPosition,
     opponentPosition: state.opponentPosition,
@@ -608,12 +676,15 @@ export function createDatasetProvider(dataset) {
 function readExact(state, provider, legal) {
   const result = provider?.(state);
   if (!result || !validateExactActions(result.actions) || result.actions.length !== legal.length) return null;
+  const foldOffset = result.actions.find(({ id }) => id === 'fold')?.ev ?? 0;
   const actions = legal.map((action) => {
     const match = result.actions.find(({ id }) => id === action.id);
     if (!match || (match.size !== undefined && match.size !== action.size)) return null;
-    return { ...action, frequency: match.frequency, ev: match.ev, pro: match.pro, con: match.con };
+    return { ...action, frequency: match.frequency, ev: match.ev - foldOffset, pro: match.pro, con: match.con };
   });
-  return actions.every(Boolean) ? { ...result, actions } : null;
+  if (!actions.every(Boolean)) return null;
+  const sizeCurve = foldOffset && result.sizeCurve ? result.sizeCurve.map((point) => ({ ...point, ev: point.ev - foldOffset })) : result.sizeCurve;
+  return { ...result, actions, sizeCurve };
 }
 
 function studyActions(actions, context, group) {
@@ -622,10 +693,12 @@ function studyActions(actions, context, group) {
   const passive = labeled.filter(({ id }) => ['fold', 'check', 'call'].includes(id));
   const wagers = labeled.filter(({ id }) => !['fold', 'check', 'call'].includes(id));
   if (!wagers.length) return passive;
-  const top = wagers.reduce((best, action) => action.ev > best.ev ? action : best);
+  const comparable = wagers.filter((action) => !action.evModel && !action.offTree);
+  const top = comparable.length ? comparable.reduce((best, action) => action.ev > best.ev ? action : best) : leadingAction(wagers);
   return [...passive, {
     id: group === 'raise' ? 'raise' : 'bet-small', label: group === 'raise' ? 'Raise' : 'Bet',
-    size: top.size, ev: top.ev, frequency: Math.round(wagers.reduce((total, action) => total + action.frequency, 0) * 10) / 10,
+    size: top.size, ev: top.ev, offTree: top.offTree, evModel: top.evModel,
+    frequency: Math.round(wagers.reduce((total, action) => total + action.frequency, 0) * 10) / 10,
   }];
 }
 
@@ -651,7 +724,7 @@ const EXPLOIT_META = Object.freeze({
  */
 export function calculateExploitStrategy(state, baseResult, profileId = state?.opponentProfile) {
   const meta = profileId && EXPLOIT_META[profileId];
-  if (!meta || !baseResult?.actions?.length) return null;
+  if (!meta || !baseResult?.actions?.length || baseResult.solverMeta?.rangeCheckOnly) return null;
 
   const pot = Math.max(0.5, state?.pot ?? 1.5);
   const toCall = Math.max(0, state?.toCall ?? 0);
@@ -1287,7 +1360,11 @@ export function sizingGuide(state, solverProvider) {
 /** Action grade: 'good' (Correct), 'mixed' (Defensible) or 'miss' (Poor choice). */
 export function actionTone(action, actions, evBenchmark = null) {
   const best = leadingAction(actions);
-  const bestEv = Math.max(evBenchmark ?? -Infinity, ...actions.map((a) => a.ev));
+  if (action.offTree || action.evModel) {
+    const tone = action.offTree ? 'mixed' : action.id === best.id || action.frequency >= 40 ? 'good' : action.frequency >= 10 ? 'mixed' : 'miss';
+    return { tone, loss: 0, best, evComparable: false };
+  }
+  const bestEv = Math.max(evBenchmark ?? -Infinity, ...actions.filter((a) => !a.offTree && !a.evModel).map((a) => a.ev));
   const loss = Math.max(0, roundBB(bestEv - action.ev));
   const tone = action.id === best.id || action.frequency >= 40 || loss <= 0.04 ? 'good' : action.frequency >= 10 || loss <= 0.15 ? 'mixed' : 'miss';
   return { tone, loss, best };
