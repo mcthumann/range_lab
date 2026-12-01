@@ -10,6 +10,7 @@ import { getBoardTexture, isInPosition, legalActions, minimumRaiseSize, preflopC
 import { solvePostflopCfr } from './cfr-solver.js';
 import { solvePreflopGto } from './preflop-gto.js';
 import { matchesSolverActions, solverConfidence, validSolverActions } from './solver-routing.js';
+import { potSizedWager } from './sizing-stops.js';
 
 // Extra equity an open needs, by how many players are still to act behind the opener.
 // Five behind (6-max UTG) keeps the original 0.11; each extra player behind tightens it.
@@ -966,7 +967,7 @@ export function betSizeBounds(state) {
   } else if (toCall > 0) {
     rawPresets.push({ label: 'Min', size: minSize });
     rawPresets.push({ label: '2.5×', size: roundBB(toCall * 2.5) });
-    rawPresets.push({ label: 'Pot', size: roundBB(toCall + pot + toCall) });
+    rawPresets.push({ label: 'Pot', size: potSizedWager(pot, toCall, 1) });
   } else {
     for (const pct of [33, 50, 75, 125]) rawPresets.push({ label: `${pct}%`, size: roundBB(Math.max(1, (pot * pct) / 100)) });
   }

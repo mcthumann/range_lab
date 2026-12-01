@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpot, getSpots } from '../src/game.js';
 import { betSizeBounds, evaluateCustomSizing, sizingGuide } from '../src/strategy.js';
-import { BET_POT_PCTS, nearestStop, sizingStops, stopPercent } from '../src/sizing-stops.js';
+import { BET_POT_PCTS, nearestStop, potSizingMarks, sizingStops, stopPercent } from '../src/sizing-stops.js';
 
 const withStops = (spot) => { const bounds = betSizeBounds(spot); return bounds && { spot, bounds, stops: sizingStops(bounds, spot) }; };
 
@@ -43,6 +43,22 @@ test('slider positions and the ruler agree: nearest stop and percent are consist
     assert.equal(nearestStop(stops, stops[i]), i);
     assert.ok(Math.abs(stopPercent(stops, stops[i]) - (i / (stops.length - 1)) * 100) < 1e-9);
   }
+});
+
+test('pot markers snap to exact legal wagers for bets and raises', () => {
+  const flop = createSpot('flop-dry-cbet');
+  const bet = withStops(flop);
+  assert.deepEqual(potSizingMarks(bet.bounds, flop).map(({ size }) => size), [3.25, 6.5, 13]);
+
+  const raise = { ...createSpot('turn-draw-probe'), pot: 10, toCall: 4, heroCommitted: 2, minRaiseIncrement: 4 };
+  const { bounds, stops } = withStops(raise);
+  const marks = potSizingMarks(bounds, raise);
+  assert.deepEqual(marks.map(({ size }) => size), [11, 18, 32]);
+  for (const { size } of marks) assert.equal(stops[nearestStop(stops, size)], size);
+  assert.equal(raise.heroCommitted + marks.find(({ multiple }) => multiple === 1).size, 20);
+
+  const shortStack = { ...raise, effectiveStack: 14 };
+  assert.deepEqual(potSizingMarks(betSizeBounds(shortStack), shortStack).map(({ multiple }) => multiple), [0.5]);
 });
 
 test('unopened postflop pots can be bet with the slider and graded by size', () => {

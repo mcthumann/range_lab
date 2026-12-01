@@ -41,7 +41,7 @@ import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomD
 import { createSolverRouter } from './solver-routing.js';
 import { createGtopenPreflopProvider, GTOPEN_PACK_URL } from './gtopen-preflop.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
-import { nearestStop, sizingStops, stopPercent } from './sizing-stops.js';
+import { nearestStop, potSizingMarks, sizingStops, stopPercent } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
 import { graphClick, renderGraph } from './graph.js';
 import {
@@ -520,7 +520,8 @@ function activeRaiseBounds() {
 function sliderBounds(spot) {
   const bounds = spot && betSizeBounds(spot);
   if (!bounds || bounds.minSize >= bounds.maxSize) return null;
-  return { ...bounds, committed: spot.heroCommitted ?? 0, pot: spot.pot, showPotShare: spot.street !== 'preflop' && !bounds.isRaise, stops: sizingStops(bounds, spot) };
+  return { ...bounds, committed: spot.heroCommitted ?? 0, pot: spot.pot, toCall: spot.toCall ?? 0,
+    showPotShare: spot.street !== 'preflop', stops: sizingStops(bounds, spot), marks: potSizingMarks(bounds, spot) };
 }
 
 /** The action buttons: with a bet slider available, the fixed bet sizes become one "Bet" button that opens it. */
@@ -548,7 +549,7 @@ function toggleRaise(open) {
 
 const sizingAction = (bounds) => (bounds.isRaise ? 'Raise to' : 'Bet');
 const sizingPotShare = (size, bounds) => (size !== null && bounds.showPotShare && bounds.pot > 0
-  ? `${Math.round((size / bounds.pot) * 100)}% pot` : '');
+  ? `${Math.round(((size - bounds.toCall) / (bounds.pot + bounds.toCall)) * 100)}% pot` : '');
 
 function updateRaiseSize(field) {
   const bounds = activeRaiseBounds();
@@ -569,12 +570,59 @@ function updateRaiseSize(field) {
   if (slider) {
     slider.classList.toggle('is-unset', size === null);
     slider.setAttribute('aria-valuetext', size === null ? 'No size selected' : `${total} big blinds`);
+    const progress = size === null ? 0 : slider.valueAsNumber / Math.max(1, Number(slider.max)) * 100;
+    slider.parentElement.style.setProperty('--sizing-progress', `${progress}%`);
   }
   const submit = form.querySelector('[type="submit"]');
   if (submit) {
     submit.disabled = size === null;
     submit.textContent = total === null ? 'Choose size' : `${sizingAction(bounds)} ${total} BB`;
   }
+}
+
+function bindSizingSwipe() {
+  let swipe = null;
+  let suppressClick = false;
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary) return;
+    swipe = null;
+    suppressClick = false;
+    if (event.pointerType !== 'touch' || event.target?.closest?.('input')) return;
+    const slider = document.querySelector('[data-raise-slider]');
+    if (slider) swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, position: slider.valueAsNumber, slider, active: false };
+  }, true);
+
+  document.addEventListener('pointermove', (event) => {
+    if (!swipe || event.pointerId !== swipe.id || !swipe.slider.isConnected) return;
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    if (!swipe.active) {
+      if (Math.abs(dy) >= 10 && Math.abs(dy) >= Math.abs(dx)) { swipe = null; return; }
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      swipe.active = true;
+    }
+    if (event.cancelable) event.preventDefault();
+    const { slider } = swipe;
+    const last = Number(slider.max);
+    const next = Math.round(swipe.position + dx / Math.max(1, slider.clientWidth) * last);
+    slider.value = String(Math.min(last, Math.max(0, next)));
+    updateRaiseSize(slider);
+  }, { capture: true, passive: false });
+
+  const end = (event) => {
+    if (swipe?.id !== event.pointerId) return;
+    suppressClick = swipe.active;
+    swipe = null;
+  };
+  document.addEventListener('pointerup', end, true);
+  document.addEventListener('pointercancel', end, true);
+  document.addEventListener('click', (event) => {
+    if (!suppressClick || event.detail === 0) return;
+    suppressClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 }
 
 async function requestCoaching() {
@@ -1572,13 +1620,29 @@ function raiseSizingForm(bounds) {
   const total = activeSize === null ? null : round2(committed + activeSize);
   const verb = bounds.isRaise ? 'Raise' : 'Bet';
   const last = bounds.stops ? bounds.stops.length - 1 : 100;
+  const position = activeSize === null ? 0 : sizeToSliderPos(activeSize, bounds);
+  const marks = bounds.marks.map(({ multiple, size }) => ({ multiple, size, position: stopPercent(bounds.stops, size) }));
+  const potMark = marks.find(({ multiple }) => multiple === 1);
   return `<form class="sizing-control" id="raise-sizing" data-raise-form aria-label="${verb} sizing">
     <div class="sizing-top-bar">
-      <p class="sizing-entry-copy" id="raise-entry-help">Drag or enter an amount.</p>
+      <p class="sizing-entry-copy" id="raise-entry-help"><span class="sizing-drag-copy">Drag or enter an amount.</span><span class="sizing-swipe-copy">Swipe anywhere or enter an amount.</span></p>
       <label class="sizing-amount"><span>${sizingAction(bounds)}</span><input type="number" data-raise-amount inputmode="decimal" min="${minimum}" max="${maximum}" step="0.01" required value="${total ?? ''}" aria-label="${sizingAction(bounds)} amount in big blinds" aria-describedby="raise-entry-help raise-size-limits"><span class="sizing-unit">BB</span></label>
     </div>
     <div class="sizing-scale">
-      <input type="range" class="sizing-slider ${activeSize === null ? 'is-unset' : ''}" data-raise-slider min="0" max="${last}" step="1" value="${activeSize === null ? 0 : sizeToSliderPos(activeSize, bounds)}" aria-label="Choose a ${verb.toLowerCase()} size" aria-describedby="raise-size-limits" aria-valuetext="${total === null ? 'No size selected' : `${total} big blinds`}">
+      <div class="sizing-ruler ${marks.length ? 'has-pot-marks' : ''}" style="--sizing-progress:${position / Math.max(1, last) * 100}%">
+        <div class="sizing-rail" aria-hidden="true">
+          <div class="sizing-rail-track"></div>
+          ${marks.map((mark) => {
+            const isPot = mark.multiple === 1;
+            const showLabel = isPot || !potMark || Math.abs(mark.position - potMark.position) >= 16;
+            const label = isPot ? `<b>Pot</b> ${round2(committed + mark.size)} BB` : mark.multiple < 1 ? '½ pot' : '2× pot';
+            const edge = mark.position < 13 ? 'at-start' : mark.position > 87 ? 'at-end' : '';
+            return `<span class="sizing-pot-mark ${isPot ? 'is-pot' : ''} ${edge}" style="--mark:${mark.position}%" data-pot-multiple="${mark.multiple}">${showLabel ? `<span class="sizing-mark-label">${label}</span>` : ''}</span>`;
+          }).join('')}
+        </div>
+        <input type="range" class="sizing-slider ${activeSize === null ? 'is-unset' : ''}" data-raise-slider min="0" max="${last}" step="1" value="${position}" aria-label="Choose a ${verb.toLowerCase()} size" aria-describedby="raise-entry-help raise-size-limits${potMark ? ' raise-pot-reference' : ''}" aria-valuetext="${total === null ? 'No size selected' : `${total} big blinds`}">
+      </div>
+      ${potMark ? `<span class="sr-only" id="raise-pot-reference">Pot-sized ${verb.toLowerCase()} ${bounds.isRaise ? 'to ' : ''}${round2(committed + potMark.size)} big blinds.</span>` : ''}
       <div class="sizing-limits" id="raise-size-limits">
         <span>Min ${minimum} BB</span>
         ${bounds.showPotShare ? `<output class="sizing-pct" data-raise-pct>${sizingPotShare(activeSize, bounds)}</output>` : ''}
@@ -3025,6 +3089,7 @@ function init() {
   // The session panel stays open across re-renders (toggle does not bubble, so listen while capturing).
   document.addEventListener('toggle', (event) => { if (event.target?.matches?.('.session-panel')) S.sessionOpen = event.target.open; }, true);
   bindPeek(container);
+  bindSizingSwipe();
   container.addEventListener('change', onChange);
   container.addEventListener('submit', (event) => {
     if (event.target.matches('[data-hand-history-paste]')) {

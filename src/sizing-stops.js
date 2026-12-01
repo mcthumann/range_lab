@@ -24,6 +24,17 @@ export function niceBet(size) {
   return Math.round(size);
 }
 
+// The current pot includes the wager faced. Call first, then raise by a share of the enlarged pot.
+export function potSizedWager(pot, toCall, multiple) {
+  return round2(toCall + (pot + toCall) * multiple);
+}
+
+export function potSizingMarks(bounds, { pot, toCall = 0 }) {
+  if (!(pot > 0)) return [];
+  return [0.5, 1, 2].map((multiple) => ({ multiple, size: potSizedWager(pot, toCall, multiple) }))
+    .filter(({ size }) => size >= bounds.minSize && size <= bounds.maxSize);
+}
+
 /**
  * The slider's stops for a decision.
  * bounds: { minSize, maxSize, isRaise, presets? }  state: { pot, heroCommitted }
@@ -57,7 +68,9 @@ export function sizingStops(bounds, state = {}) {
   }
   if (stops[0] !== minSize) stops.unshift(minSize);
   if (stops.at(-1) !== maxSize) stops.push(maxSize);
-  return stops;
+  const anchors = [minSize, maxSize, ...potSizingMarks(bounds, state).map(({ size }) => size)];
+  const otherStops = stops.filter((size) => anchors.every((anchor) => Math.abs(anchor - size) >= Math.max(0.05, anchor * 0.02)));
+  return [...new Set([...anchors, ...otherStops])].sort((a, b) => a - b);
 }
 
 /** Index of the stop nearest a size. */
