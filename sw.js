@@ -1,7 +1,8 @@
 // RangeLab Service Worker — enables standalone installable app + offline training.
 // Uses network-first so live updates appear immediately, falling back to cache offline.
 const scopePath = new URL(self.registration.scope).pathname;
-const CACHE_NAME = `rangelab-v33:${scopePath}`;
+const BUILD_REVISION = 'development';
+const CACHE_NAME = `rangelab-v34-${BUILD_REVISION}:${scopePath}`;
 const ownsCache = (key) => key.startsWith('rangelab-v')
   && (key.endsWith(`:${scopePath}`) || (scopePath === '/' && /^rangelab-v\d+$/.test(key)));
 const PRECACHE_ASSETS = [
@@ -61,11 +62,16 @@ const PRECACHE_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
+  const assets = PRECACHE_ASSETS.map((name) => new Request(new URL(name, self.registration.scope), { cache: 'reload' }));
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS).catch(() => {}))
+      .then((cache) => cache.addAll(assets))
       .then(() => self.skipWaiting()),
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'rangelab-build') event.ports[0]?.postMessage(BUILD_REVISION);
 });
 
 self.addEventListener('activate', (event) => {
@@ -80,21 +86,27 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(scopePath)) return;
   if (['code', 'error', 'error_code', 'error_description'].some((name) => url.searchParams.has(name))) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')
     || ['/signin-with-chatgpt', '/signout-with-chatgpt', '/callback'].includes(url.pathname)) return;
 
   event.respondWith(
-    fetch(request)
+    fetch(request, request.mode === 'navigate' ? { cache: 'no-cache' } : undefined)
       .then((response) => {
         if (response && response.ok && response.type === 'basic'
           && !/\b(?:private|no-store)\b/i.test(response.headers.get('Cache-Control') || '')) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {}));
         }
         return response;
       })
-      .catch(() => caches.open(CACHE_NAME).then(async (cache) => (await cache.match(request)) || cache.match('./index.html'))),
+      .catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const asset = await cache.match(request);
+        if (asset) return asset;
+        if (request.mode === 'navigate') return (await cache.match('./index.html')) ?? Response.error();
+        return Response.error();
+      }),
   );
 });

@@ -2120,6 +2120,7 @@ function workspace() {
 }
 
 function settingsDialog() {
+  const build = document.querySelector('meta[name="rangelab-build"]')?.content;
   const seatPositions = positionsFor(S.players);
   const allSame = new Set(seatPositions.map(profileFor)).size === 1 ? profileFor(seatPositions[0]) : 'mixed';
   const depths = [...new Set([40, 100, 200, S.stackDepth])].sort((x, y) => x - y);
@@ -2167,7 +2168,7 @@ function settingsDialog() {
       </details>
       ${S.settingsNote ? `<p class="explorer-editor-message" role="status">${safe(S.settingsNote)}</p>` : ''}
     </div>
-    <footer class="explorer-dialog-footer"><button class="explorer-done" type="button" data-command="close-settings">Done</button></footer>
+    <footer class="explorer-dialog-footer">${build ? `<small class="settings-build" title="${safe(build)}">Build ${safe(build === 'development' ? build : build.slice(0, 7))}</small>` : ''}<button class="explorer-done" type="button" data-command="close-settings">Done</button></footer>
   </dialog>`;
 }
 

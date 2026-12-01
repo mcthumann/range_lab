@@ -27,6 +27,20 @@ const dist = new URL('dist/', root);
 const isSiteBuild = process.argv.includes('--site');
 const isPagesBuild = process.argv.includes('--pages');
 const pagesConfig = isPagesBuild ? pagesAccountConfig(process.env) : null;
+const release = /^[0-9a-f]{40}$/i.test(process.env.GITHUB_SHA ?? '') ? process.env.GITHUB_SHA.toLowerCase() : 'development';
+const releaseAssets = {
+  'index.html': '<meta name="rangelab-build" content="development">',
+  'sw.js': "const BUILD_REVISION = 'development';",
+};
+
+async function readBuildAsset(name) {
+  const url = new URL(name, root);
+  const marker = releaseAssets[name];
+  if (!marker) return readFile(url);
+  const source = await readFile(url, 'utf8');
+  if (!source.includes(marker)) throw new Error(`Missing release marker in ${name}`);
+  return Buffer.from(source.replace(marker, marker.replace('development', release)));
+}
 
 const sources = [
   ...files.filter((file) => !file.endsWith('.wasm')),
@@ -54,7 +68,7 @@ async function addWorkerAsset(name, assets) {
   if (!info.isFile()) throw new Error(`Expected a regular web asset at ${name}`);
   const kind = mimeTypes[extname(name)] || 'text/plain';
   const contentType = kind.startsWith('text/') ? `${kind}; charset=utf-8` : kind;
-  assets[`/${name}`] = [contentType, (await readFile(source)).toString('base64')];
+  assets[`/${name}`] = [contentType, (await readBuildAsset(name)).toString('base64')];
 }
 
 async function clearBuildOutput() {
@@ -96,7 +110,11 @@ if (isSiteBuild) {
   await clearBuildOutput();
   await mkdir(dist, { recursive: true });
   await Promise.all([
-    ...files.map(file => cp(new URL(file, root), new URL(file, dist), { recursive: true })),
+    ...files.map(async (file) => {
+      const destination = new URL(file, dist);
+      if (releaseAssets[file]) await writeFile(destination, await readBuildAsset(file));
+      else await cp(new URL(file, root), destination, { recursive: true });
+    }),
     writeFile(new URL('rangelab-source.tar.gz', dist), archive),
   ]);
   if (pagesConfig) await writePagesAccounts(dist, pagesConfig);

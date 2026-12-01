@@ -1,5 +1,6 @@
 // Lightweight PWA registration & subtle install prompt wiring (zero dependencies).
 let deferredPrompt = null;
+const build = document.querySelector('meta[name="rangelab-build"]')?.content;
 
 function isStandalone() {
   return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -40,12 +41,52 @@ const observer = new MutationObserver(() => {
   if (deferredPrompt) mountInstallButton();
 });
 
+function showUpdate() {
+  if (document.querySelector('.pwa-update')) return;
+  const notice = document.createElement('aside');
+  notice.className = 'pwa-update';
+  notice.innerHTML = '<span role="status">RangeLab update ready</span><button type="button" class="button button-muted">Reload</button>'
+    + '<button type="button" class="pwa-update-dismiss" aria-label="Dismiss update notice">×</button>';
+  notice.querySelector('button').addEventListener('click', () => window.location.reload());
+  notice.querySelector('.pwa-update-dismiss').addEventListener('click', () => notice.remove());
+  document.body.append(notice);
+}
+
+function checkActiveBuild() {
+  const worker = navigator.serviceWorker.controller;
+  if (!worker || !build) return;
+  const channel = new MessageChannel();
+  const timeout = setTimeout(() => channel.port1.close(), 1500);
+  channel.port1.onmessage = ({ data }) => {
+    clearTimeout(timeout);
+    channel.port1.close();
+    if (typeof data === 'string' && data !== build) showUpdate();
+  };
+  try { worker.postMessage('rangelab-build', [channel.port2]); }
+  catch { clearTimeout(timeout); channel.port1.close(); }
+}
+
+function watchForUpdates(registration) {
+  let lastCheck = Date.now();
+  const check = (event) => {
+    if (document.hidden || (event?.type !== 'online' && Date.now() - lastCheck < 30000)) return;
+    lastCheck = Date.now();
+    registration.update().catch(() => {});
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('online', check);
+  window.addEventListener('pageshow', check);
+  setInterval(check, 120000);
+  checkActiveBuild();
+}
+
 function initPwa() {
   const appEl = document.getElementById('app');
   if (appEl) observer.observe(appEl, { childList: true, subtree: true });
 
   if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', checkActiveBuild);
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then(watchForUpdates).catch(() => {});
   }
 }
 

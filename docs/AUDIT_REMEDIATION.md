@@ -35,6 +35,7 @@ The CO A♦5♦ 100 BB shove estimate is −1.67 BB under the implementation's c
 - `node --test` passed 229 tests. `node scripts/build.mjs --pages` built the project site and included the new shove module in the service worker cache.
 - Local Chrome checks covered phone and desktop review, a 30-second pause before continuing, correct Full Hand folds, and the Map labels. At 390 and 400 pixels all seven import guides fit and remained selectable.
 - The audit's original import file was unavailable. A five-hand fixture based on the bundled PokerStars sample exercised the same IDs. All five appeared after paste and reload, and Key Pots displayed four with the selection rule. The paste generated no network POST containing hand data.
+- Repeated the range feedback, 30-second review, Full Hand fold and replay, and five-hand paste checks on the public Pages site. Reproduced the older Key Pots view by holding a pre-audit tab open across a service worker update. Added the build label and update prompt so this case is visible. Verified that reloading keeps prior imports and that the installed build can still open offline.
 
 ## Hosting scope
 
