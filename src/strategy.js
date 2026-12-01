@@ -1146,24 +1146,27 @@ export function evaluateCustomSizing(state, customSizeBB, solverProvider) {
     if (exactAgg.length) {
       const lower = [...exactAgg].reverse().find((a) => a.size <= size) ?? exactAgg[0];
       const upper = exactAgg.find((a) => a.size >= size) ?? exactAgg.at(-1);
-      const exactHit = lower.size === size || upper.size === size;
+      const solvedWager = exactAgg.find((wager) => wager.size === size);
       const wA = pseudoHarmonicWeight(lower.size, upper.size, size, pot);
       const wB = 1 - wA;
-      const translatedEv = lower.ev * wA + upper.ev * wB;
+      const translatedEv = solvedWager?.ev ?? lower.ev * wA + upper.ev * wB;
       const totalAggFreq = exactAgg.reduce((s, a) => s + a.frequency, 0);
       const passiveSum = exactPassive.reduce((s, a) => s + a.frequency, 0);
+      const completeMix = Boolean(solvedWager) && !exact.solverMeta?.projectedWagers
+        && Math.abs(passiveSum + solvedWager.frequency - 100) < 0.001
+        && exactAgg.every((wager) => wager === solvedWager || wager.frequency === 0);
       // Scale aggressive share smoothly toward the translated branch's EV vs best solver EV
       bestSized = exactAgg.reduce((best, action) => action.ev > best.ev ? action : best);
       const evPenalty = Math.max(0, bestSized.ev - translatedEv);
       const retain = clamp(Math.exp(-evPenalty / Math.max(0.25, pot * 0.18)), 0.1, 1);
       const aggFreq = roundBB(totalAggFreq * retain);
       const passiveTarget = Math.max(0, 100 - aggFreq);
-      const scaledPassive = exactPassive.map((a, i) => {
+      const scaledPassive = completeMix ? exactPassive : exactPassive.map((a, i) => {
         const freq = passiveSum > 0 ? roundBB((a.frequency / passiveSum) * passiveTarget) : (i === 0 ? passiveTarget : 0);
         return { ...a, frequency: freq };
       });
       const fixedPassiveSum = scaledPassive.reduce((s, a) => s + a.frequency, 0);
-      const finalAggFreq = Math.max(0, Math.round((100 - fixedPassiveSum) * 10) / 10);
+      const finalAggFreq = completeMix ? solvedWager.frequency : Math.max(0, Math.round((100 - fixedPassiveSum) * 10) / 10);
       const isAllIn = size >= bounds.maxSize;
       const customId = isAllIn ? 'all-in' : bounds.isRaise ? 'raise' : potPct <= 50 ? 'bet-small' : 'bet-large';
       const customLabel = isAllIn ? 'All-in' : bounds.isRaise ? `Raise to ${roundBB(size + (state.heroCommitted ?? 0))} BB` : `Bet ${potPct}%`;
@@ -1171,12 +1174,20 @@ export function evaluateCustomSizing(state, customSizeBB, solverProvider) {
         ...scaledPassive,
         { id: customId, label: customLabel, size, frequency: finalAggFreq, ev: translatedEv, potPct },
       ];
-      method = exactHit ? 'solver-exact' : 'pseudo-harmonic';
-      isExact = exactHit;
-      source = exactHit ? exact.source : `${exact.source} · Pseudo-harmonic translation`;
-      methodNote = exactHit
-        ? 'Exact match to a solved sizing in the imported solver tree.'
-        : `Ganzfried–Sandholm pseudo-harmonic translation between ${lower.label} (${lower.size} BB) and ${upper.label} (${upper.size} BB) solver nodes.`;
+      isExact = completeMix;
+      if (completeMix) {
+        method = 'solver-exact';
+        source = exact.source;
+        methodNote = 'Wager EV and frequencies came directly from the same tree.';
+      } else if (solvedWager) {
+        method = 'solver-size-reference';
+        source = `${exact.source} · Matched wager EV, estimated mix`;
+        methodNote = 'The solver supplied this wager’s EV. The one-size frequencies are estimated from the wider tree.';
+      } else {
+        method = 'pseudo-harmonic';
+        source = `${exact.source} · Pseudo-harmonic translation`;
+        methodNote = `Ganzfried–Sandholm pseudo-harmonic translation between ${lower.label} (${lower.size} BB) and ${upper.label} (${upper.size} BB) solver nodes.`;
+      }
     }
   }
 

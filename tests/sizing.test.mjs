@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createSpot, updateSpot } from '../src/game.js';
+import { createSpot, legalActions, updateSpot } from '../src/game.js';
 import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustomSizing, pseudoHarmonicWeight } from '../src/strategy.js';
 import { act, applyHeroAction, heroSeat, newHand, toSpot } from '../src/simulation.js';
 
@@ -91,10 +91,12 @@ test('imported solver dataset translates off-tree slider sizes via pseudo-harmon
   const provider = createDatasetProvider(dataset);
   const spot = createSpot('flop-dry-cbet');
 
-  // Exact match to Bet 33% (2.15 BB) in example-dataset.json
+  // The example has multiple played sizes. A matching wager has a reference EV, but its
+  // two-action distribution is reconstructed by the sizing tool.
   const atSmall = evaluateCustomSizing(spot, 2.15, provider);
-  assert.equal(atSmall.sizingMeta.method, 'solver-exact');
-  assert.equal(atSmall.exact, true);
+  assert.equal(atSmall.sizingMeta.method, 'solver-size-reference');
+  assert.equal(atSmall.exact, false);
+  assert.equal(atSmall.actions.at(-1).ev, provider(spot).actions.find((action) => action.size === 2.15).ev);
 
   // Off-tree size (3.5 BB, between 2.15 BB and 4.88 BB) uses Ganzfried–Sandholm translation
   const mid = evaluateCustomSizing(spot, 3.5, provider);
@@ -106,4 +108,17 @@ test('imported solver dataset translates off-tree slider sizes via pseudo-harmon
     .reduce((best, action) => action.ev > best.ev ? action : best);
   assert.equal(mid.sizingMeta.optimalSize, bestSolvedWager.size);
   assert.equal(mid.sizingMeta.evDiffVsOptimal, Number((mid.actions.at(-1).ev - bestSolvedWager.ev).toFixed(2)));
+});
+
+test('a one-wager distribution can retain its source frequencies verbatim', () => {
+  const spot = createSpot('flop-dry-cbet');
+  const actions = legalActions(spot).map((action) => ({ ...action,
+    frequency: action.id === 'check' ? 42.27 : action.id === 'bet-small' ? 57.73 : 0,
+    ev: action.id === 'bet-small' ? 2 : 1,
+  }));
+  const chosen = actions.find((action) => action.id === 'bet-small');
+  const result = evaluateCustomSizing(spot, chosen.size, () => ({ actions, source: 'One-wager test reference' }));
+  assert.equal(result.exact, true);
+  assert.equal(result.sizingMeta.method, 'solver-exact');
+  assert.deepEqual(result.actions.map((action) => action.frequency), [42.27, 57.73]);
 });

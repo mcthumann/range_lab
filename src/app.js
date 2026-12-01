@@ -1246,7 +1246,8 @@ function grade(action, result = S.realResult, spot = S.realSpot, evBenchmark = n
     playersInPot: livePlayersInPot,
     tablePlayers: spot?.players,
     stackDepth: spot?.stackDepth,
-    reference: result.exact && !/illustrative/i.test(result.source ?? '') ? 'solver' : 'estimate',
+    reference: result.exact && !result.exploitActive && (!result.solverMeta?.projectedWagers || result.grouped)
+      && !/illustrative/i.test(result.source ?? '') ? 'solver' : 'estimate',
     pot: spot?.pot ?? 0,
     texture: spot?.texture ?? '',
     street: spot?.street ?? S.hand?.street ?? 'preflop',
@@ -1655,13 +1656,14 @@ function raiseSizingReview(spot, meta, guide, actionLoss = 0) {
   const mine = round2(committed + meta.size);
   const top = round2(committed + bestSize);
   const { tone, word, loss: sizeLoss } = sizeGrade(meta, guide);
-  const evGap = sizeLoss >= 0.05 ? `−${round2(sizeLoss)} BB` : '';
+  const solvedEv = ['solver-exact', 'solver-size-reference'].includes(meta.method) && !/illustrative/i.test(guide?.source ?? '');
+  const evGap = sizeLoss >= 0.05 ? `${solvedEv ? '' : '≈'}−${round2(sizeLoss)} BB` : '';
   const benchmark = guide?.source ?? (meta.method === 'constrained-equilibrium' ? 'Training estimate' : 'Imported solver sizes');
   const range = sliderBounds(spot) ?? { minSize: meta.minSize, maxSize: meta.maxSize };
   const ruler = guide ? `<div class="sz-track sz-ruler" aria-hidden="true">${zoneMarks(guide, range)}
       <span class="sz-you sz-you-${tone}" style="--p:${sizePct(meta.size, range)}"></span>
     </div>` : '';
-  return `<div class="sz-review sz-review-${tone}" aria-label="Raise size: yours ${mine} BB, best ${top} BB" title="${safe(benchmark)}">
+  return `<div class="sz-review sz-review-${tone}" aria-label="Raise size: yours ${mine} BB, best ${top} BB" title="${safe([benchmark, meta.methodNote].filter(Boolean).join(' · '))}">
     <div class="sz-review-head"><strong>${word}</strong><span class="sz-legend"><span class="sz-key-you sz-you-${tone}">You ${mine} BB</span><span class="sz-key-best">★ Best ${top} BB</span></span>${evGap ? `<span class="v-ev">${evGap}</span>` : ''}</div>
     ${ruler}
   </div>`;
@@ -1918,8 +1920,10 @@ function solverBadgeBar(result) {
     const detail = meta.exploitabilityPct != null
       ? `${meta.exploitabilityPct}% exploitability · ${meta.iterations} iters`
       : result.grouped ? 'Matched node · sizes grouped' : 'Matched solver node';
-    return `<div class="solver-badge-bar" title="Solved via ${safe(result.source)}: ${safe(detail)}">
-      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>${safe(result.source)}</span>
+    const illustrative = /illustrative/i.test(result.source ?? '');
+    const projection = meta.projectedWagers && !result.grouped ? ' · Wager sizes grouped' : '';
+    return `<div class="solver-badge-bar" title="${safe(illustrative ? result.source : `${result.source} · ${detail}${projection}${exploitSuffix}`)}">
+      <span class="solver-badge-pill"><i class="solver-badge-dot" aria-hidden="true"></i>${safe(illustrative ? 'Illustrative strategy' : `${result.source}${projection}${exploitSuffix}`)}</span>
     </div>`;
   }
   if (meta.algorithm === 'DCFR') {
