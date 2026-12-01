@@ -686,3 +686,7 @@ Done (Claude, per Cole: "is the reasoning genuinely helpful and not tiring?"): c
 ### Done (Claude, per Cole: "can you implement this style to save space")
 
 Claiming the table center only: `card()` and the board/pot markup in `renderTable()` in `src/table.js`, plus a new block at the end of `table.css` (compact board cards with the rank over a large suit, a two-part pot pill, striped placeholder slots for undealt streets, flop then turn/river on a second row on phones). One commit. Pot chips are hidden inside the pill; the pill now sits above the board. Checked in headless Chrome at 1280px and 390px.
+
+### Done (Claude, per Cole: imported hand histories must be private, never shared, and checkable by the player)
+
+Commit ea8e55b. Imported hands never leave the browser, signed in or not. `src/privacy.js` holds the Content-Security-Policy (`connect-src 'self'`, plus the Supabase origin only on Pages builds with sign-in); `index.html` carries it and `privacy.js` re-adds it to `<head>` when a host wraps the page (the claude.ai artifact does). Account clients no longer have hand methods (settings sync only), the remote coaching endpoint setting is gone (profile AI summary is on-device only), and the import areas show a privacy note with three self-checks. `tests/privacy.test.mjs` guards this. Anyone adding a network call: it must not carry imported hands, and a new origin needs a `connect-src` change in `privacy.js`, which the note then has to describe.
