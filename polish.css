@@ -2780,3 +2780,14 @@ html, body {
 #app .v-grade-reason > summary { list-style: none; cursor: pointer; width: fit-content; text-decoration: underline dotted; }
 #app .v-grade-reason > summary::-webkit-details-marker { display: none; }
 #app .v-grade-reason > p { margin: 4px 0 0; font-size: 12px; opacity: .85; }
+
+/* ---------- Range answer box on desktop (Claude) ----------
+   After answering a range question, the answer box is only as big as its content (a 720px card with
+   the correct chart and your pick side by side), not the full-width question popup. Phones unchanged. */
+@media (min-width: 761px) {
+  #app .preact-modal-backdrop .pq-panel:has(.pq-immediate-feedback) { width: min(720px, calc(100vw - 48px)) !important; }
+  #app .pq-immediate-feedback .pq-pair { grid-template-columns: auto auto !important; justify-content: center; }
+  #app .pq-immediate-feedback .pq-pair-item.is-right .pq-grid,
+  #app .pq-immediate-feedback .pq-pair-item:only-child .pq-grid { width: 320px; }
+  #app .pq-immediate-feedback .pq-pair-item.is-wrong .pq-grid { width: 150px; }
+}
