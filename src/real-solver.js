@@ -20,7 +20,9 @@ import { strategyMatch } from './strategy.js';
 import { REVIEW_EXPLOITABILITY_TARGET } from './solver-routing.js';
 
 export const SOLVER_NAME = 'postflop-solver';
-export const SOLVER_SOURCE = 'postflop-solver (b-inary, DCFR)';
+// Shown to players in source labels and tooltips. The author's handle (b-inary) read as a typo there;
+// the credit and link stay in Settings and the license.
+export const SOLVER_SOURCE = 'postflop-solver (DCFR)';
 export const CHIPS_PER_BB = 100;
 
 const chips = (bb) => Math.round(bb * CHIPS_PER_BB);

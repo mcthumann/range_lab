@@ -25,9 +25,15 @@ function shuffled(items, random) {
 }
 
 export function repeatSpot(anchor, previous, random = Math.random) {
+  return similarSpot(anchor, previous, random).spot;
+}
+
+/** The same situation with a nearby hand, and what changed ("Hole card 2♦ → 3♦"): a similar spot. */
+export function similarSpot(anchor, previous, random = Math.random) {
   const key = cardKey(previous.heroCards);
   const choices = handCandidates(anchor).filter(({ spot }) => cardKey(spot.heroCards) !== key);
-  return choices[Math.floor(random() * choices.length)].spot;
+  const pick = choices[Math.floor(random() * choices.length)];
+  return { spot: pick.spot, change: pick.change };
 }
 
 // Change one visible card at a time, starting with blocker and nearby rank changes.

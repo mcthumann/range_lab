@@ -52,7 +52,25 @@ export function verdictBurst(f) {
 export function trail(history = [], max = 12) {
   const recent = history.slice(-max);
   if (!recent.length) return '';
-  return `<span class="v-trail" title="Your last ${recent.length} decisions">${recent.map((t, i) => `<i class="v-pip v-pip-${t} ${i === recent.length - 1 ? 'is-new' : ''}"></i>`).join('')}</span>`;
+  const about = `Your last ${recent.length} graded decisions this session, newest on the right: green Correct, amber Defensible, red Poor choice. It shows up to ${max}.`;
+  return `<span class="v-trail" title="${about}" aria-label="${about}">${recent.map((t, i) => `<i class="v-pip v-pip-${t} ${i === recent.length - 1 ? 'is-new' : ''}"></i>`).join('')}</span>`;
+}
+
+const r2 = (x) => Math.round(x * 100) / 100;
+/** Grades and their rules, stated where the grade is shown (strategy.js actionTone). */
+export const GRADE_RULES = 'Correct: the most-used play, any play used 40% of the time or more, or one within 0.04 BB of the best EV. Defensible: used 10% of the time or more, or within 0.15 BB. Poor choice: anything costlier.';
+
+/** Why this decision got its grade, in one line. */
+export function gradeReason({ tone, action, best, loss = 0 }) {
+  const freq = r2(action?.frequency ?? 0);
+  if (tone === 'good') {
+    if (action?.id === best?.id) return 'The strategy’s most-used play here.';
+    if (freq >= 40) return `A main part of the mix (${freq}%).`;
+    return `Within 0.04 BB of the best EV, though the strategy picks it only ${freq}% of the time.`;
+  }
+  if (tone === 'mixed') return freq >= 10 ? `Part of the mix (${freq}%), ${r2(loss)} BB below the best play.` : `${r2(loss)} BB below the best play: inside the 0.15 BB allowance, but the strategy picks it only ${freq}% of the time.`;
+  if (tone === 'miss') return `${r2(loss)} BB below the best play, and the strategy picks it ${freq < 1 ? 'almost never' : `only ${freq}% of the time`}.`;
+  return '';
 }
 
 /**
@@ -82,7 +100,8 @@ export function verdictCard(f, { history = [], review = '' } = {}) {
       ${loss > 0.005 ? `<span class="v-ev" title="EV given up versus the best action" aria-label="${safe(loss)} big blinds of expected value given up">−${safe(loss)} BB</span>` : ''}
     </div>`;
   return `<div class="feedback v-card v-card-${tone}">
-    <div class="v-card-head">${emblem(tone, 30)}<strong class="v-card-word" role="status">${VERDICT_WORD[tone]}</strong>${trail(history)}</div>
+    <div class="v-card-head">${emblem(tone, 30)}<strong class="v-card-word" role="status" title="${GRADE_RULES}">${VERDICT_WORD[tone]}</strong>${trail(history)}</div>
+    <details class="v-grade-reason"><summary>${safe(gradeReason(f))} <span class="v-grade-rules">How grades work</span></summary><p>${GRADE_RULES}</p></details>
     ${bar}
     ${picks}
     ${review}

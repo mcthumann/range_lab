@@ -43,7 +43,7 @@ import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
 import { createFlopPackProvider, FLOP_PACK_URL } from './flop-packs.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
 import { SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTrack, stopPercent } from './sizing-stops.js';
-import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot } from './practice.js';
+import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot, similarSpot } from './practice.js';
 import { graphClick, renderGraph } from './graph.js';
 import {
   GRAPH_NODES,
@@ -1623,7 +1623,7 @@ async function practiceAnother(mode) {
   }
   const round = mode === 'mix'
     ? nextMixedSpot(mix, feedback.spot, Math.random, seenProfileSpots(profileDrill))
-    : { spot: repeatSpot(anchor, feedback.spot), kind: 'same' };
+    : { ...similarSpot(anchor, feedback.spot), kind: 'same' };
   S.practice = { feedback: null, anchor, pivot, mode, mix, round, profileDrill };
   S.editorOpen = false;
   S.reviewOpen = false;
@@ -1851,9 +1851,9 @@ function feedbackBox() {
         : '';
   // The pre-act answers are reviewed after the action's explanation (see analysisModal).
   const review = `${sizeBlock}<div class="decision-review-bar">
-      ${round ? `<div class="review-context"><span class="practice-reveal">${round.kind === 'same' ? 'Same spot' : `Lookalike · ${safe(round.change)}`}</span></div>` : mistakeBanner}
+      ${round ? `<div class="review-context"><span class="practice-reveal">${round.kind === 'same' ? `Similar spot${round.change ? ` · ${safe(round.change)}` : ''}` : `Lookalike · ${safe(round.change)}`}</span></div>` : mistakeBanner}
       <div class="review-actions" role="group" aria-label="Practice again">
-        <button type="button" class="btn ${mixed || mistakeMode ? 'btn-ghost' : 'btn-primary'}" data-command="practice-related" ${disablePractice ? 'disabled' : ''}>Same spot</button>
+        <button type="button" class="btn ${mixed || mistakeMode ? 'btn-ghost' : 'btn-primary'}" data-command="practice-related" title="The same situation with a nearby hand" ${disablePractice ? 'disabled' : ''}>Similar spot</button>
         <button type="button" class="btn ${mixed ? 'btn-primary' : 'btn-ghost'}" data-command="practice-mix" title="Half the same spot, half close lookalikes" ${disablePractice ? 'disabled' : ''}>${f.preparingPractice ? 'Finding…' : '50/50 mix'}</button>
         ${f.result.pivotChange ? `<button type="button" class="btn btn-ghost" data-command="compare-decision" ${S.playing ? 'disabled' : ''}>Compare change</button>` : ''}
         <button type="button" class="btn btn-ghost ${savedInBank ? 'is-saved-mistake' : ''}" data-command="toggle-save-mistake" title="${savedInBank ? 'Remove this spot from your leaks' : 'Save this spot to your leaks for lookalike practice'}">${savedInBank ? 'Saved ✓' : 'Save spot'}</button>

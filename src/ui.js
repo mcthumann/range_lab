@@ -49,6 +49,12 @@ export const signed = value => {
   const rounded = Number(Number(value).toFixed(2));
   return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded)}`;
 };
+/** EVs always to two decimals ("+9.00", not "+9"), so equal values read as equal and the mix note holds. */
+export const signedEv = value => {
+  if (!Number.isFinite(Number(value))) return '—';
+  const rounded = Number(Number(value).toFixed(2));
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toFixed(2)}`;
+};
 export const actionTones = { check:'violet', call:'sky', fold:'slate', 'bet-small':'sky', 'bet-large':'gold', raise:'gold', 'all-in':'rose' };
 export const actionIds = ['fold', 'check', 'call', 'bet-small', 'bet-large', 'raise', 'all-in'];
 export function actionLabel(action) {
@@ -76,7 +82,12 @@ export function decisionFactors(factors, leaderId) {
   if (!drivers.length) return '';
   return `<ul class="factor-drivers">${drivers.map(({ label, value, lean }) => {
     const ref = lean.reference[0].toLowerCase() + lean.reference.slice(1);
-    return `<li><b>${safe(label)}</b> <span class="factor-value">${safe(value)}</span><p>If we ${safe(ref)}, ${safe(String(lean.actionLabel).toLowerCase())} drops by ${Math.round(lean.delta)} points.</p></li>`;
+    // A price change names the equity the new price needs, so a big swing at a small price change is
+    // read against the right number: direct equity plus what the hand wins later when it improves.
+    const cs = lean.comparisonState;
+    const priced = label === 'Pot odds & MDF' && cs?.toCall > 0 && cs?.pot > 0
+      ? ` A call at that price needs about ${Math.round((cs.toCall / (cs.pot + cs.toCall)) * 100)}% equity. The solver also counts what the hand wins on later streets when it improves (implied odds), so the swing can be larger than the direct price change suggests.` : '';
+    return `<li><b>${safe(label)}</b> <span class="factor-value">${safe(value)}</span><p>If we ${safe(ref)}, ${safe(String(lean.actionLabel).toLowerCase())} drops by ${Math.round(lean.delta)} points.${safe(priced)}</p></li>`;
   }).join('')}</ul>`;
 }
 export const roomData = {
@@ -201,7 +212,7 @@ export function distributionPanel(result, previous, deltaReason, { editorOpen = 
       }).join('')}${complete && !previous ? '<span class="meter-empty"></span>' : ''}</div>
       ${complete ? '<p class="empty-distribution">This hand has reached its final decision.</p>' : `<div class="action-table" role="table" aria-label="Strategy frequencies and expected values">
         <div class="action-table-head" role="row"><span role="columnheader">Action</span><span role="columnheader" title="How often the strategy takes this action here">Frequency</span><span role="columnheader" title="Average additional big blinds versus folding at this decision. Chips already in the pot are sunk.">EV (BB)</span></div>
-        ${result.actions.map(action => `<div class="action-row tone-${actionTones[action.id] || 'violet'} ${action === recommended ? 'action-recommended' : ''}" data-distribution-action="${safe(action.id)}" data-frequency="${action.frequency}" data-prior-frequency="${previous ? prior.get(action.id)?.frequency ?? 0 : action.frequency}" role="row"><span class="action-name" role="rowheader">${actionLabel(action)}</span><span class="action-frequency" role="cell"><span>${action.offTree ? '—' : result.exact ? `${action.frequency}%` : percentage(action.frequency)}</span><i class="action-frequency-track" aria-hidden="true"></i></span><span class="action-ev ${!action.offTree && !action.evModel && action.ev === maxEV && action.ev > 0 ? 'best-ev' : ''}" role="cell" ${action.offTree ? 'title="Outside the modeled tree"' : action.evModel ? 'title="Separate shove EV estimate using possible calls and folds"' : ''}>${action.offTree ? '—' : `${action.evModel ? '≈' : ''}${signed(action.ev)}`}</span></div>`).join('')}
+        ${result.actions.map(action => `<div class="action-row tone-${actionTones[action.id] || 'violet'} ${action === recommended ? 'action-recommended' : ''}" data-distribution-action="${safe(action.id)}" data-frequency="${action.frequency}" data-prior-frequency="${previous ? prior.get(action.id)?.frequency ?? 0 : action.frequency}" role="row"><span class="action-name" role="rowheader">${actionLabel(action)}</span><span class="action-frequency" role="cell"><span>${action.offTree ? '—' : result.exact ? `${action.frequency}%` : percentage(action.frequency)}</span><i class="action-frequency-track" aria-hidden="true"></i></span><span class="action-ev ${!action.offTree && !action.evModel && action.ev === maxEV && action.ev > 0 ? 'best-ev' : ''}" role="cell" ${action.offTree ? 'title="Outside the modeled tree"' : action.evModel ? 'title="Separate shove EV estimate using possible calls and folds"' : ''}>${action.offTree ? '—' : `${action.evModel ? '≈' : ''}${signedEv(action.ev)}`}</span></div>`).join('')}
       </div>`}
       ${roundedTie ? '<p class="mix-ev-note">Some mixed actions have the same EV to two decimals. The strategy can still use them at different rates.</p>' : ''}
       <div class="shift-panel ${deltaReason && previous ? '' : 'is-empty'}" role="status">${deltaReason && previous ? `<span class="shift-reason">${safe(deltaReason)}</span>${meaning.length ? meaning.map(item => `<span class="delta ${item.change > 0 ? 'positive' : 'negative'}">${signed(item.change)} pp ${safe(item.label)}</span>`).join('') : '<span class="shift-reason">Frequencies unchanged</span>'}` : ''}</div>

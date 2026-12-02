@@ -2562,3 +2562,10 @@ html, body {
 #app .solve-notice b { margin-right: 6px; }
 #app .solve-notice.is-pending { background: rgba(255, 210, 122, 0.1); border: 1px solid rgba(255, 210, 122, 0.35); }
 #app .solve-notice.is-revised { background: rgba(127, 224, 174, 0.1); border: 1px solid rgba(127, 224, 174, 0.35); }
+
+/* ---------- Grade reason under the verdict word (verdict.js gradeReason) ---------- */
+#app .v-grade-reason { margin: 4px 0 6px; font-size: 12.5px; line-height: 1.4; opacity: .85; }
+#app .v-grade-reason > summary { list-style: none; cursor: pointer; }
+#app .v-grade-reason > summary::-webkit-details-marker { display: none; }
+#app .v-grade-rules { margin-left: 4px; text-decoration: underline dotted; opacity: .8; white-space: nowrap; }
+#app .v-grade-reason > p { margin: 4px 0 0; font-size: 12px; opacity: .85; }
