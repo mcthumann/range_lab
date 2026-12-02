@@ -729,7 +729,7 @@ details.ranges-collapsible { box-shadow: none; }
 #app .v-card { display: grid; gap: 10px; margin: 0 16px 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--vc) 35%, transparent); border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--vc) 10%, transparent), transparent 60%); color: var(--text); animation: v-card-in .4s cubic-bezier(.2, .9, .3, 1) both; }
 .v-card-good { --vc: var(--v-good); } .v-card-mixed { --vc: var(--v-mixed); } .v-card-miss { --vc: var(--v-miss); }
 @keyframes v-card-in { from { opacity: 0; transform: translateY(6px); } }
-.v-card-head { display: flex; align-items: center; gap: 10px; }
+.v-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .v-card-word { font-size: 1.05rem; font-weight: 800; letter-spacing: -.01em; color: var(--vc); }
 .v-trail { display: inline-flex; gap: 4px; margin-left: auto; }
 .v-pip { width: 8px; height: 8px; border-radius: 50%; }
@@ -748,12 +748,8 @@ details.ranges-collapsible { box-shadow: none; }
 .v-seg.tone-violet { background: var(--accent, #a88cff); } .v-seg.tone-sky { background: var(--tone-sky, #7cc8ff); } .v-seg.tone-gold { background: var(--tone-gold, #f1bc66); } .v-seg.tone-rose { background: var(--tone-rose, #f47a93); } .v-seg.tone-slate { background: #7d7891; }
 .v-marker { position: absolute; top: -7px; width: 0; height: 0; margin-left: -6px; border: 6px solid transparent; border-top-color: #fff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); animation: v-marker .5s cubic-bezier(.3, 1.6, .5, 1) .35s both; }
 @keyframes v-marker { from { transform: translateY(-8px); opacity: 0; } }
-.v-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .82rem; color: var(--text-muted); }
-.v-pick { display: inline-flex; align-items: center; gap: 6px; }
-.v-pick b { color: var(--text); font-variant-numeric: tabular-nums; }
-.v-pick-mine { color: var(--text); font-weight: 650; }
-.v-pick-best::before { content: '★'; color: var(--tone-gold, #f1bc66); font-size: .8em; }
 .v-ev { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: rgba(244, 122, 147, .12); color: #f8a5b6; font-weight: 750; font-variant-numeric: tabular-nums; }
+.v-ev.v-action-loss { margin-left: 0; font-size: .78rem; }
 #app .v-card .decision-review { margin: 0; }
 #app .v-card .decision-review > summary { color: var(--text-muted); font-size: .82rem; }
 

@@ -1233,14 +1233,14 @@ body:has([data-raise-form]) { touch-action: pan-y pinch-zoom; }
   #app .at-status { font-size: .82rem; }
 }
 
-/* ---------- Compact analysis (Claude) ---------- */
-/* The action mix is folded by default: the verdict bar above already shows the frequencies. */
-#app .mix-collapsible { padding: 0 !important; }
-#app .mix-collapsible > summary { cursor: pointer; list-style: none; padding: 12px 16px; font-weight: 650; font-size: .9rem; display: flex; justify-content: space-between; }
-#app .mix-collapsible > summary::-webkit-details-marker { display: none; }
-#app .mix-collapsible > summary::after { content: '▾'; opacity: .6; transition: transform .15s; }
-#app .mix-collapsible[open] > summary::after { transform: rotate(180deg); }
-#app .mix-collapsible > .distribution-panel { margin: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important; }
+/* The verdict's table supplies the labels and values for the mix bar directly above it. */
+#app .v-card .action-table-head,
+#app .v-card .action-row { grid-template-columns: minmax(0, 1fr) minmax(65px, .42fr) minmax(52px, .34fr); gap: 8px; padding-inline: 8px; }
+#app .v-card .action-row { padding-block: 5px; }
+#app .v-card .action-name { flex-wrap: wrap; gap: 2px 7px; }
+#app .v-card .action-chosen { border-left-color: var(--tone-color); background: color-mix(in srgb, var(--tone-color) 12%, transparent); }
+#app .action-you { padding: 2px 5px; border-radius: 4px; background: #ffffff12; color: var(--text-muted); font-size: .68rem; line-height: 1; }
+#app .analysis-modal-head > .scenario-trigger { margin-left: auto; }
 /* End of hand: answers from every decision, labelled by street. */
 #app .pq-review-street { margin: 4px 0 -4px; font-size: .68rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted, #9aa3ad); }
 #app .pq-review-item.is-compact { padding: 8px 12px; gap: 6px; }
@@ -1272,14 +1272,14 @@ body:has([data-raise-form]) { touch-action: pan-y pinch-zoom; }
   #app .analysis-modal-grid.layout-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   #app .analysis-modal-grid.layout-3 > .analysis-modal-mid { grid-column: 1 / -1; }
 }
-/* Phones: one column in reading order: verdict, explanation, answers, then the folded numbers. */
+/* Phones: one column in reading order. */
 @media (max-width: 880px) {
   #app .analysis-modal-grid[class*="layout-"] { grid-template-columns: minmax(0, 1fr) !important; }
   #app .analysis-stack { display: contents; }
   #app .analysis-stack > .v-card { order: 1; }
   #app .analysis-modal-grid > .analysis-explain { order: 2; }
   #app .analysis-modal-grid > .analysis-modal-mid { order: 3; grid-column: auto; }
-  #app .analysis-stack > .mix-collapsible { order: 4; }
+  #app .analysis-stack > .distribution-panel { order: 1; }
   #app .analysis-stack > .ranges-collapsible { order: 5; }
 }
 
@@ -2467,15 +2467,6 @@ html, body {
 }
 
 /* 5. Analysis modal declutter & balanced grids */
-#app .mix-collapsible .distribution-panel .panel-heading-label {
-  display: none !important;
-}
-#app .mix-collapsible .distribution-panel .panel-heading {
-  justify-content: flex-end !important;
-  margin-bottom: 6px !important;
-  padding-bottom: 0 !important;
-  border-bottom: 0 !important;
-}
 #app .v-card .review-actions {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -2785,8 +2776,7 @@ html, body {
 #app .solve-notice.is-revised { background: rgba(127, 224, 174, 0.1); border: 1px solid rgba(127, 224, 174, 0.35); }
 
 /* ---------- Grade reason under the verdict word (verdict.js gradeReason) ---------- */
-#app .v-grade-reason { margin: 4px 0 6px; font-size: 12.5px; line-height: 1.4; opacity: .85; }
-#app .v-grade-reason > summary { list-style: none; cursor: pointer; }
+#app .v-grade-reason { font-size: 12.5px; line-height: 1.4; color: var(--text-muted); }
+#app .v-grade-reason > summary { list-style: none; cursor: pointer; width: fit-content; text-decoration: underline dotted; }
 #app .v-grade-reason > summary::-webkit-details-marker { display: none; }
-#app .v-grade-rules { margin-left: 4px; text-decoration: underline dotted; opacity: .8; white-space: nowrap; }
 #app .v-grade-reason > p { margin: 4px 0 0; font-size: 12px; opacity: .85; }

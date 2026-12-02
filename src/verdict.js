@@ -1,6 +1,6 @@
 // Verdict visuals shown after each graded decision: the burst over the felt and the compact
 // result card under the action buttons. Pure functions from a grade() result to HTML.
-import { actionIds, actionLabel, actionTones, safe } from './ui.js';
+import { actionMixTable, actionTones, safe } from './ui.js';
 
 export const VERDICT_WORD = { good: 'Correct', mixed: 'Defensible', miss: 'Poor choice' };
 
@@ -80,7 +80,7 @@ export function gradeReason({ tone, action, best, loss = 0 }) {
 export function verdictCard(f, { history = [], review = '' } = {}) {
   if (!f) return '';
   const { tone, action, best, result, loss = 0 } = f;
-  const actions = [...(result?.actions ?? [])].sort((a, b) => actionIds.indexOf(a.id) - actionIds.indexOf(b.id));
+  const actions = result?.actions ?? [];
   const total = actions.reduce((sum, a) => sum + Math.max(0, a.frequency), 0) || 1;
   let offset = 0;
   const segments = actions.map((a) => {
@@ -95,15 +95,12 @@ export function verdictCard(f, { history = [], review = '' } = {}) {
       ${segments.map((s) => `<span class="v-seg tone-${actionTones[s.a.id] || 'violet'} ${s.a.id === action.id ? 'is-mine' : ''} ${s.a.id === best?.id ? 'is-best' : ''}" style="left:${s.left}%;width:${s.width}%"></span>`).join('')}
       ${mine?.width > 0 ? `<span class="v-marker v-marker-${tone}" style="left:${Math.min(98, Math.max(2, markerAt))}%"></span>` : ''}
     </div>`;
-  const picks = `<div class="v-picks">
-      ${actions.map(a => `<span class="v-pick ${a.id === action.id ? 'v-pick-mine' : a.id === best?.id ? 'v-pick-best' : ''}" ${a.id === action.id ? 'title="Your action"' : a.id === best?.id ? 'title="Most frequent action"' : ''}>${actionLabel(a)} <b>${a.frequency}%</b></span>`).join('')}
-      ${loss > 0.005 ? `<span class="v-ev" title="EV given up versus the best action" aria-label="${safe(loss)} big blinds of expected value given up">−${safe(loss)} BB</span>` : ''}
-    </div>`;
+  const gap = loss > 0.005 ? `<span class="v-ev v-action-loss" title="EV given up versus the best action" aria-label="${safe(loss)} big blinds of expected value given up">−${safe(loss)} BB</span>` : '';
   return `<div class="feedback v-card v-card-${tone}">
-    <div class="v-card-head">${emblem(tone, 30)}<strong class="v-card-word" role="status" title="${GRADE_RULES}">${VERDICT_WORD[tone]}</strong>${trail(history)}</div>
-    <details class="v-grade-reason"><summary>${safe(gradeReason(f))} <span class="v-grade-rules">How grades work</span></summary><p>${GRADE_RULES}</p></details>
+    <div class="v-card-head">${emblem(tone, 30)}<strong class="v-card-word" role="status">${VERDICT_WORD[tone]}</strong>${gap}${trail(history)}</div>
     ${bar}
-    ${picks}
+    ${actionMixTable(result, { chosenId: action.id })}
+    <details class="v-grade-reason"><summary>How grades work</summary><p>${safe(gradeReason(f))}</p><p>${GRADE_RULES}</p></details>
     ${review}
   </div>`;
 }

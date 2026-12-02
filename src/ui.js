@@ -187,6 +187,36 @@ export function tablePanel(state, result, chosen, feedback) {
   </section>`;
 }
 
+export function scenarioButton({ editorOpen = false, canEdit = true } = {}) {
+  return `<button type="button" class="btn btn-ghost scenario-trigger" data-command="scenario" aria-expanded="${editorOpen}" ${editorOpen ? 'aria-controls="scenario-editor"' : ''} ${canEdit ? '' : 'disabled'}>${icon('sliders', 15)} Edit spot</button>`;
+}
+
+export function actionMixTable(result, { prior = new Map(), chosenId = null } = {}) {
+  if (!result?.actions?.length) return '';
+  const showTrack = chosenId === null;
+  const recommended = showTrack ? leadingAction(result.actions) : null;
+  const graded = result.actions.filter((action) => !action.offTree && !action.evModel && Number.isFinite(action.ev));
+  const maxEV = Math.max(...graded.map((action) => action.ev));
+  const mixedEVs = graded.filter((action) => action.frequency > 0).map((action) => signedEv(action.ev));
+  const roundedTie = new Set(mixedEVs).size < mixedEVs.length;
+  return `<div class="action-table" role="table" aria-label="Action mix and expected values">
+    <div class="action-table-head" role="row"><span role="columnheader">Action</span><span role="columnheader" title="How often the strategy takes this action here">Frequency</span><span role="columnheader" title="Expected value in big blinds at this decision. Chips already invested are sunk.">EV (BB)</span></div>
+    ${result.actions.map((action) => {
+      const chosen = action.id === chosenId;
+      const highlight = chosen ? ' action-chosen' : action === recommended ? ' action-recommended' : '';
+      const frequency = action.offTree ? '—' : result.exact ? `${action.frequency}%` : percentage(action.frequency);
+      const ev = action.offTree ? '—' : `${action.evModel ? '≈' : ''}${signedEv(action.ev)}`;
+      const bestEV = !action.offTree && !action.evModel && action.ev === maxEV && action.ev > 0;
+      const note = action.offTree ? 'Outside the modeled tree' : action.evModel ? 'Separate shove EV estimate using possible calls and folds' : '';
+      return `<div class="action-row tone-${actionTones[action.id] || 'violet'}${highlight}" ${showTrack ? `data-distribution-action="${safe(action.id)}" data-frequency="${action.frequency}" data-prior-frequency="${prior.get(action.id)?.frequency ?? (prior.size ? 0 : action.frequency)}"` : ''} role="row">
+        <span class="action-name" role="rowheader">${actionLabel(action)}${chosen ? '<small class="action-you">You</small>' : ''}</span>
+        <span class="action-frequency" role="cell"><span>${frequency}</span>${showTrack ? '<i class="action-frequency-track" aria-hidden="true"></i>' : ''}</span>
+        <span class="action-ev${bestEV ? ' best-ev' : ''}" role="cell" ${note ? `title="${note}"` : ''}>${ev}</span>
+      </div>`;
+    }).join('')}
+  </div>${roundedTie ? '<p class="mix-ev-note">Some mixed actions have the same EV to two decimals. The strategy can still use them at different rates.</p>' : ''}`;
+}
+
 export function distributionPanel(result, previous, deltaReason, { editorOpen = false, canEdit = true, showEditor = true } = {}) {
   const current = new Map(result.actions.map(action => [action.id, action]));
   const prior = new Map(previous?.actions.map(action => [action.id, action]) || []);
@@ -196,25 +226,15 @@ export function distributionPanel(result, previous, deltaReason, { editorOpen = 
   const meaning = deltas.length ? deltas.slice(0, 3) : [];
   const ordered = [...new Set([...actionIds, ...current.keys(), ...prior.keys()])];
   const complete = !result.actions.length;
-  const recommended = leadingAction(result.actions);
-  const gradedActions = result.actions.filter(action => !action.offTree && !action.evModel);
-  const maxEV = Math.max(...gradedActions.map(action => action.ev));
-  const roundedEV = (action) => action.ev.toFixed(2);
-  const mixedActions = gradedActions.filter(action => action.frequency > 0);
-  const roundedTie = mixedActions.some((action, index) => mixedActions.slice(index + 1).some(other => roundedEV(other) === roundedEV(action)));
   return `<section class="panel distribution-panel" aria-labelledby="distribution-title">
-    <div class="panel-heading"><div class="panel-heading-label"><div><h2 id="distribution-title">Action mix</h2></div></div>${showEditor ? `<button type="button" class="btn btn-ghost scenario-trigger" data-command="scenario" aria-expanded="${editorOpen}" ${editorOpen ? 'aria-controls="scenario-editor"' : ''} ${canEdit ? '' : 'disabled'}>${icon('sliders', 15)} Edit spot</button>` : ''}</div>
+    <div class="panel-heading"><div class="panel-heading-label"><div><h2 id="distribution-title">Action mix</h2></div></div>${showEditor ? scenarioButton({ editorOpen, canEdit }) : ''}</div>
     <div class="distribution-content">
       <div class="distribution-meter" aria-hidden="true">${ordered.map(id => {
         const width = current.get(id)?.frequency || 0;
         const start = previous ? prior.get(id)?.frequency || 0 : width;
         return `<span class="meter-segment tone-${actionTones[id] || 'violet'}" style="width:${start}%" data-width="${width}"></span>`;
       }).join('')}${complete && !previous ? '<span class="meter-empty"></span>' : ''}</div>
-      ${complete ? '<p class="empty-distribution">This hand has reached its final decision.</p>' : `<div class="action-table" role="table" aria-label="Strategy frequencies and expected values">
-        <div class="action-table-head" role="row"><span role="columnheader">Action</span><span role="columnheader" title="How often the strategy takes this action here">Frequency</span><span role="columnheader" title="Average additional big blinds versus folding at this decision. Chips already in the pot are sunk.">EV (BB)</span></div>
-        ${result.actions.map(action => `<div class="action-row tone-${actionTones[action.id] || 'violet'} ${action === recommended ? 'action-recommended' : ''}" data-distribution-action="${safe(action.id)}" data-frequency="${action.frequency}" data-prior-frequency="${previous ? prior.get(action.id)?.frequency ?? 0 : action.frequency}" role="row"><span class="action-name" role="rowheader">${actionLabel(action)}</span><span class="action-frequency" role="cell"><span>${action.offTree ? '—' : result.exact ? `${action.frequency}%` : percentage(action.frequency)}</span><i class="action-frequency-track" aria-hidden="true"></i></span><span class="action-ev ${!action.offTree && !action.evModel && action.ev === maxEV && action.ev > 0 ? 'best-ev' : ''}" role="cell" ${action.offTree ? 'title="Outside the modeled tree"' : action.evModel ? 'title="Separate shove EV estimate using possible calls and folds"' : ''}>${action.offTree ? '—' : `${action.evModel ? '≈' : ''}${signedEv(action.ev)}`}</span></div>`).join('')}
-      </div>`}
-      ${roundedTie ? '<p class="mix-ev-note">Some mixed actions have the same EV to two decimals. The strategy can still use them at different rates.</p>' : ''}
+      ${complete ? '<p class="empty-distribution">This hand has reached its final decision.</p>' : actionMixTable(result, { prior })}
       <div class="shift-panel ${deltaReason && previous ? '' : 'is-empty'}" role="status">${deltaReason && previous ? `<span class="shift-reason">${safe(deltaReason)}</span>${meaning.length ? meaning.map(item => `<span class="delta ${item.change > 0 ? 'positive' : 'negative'}">${signed(item.change)} pp ${safe(item.label)}</span>`).join('') : '<span class="shift-reason">Frequencies unchanged</span>'}` : ''}</div>
     </div>
   </section>`;

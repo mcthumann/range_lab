@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSpots, createSpot, legalActions, updateSpot } from '../src/game.js';
 import { calculateStrategy, createDatasetProvider, createCoachingProvider, leadingAction, strategyMatch } from '../src/strategy.js';
-import { coachingPanel, distributionPanel, safe } from '../src/ui.js';
+import { coachingPanel, distributionPanel, percentage, safe, signedEv } from '../src/ui.js';
 import { verdictCard } from '../src/verdict.js';
 
 const REQUIRED_FACTORS = ['Position', 'Stack', 'Hero hand', 'Range', 'Board texture', 'Equity realization', 'Blockers', 'Pot odds'];
@@ -30,7 +30,11 @@ test('coaching shows the recommendation and its factors while the graphics repor
   assert.doesNotMatch(distributionPanel(result, null, ''), /data-inspect|Why Call/);
   const recap = verdictCard({ tone: 'mixed', action, best, result });
   assert.match(recap, /v-seg tone-sky is-mine/);
-  assert.match(recap, new RegExp(`<b>${String(action.frequency).replace('.', '\\.')}%</b>`));
+  assert.equal(recap.match(/role="table"/g)?.length, 1);
+  assert.match(recap, /action-row tone-sky action-chosen[^>]*>[\s\S]*?<small class="action-you">You<\/small>/);
+  assert.ok(recap.includes(`<span>${percentage(action.frequency)}</span>`));
+  assert.ok(recap.includes(`>${signedEv(action.ev)}</span>`));
+  assert.doesNotMatch(recap, /action-frequency-track|distribution-meter/);
 });
 
 test('live decision coaching classifies a paired board when the spot has no texture field', () => {

@@ -37,7 +37,7 @@ import {
 } from './game.js';
 import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustomSizing, leadingAction, sizeGrade, sizingGuide, actionTone } from './strategy.js';
 import { createRealSolver, workerRunner } from './real-solver.js';
-import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
+import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, scenarioButton, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
 import { createSolverRouter } from './solver-routing.js';
 import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
 import { createFlopPackProvider, FLOP_PACK_URL } from './flop-packs.js';
@@ -158,7 +158,6 @@ const S = {
   deltaReason: '',
   logOpen: null,
   rangesOpen: false,
-  mixOpen: true,
   siteGuideOpen: false,
   editorOpen: false,
   scenarioInputTimer: null,
@@ -2163,13 +2162,14 @@ function analysisModal(revealed) {
           <strong>Hand Analysis</strong>
           ${solverConfidenceBadge(result, { includeSizing })}
         </div>
+        ${scenarioButton({ editorOpen: S.editorOpen })}
         ${solveNotice(spot)}
       </header>
       ${(() => {
-        // The layout follows the content: a column for the verdict and the folded numbers, plus a
-        // column for the explanation and one for your answers, only when there is one. On phones
-        // they stack: verdict, explanation, answers, then the numbers.
+        // The verdict carries the frequencies and EV. Preview and unsupported decisions use the standalone chart.
         const explain = explanationHtml(result);
+        const feedback = visibleReview();
+        const verdictHasMix = feedback && feedback.tone !== 'ungraded' && (!S.whatIf || S.practice);
         const quick = S.reviewReplay?.nextHand && !S.practice && !S.whatIf;
         const foldNote = quick ? handTakeaway(S.feedback) : null;
         const foldNotes = quick ? selectHandTakeaways([...(S.hand._takeaways ?? []), foldNote].filter(Boolean))
@@ -2181,7 +2181,7 @@ function analysisModal(revealed) {
         return `<div class="analysis-modal-grid layout-${columns}">
         <div class="analysis-stack">
           ${feedbackBox()}
-          <details class="panel mix-collapsible" ${S.mixOpen || S.editorOpen ? 'open' : ''}><summary>Action mix &amp; EV</summary>${distributionPanel(result, previous, deltaReason, { editorOpen: S.editorOpen, canEdit: !S.playing })}</details>
+          ${verdictHasMix ? '' : distributionPanel(result, previous, deltaReason, { showEditor: false })}
           ${S.editorOpen && !S.playing ? renderScenarioEditor(spot, { hasLiveHand: Boolean(S.hand && !S.hand.complete) }) : ''}
           <details class="panel ranges-collapsible" ${S.rangesOpen ? 'open' : ''}><summary>Ranges</summary><div class="ranges-collapsible-body">${renderRanges(spot)}</div></details>
         </div>
@@ -2580,7 +2580,6 @@ function onClick(event) {
   if (S.openSeat && !el('.profile-pop')) { S.openSeat = null; render({ animate: false }); }
   if (el('.log-panel > summary')) { S.logOpen = !el('.log-panel').open; return; }
   if (el('.ranges-collapsible > summary')) { S.rangesOpen = !el('.ranges-collapsible').open; return; }
-  if (el('.mix-collapsible > summary')) { S.mixOpen = !el('.mix-collapsible').open; return; }
   if (el('.guide-disclosure > summary')) { S.siteGuideOpen = !el('.guide-disclosure').open; return; }
   if (el('.decision-review > summary')) { S.reviewOpen = !el('.decision-review').open; return; }
   if (el('[data-profile-tab]')) { S.profileTab = el('[data-profile-tab]').dataset.profileTab; return render({ animate: false }); }
