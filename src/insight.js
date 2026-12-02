@@ -6,6 +6,7 @@ import { safe } from './ui.js';
 import { decidingFactor, handKind, relativeKinds } from './hand-read.js';
 import { getBoardTexture } from './game.js';
 import { boardChangeLine, openRangeLine } from './reasoning.js';
+import { lessonFor } from './lesson.js';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]] ?? ''}`;
@@ -122,7 +123,7 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
   const conflicts = priced && nums.closes && ((kind === 'call' && nums.equity < nums.need) || (kind === 'fold' && nums.equity > nums.need));
   // What the play is: first behind "Why?", and the key line only when nothing else explains it.
   const share = kindShares(result.actions ?? [best]).get(kindKey(best.id)) ?? best.frequency;
-  const clear = share >= 90 ? 'a clear' : share >= 60 ? 'mostly a' : 'a close';
+  const clear = share >= 90 && result?.confidence?.bars !== 1 ? 'a clear' : share >= 60 ? 'mostly a' : 'a close';
   const hand = `${handPhrase(spot)} ${situation(spot, opp)}`;
   add(conflicts ? `The strategy favors ${GERUND[kind]} with ${hand}, while the available equity estimate ${kind === 'call' ? 'falls below' : 'is above'} the break-even price.`
     : `${hand} is ${clear} ${NOUN[kind]}.`, 1, 'what');
@@ -202,7 +203,7 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
     const what = kind === 'raise' || kind === 'shove'
       ? (eq >= 58 ? 'strong enough to reraise for value' : 'short of a value reraise, but it plays well when called and gets folds from better hands, so it reraises as a bluff')
       : kind === 'call' ? (pair && eq < 55 ? 'enough to call and try to flop a set, not enough to reraise' : 'enough to continue, not enough to reraise for value')
-      : 'not enough to continue at this price';
+      : nums.need != null && eq >= nums.need ? `above the ${nums.need}% the price needs, but not enough once position and the players still to act are counted` : 'short of what the price needs';
     add(`${name} has about ${eq}% equity against ${opp ? `${opp}'s` : 'their'} raising range: ${what}.`, other && !accepted ? 60 : 24, 'pre');
   }
 
@@ -241,7 +242,7 @@ function reasonPool(best, ctx, { reasoning = null, other = null, accepted = fals
   }
   else if (other) {
     const why = whyNot(other, best, ctx);
-    add(why.text, why.specific ? 90 : why.costOnly ? 55 : 15, why.costOnly ? 'cost' : 'whynot');
+    add(why.text, why.specific ? 90 : why.costOnly ? 55 : 15, why.specific ? 'whynot' : why.costOnly ? 'cost' : 'whynot-generic');
   }
   return pool;
 }
@@ -320,22 +321,39 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   const accepted = Boolean(other && (tone ? tone !== 'miss' : other.frequency >= 10));
   const sized = mine && !other && mine.id !== best.id && tone === 'miss' ? mine : null;
   let pool = reasonPool(best, ctx, { reasoning: full ? reasoning : null, other, accepted, sized, tone });
-  if (!full) pool = pool.filter((x) => ['what', 'read', 'price', 'thin', 'whynot', 'cost', 'size', 'open', 'pre', 'river', 'range-check', 'mix'].includes(x.tag));
+  // The lesson (lesson.js) leads for every grade: the hand, the board, the mechanism, and on a miss
+  // the play that was made. It replaces the lines it already says (the restated play, the preflop
+  // equity line, the bare EV cost, and the why-not line).
+  const lesson = sized ? null : lessonFor({ spot, result, best, mine: mine ?? null, tone: tone ?? (other && !accepted ? 'miss' : other ? 'mixed' : chosen ? 'good' : null), nums: ctx.nums });
+  if (lesson) {
+    const drop = ['what', 'pre', 'cost', 'whynot-generic', 'also', 'mix', ...(lesson.price ? ['price', 'thin'] : [])];
+    pool = pool.filter((x) => !drop.includes(x.tag));
+    pool.push({ text: lesson.text, weight: 1000, tag: 'lesson' });
+  }
+  if (!full) pool = pool.filter((x) => ['lesson', 'what', 'read', 'price', 'thin', 'whynot', 'whynot-generic', 'cost', 'size', 'open', 'pre', 'river', 'range-check', 'mix'].includes(x.tag));
   if (tone === 'miss') for (const x of pool) if (['split', 'mix', 'also'].includes(x.tag)) x.weight = Math.min(x.weight, 3);
   const ranked = [...pool].sort((x, y) => y.weight - x.weight);
   const key = ranked[0];
   // A pick that was fine gets a note only when something specific explains the spot.
   const fine = tone ? tone !== 'miss' : !other || accepted;
-  if (!key || (brief && key.weight < 75) || (fine && key.weight < 30)) return null;
+  if (!key || (!lesson && ((brief && key.weight < 75) || (fine && key.weight < 30)))) return null;
   // Behind "Why?": what the play is, then the reasons by weight, then where you stand.
-  const order = ['what', ...ranked.filter((x) => !['what', 'read'].includes(x.tag)).map((x) => x.tag), 'read'];
+  const order = ['lesson', 'what', ...ranked.filter((x) => !['lesson', 'what', 'read'].includes(x.tag)).map((x) => x.tag), 'read'];
   // The verdict already shows what a pick cost, so a bare EV line only appears as the key line.
-  const rest = brief ? [] : pool.filter((x) => x !== key && x.tag !== 'cost').sort((x, y) => order.indexOf(x.tag) - order.indexOf(y.tag));
-  const [keyHtml, ...more] = glossify([key.text, ...rest.map((x) => x.text)]);
+  // The strongest specific reason after the lesson stays visible under it (a solved neighbor hand,
+  // a thin price, a river value target, the specific cost of your pick); the rest go behind "Why?".
+  const SUPPORT = ['neighbor', 'thin', 'river', 'exploit', 'range-check', 'narrow', 'whynot', 'bluff-price', 'size', 'semi', 'blocker'];
+  const support = lesson && !brief ? ranked.find((x) => x !== key && SUPPORT.includes(x.tag) && x.weight >= 45 && x.text !== key.text) ?? null : null;
+  const rest = brief ? [] : pool.filter((x) => x !== key && x !== support && x.tag !== 'cost').sort((x, y) => order.indexOf(x.tag) - order.indexOf(y.tag));
+  const [keyHtml, supportHtml, ...more] = glossify([key.text, support?.text ?? '', ...rest.map((x) => x.text)]);
   const followUp = more[rest.indexOf(ranked.find((x) => x !== key && x.weight >= 30 && x.tag !== 'cost' && x.text !== key.text))];
   const B = gerundFor(best.id, spot);
   const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B}`;
-  return { heading, key: keyHtml, paragraphs: more, followUp };
+  // One plain caveat on a low-confidence spot, attached to the numbers it qualifies.
+  const caveat = result?.confidence?.bars === 1
+    ? 'Training estimate (1 of 3 confidence bars): read the percentages and EVs as approximate. The reason above is the lesson; in a close mix the exact split could differ.'
+    : '';
+  return { heading, key: keyHtml, support: supportHtml, paragraphs: more, followUp, rule: lesson?.rule ?? '', caveat };
 }
 
 const BB = (x) => `${Math.round(x * 100) / 100} BB`;
@@ -444,6 +462,8 @@ export function insightHtml(insight) {
   // <!--more--> is where the panel adds the range bar and the tested factors (ui.js coachingPanel).
   return `<div class="decision-insight">
     <p class="insight-key">${insight.key}</p>
+    ${insight.support ? `<p class="insight-support">${insight.support}</p>` : ''}
+    ${insight.caveat ? `<p class="insight-caveat">${safe(insight.caveat)}</p>` : ''}
     <details class="insight-more"><summary>Why?</summary><div class="insight-more-body">${insight.paragraphs.map((p) => `<p>${p}</p>`).join('')}<!--more--></div></details>
   </div>`;
 }

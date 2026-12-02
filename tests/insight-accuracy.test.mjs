@@ -20,7 +20,7 @@ test('post-play insight avoids claiming a below-price closing call is profitable
   const result = { actions: [action('call', 98, 0.8), action('fold', 2, 0)] };
   const questions = [{ type: 'equityQuestions', equity: 20, needed: 30.4, closesHand: true, answerId: 'A' }];
   const insight = decisionInsight({ spot, result, questions, chosen: result.actions[0], tone: 'good' });
-  assert.match(prose(insight), /available equity estimate falls below the break-even price/);
+  assert.match(prose(insight), /available equity estimate \(20%\) falls below the 30% break-even price/);
   assert.doesNotMatch(prose(insight), /the call pays|enough of their bets are bluffs|call is profitable|clears the .*price/i);
 });
 

@@ -58,9 +58,8 @@ test('turn probe: K♥Q♥ raises because of the heart draw, K♠Q♠ only calls
   assert.match(line, /without the heart flush draw, calls every time/);
   assert.match(line, /heart flush draw is what lets K♥Q♥ raise/);
   const insight = decisionInsight({ spot, result, reasoning });
-  assert.match(text(insight.key), /^K♠Q♠, the same hand without the heart flush draw/);
-  const out = insight.paragraphs.map(text).join(' ');
-  assert.match(out, /You need 30% equity .* with more betting still to come/);
+  assert.match(text(insight.support), /^K♠Q♠, the same hand without the heart flush draw/);
+  assert.match(text(insight.key), /a call needs about 30% equity .* and you have about \d+%/);
   assert.ok(result.actions.find(({ id }) => id === 'raise').ev > result.actions.find(({ id }) => id === 'call').ev);
 });
 

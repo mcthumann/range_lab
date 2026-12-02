@@ -24,13 +24,17 @@ export function handTakeaway(feedback, continuation = null) {
   } else if (tone === 'ungraded') {
     text = 'This line was outside the available reference. The decision was left ungraded.';
   } else if (tone === 'miss') {
-    text = `The reference favored ${actionName(best).toLowerCase()} over ${actionName(action).toLowerCase()}.`;
+    text = `You played ${actionName(action).toLowerCase()}; the strategy plays ${actionName(best).toLowerCase()}${loss > 0.005 ? ` (${round2(loss)} BB better)` : ''}.`;
   } else if (action?.id === 'fold' && spot.toCall > 0) {
     text = `Folding saved the ${round2(spot.toCall)} BB it would have taken to continue.`;
   } else {
     text = `Your ${actionName(action).toLowerCase()} fit the strategy for this spot.`;
   }
-  return { street: spot.street, priority, loss: loss ?? 0, estimate, continuation, key: insight?.key, detail: insight?.followUp, text };
+  // The takeaway distills, it does not repeat: the transferable rule from the lesson (lesson.js) is
+  // the line to carry into the next hand, with what happened under it. The dialog's own sentences
+  // are not copied here.
+  const rule = insight?.rule ?? '';
+  return { street: spot.street, priority, loss: loss ?? 0, estimate, continuation, rule, key: rule ? null : insight?.key, detail: rule ? null : insight?.followUp, text };
 }
 
 /** Pick one point for a routine hand. Add a second when another decision merits review. */
@@ -38,7 +42,7 @@ export function selectHandTakeaways(notes = []) {
   if (!notes.length) return [];
   const ranked = [...notes].reverse().sort((a, b) => b.priority - a.priority || b.loss - a.loss);
   const [first, ...rest] = ranked;
-  const second = rest.find((note) => (note.priority === 2 || (note.priority === 1 && note.key))
-    && (note.key ?? note.text) !== (first.key ?? first.text));
+  const second = rest.find((note) => (note.priority === 2 || (note.priority === 1 && (note.rule || note.key)))
+    && (note.rule || note.key || note.text) !== (first.rule || first.key || first.text));
   return second ? [first, second].sort((a, b) => notes.indexOf(a) - notes.indexOf(b)) : [first];
 }

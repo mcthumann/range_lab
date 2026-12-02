@@ -19,29 +19,35 @@ const read = {
 };
 const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'");
 
-const all = (out) => [out.key, ...out.paragraphs].map(text).join(' ');
+const all = (out) => [out.key, out.support ?? '', ...out.paragraphs].map(text).join(' ');
 
-test('the key line says why your pick was worse; the play, the spot and the range sit behind "Why?"', () => {
+test('the key line is the lesson: hand, board, mechanism, and the pick that was made; specifics follow', () => {
   const out = decisionInsight({ spot, result, read, chosen: result.actions[2] });
   assert.equal(out.heading, 'Why calling');
-  assert.match(text(out.key), /^Raising puts more money in while 25% of their range \(sets\) already beats you\.$/);
+  // Reason-first: it names the hand, the board and why raising is worse, not just the EV table.
+  assert.match(text(out.key), /^Raising with an overpair folds out the worse hands you beat and gets called by the better ones/);
+  assert.match(text(out.key), /An overpair on a dry J-7-2 flop is good enough to call/);
+  // The specific cost of the pick stays visible under it.
+  assert.match(text(out.support), /^Raising puts more money in while 25% of their range \(sets\) already beats you\.$/);
   const more = out.paragraphs.map(text);
-  assert.match(more[0], /^K♠K♣, an overpair, facing HJ's 50% pot bet on this dry flop is a clear call\./);
   assert.match(more.at(-1), /ahead of 70% of HJ's range \(mostly draws and weaker pairs\) and behind 25% \(mostly sets\)/);
   // No equity number from the combo shares before the river.
   assert.doesNotMatch(all(out), /% equity/);
-  assert.match(out.paragraphs[0], /data-gloss="overpair"/);
+  assert.match(out.key, /data-gloss="overpair"/);
 });
 
-test('a spot played right with nothing specific to say gets no note; an obvious miss gets the why-not line', () => {
-  assert.equal(decisionInsight({ spot, result, read, chosen: result.actions[1], tone: 'good' }), null);
+test('a spot played right gets the same reason-first note as a miss; an obvious miss names the error', () => {
+  const good = decisionInsight({ spot, result, read, chosen: result.actions[1], tone: 'good' });
+  assert.match(text(good.key), /^An overpair on a dry J-7-2 flop is good enough to call/);
+  assert.ok(good.rule);
   const out = decisionInsight({ spot, result, read, chosen: result.actions[0], full: false });
-  assert.match(text(out.key), /^Folding is too weak: you are ahead of 70%/);
+  assert.match(text(out.key), /^Folding gives up a profitable call/);
+  assert.match(all(out), /Folding is too weak: you are ahead of 70%/);
 });
 
 test('uses measured equity from the equity question, as a benchmark before the river', () => {
   const out = decisionInsight({ spot, result, read, chosen: result.actions[0], questions: [{ type: 'equityQuestions', equity: 81.4 }] });
-  assert.match(all(out), /You need 25% equity at this price and have about 81%, with more betting still to come/);
+  assert.match(all(out), /a call needs about 25% equity \(4 BB into a final pot of 16 BB\) and you have about 81%/);
   // The range read is the whole starting range, not the hands that bet: no equity from it.
   const riverSpot = { ...spot, street: 'river', board: ['Jd', '7c', '2h', '4s', '9d'] };
   const river = decisionInsight({ spot: riverSpot, result, read, chosen: result.actions[0] });
@@ -53,7 +59,7 @@ test('an exact solve gives the equity against the betting range, flags a thin ca
   const solved = { ...result, exact: true, solverMeta: { equity: 31.2 },
     actions: [{ id: 'fold', frequency: 1.7, ev: 0 }, { id: 'call', frequency: 98.3, ev: 0.46 }, { id: 'raise', frequency: 0, ev: -0.94 }] };
   const out = decisionInsight({ spot: riverSpot, result: solved, read, tone: 'good' });
-  assert.match(text(out.key), /^Thin call: you need 30% and have about 31% against the hands that bet/);
+  assert.match(text(out.key), /a call needs about 30% equity .* and you have about 31%\. Thin call/);
   assert.match(all(out), /this bet comes mostly from the hands that beat you/);
 });
 
@@ -62,7 +68,8 @@ test('a bet split across sizes is one clear bet, with percentages left to the di
   const split = { factors: [], actions: [{ id: 'check', frequency: 0, ev: 1.12 }, { id: 'bet-small', size: 7.26, frequency: 35.7, ev: 2.53 },
     { id: 'bet-large', size: 16.5, frequency: 58.8, ev: 2.61 }, { id: 'all-in', size: 87, frequency: 5.5, ev: 2.45 }] };
   const out = decisionInsight({ spot: river, result: split, read, chosen: split.actions[0], tone: 'miss' });
-  assert.match(all(out), /is a clear bet\./);
+  assert.match(all(out), /^Checking gives up value .* so bet for value\./);
+  assert.doesNotMatch(all(out), /deny equity/);
   assert.doesNotMatch(all(out), /59%|36%/);
 });
 
@@ -88,7 +95,7 @@ test('hands of your own kind are named higher or lower, and the board texture is
   const r = { actions: [{ id: 'check', frequency: 20, ev: 1 }, { id: 'bet-small', frequency: 80, ev: 1.2 }], factors: [] };
   const rd = { position: 'BB', ahead: { share: 0.68, kinds: ['no pair'] }, close: { share: 0.06, kinds: [] }, behind: { share: 0.26, kinds: ['underpairs', 'top pair'] } };
   const t = all(decisionInsight({ spot: s, result: r, read: rd, chosen: r.actions[0], tone: 'miss' }));
-  assert.match(t, /on this (dry|wet|paired|monotone) flop/);
+  assert.match(t, /on a (dry|wet|paired|monotone) Q-6-5 flop/);
   assert.match(t, /mostly higher underpairs and top pair/);
 });
 

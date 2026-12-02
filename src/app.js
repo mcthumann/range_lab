@@ -1820,9 +1820,9 @@ function takeawayNotes(notes) {
   if (!notes.length) return '<p>The hand ended before you had a decision.</p>';
   return notes.map((note) => `<article>
     <div class="hand-takeaway-meta"><strong>${safe(titleCase(note.street))}</strong>${note.estimate ? '<span>Training estimate</span>' : ''}</div>
-    <p>${note.key ?? safe(note.text)}</p>
-    ${notes.length === 1 && note.detail ? `<p class="hand-takeaway-detail">${note.detail}</p>` : ''}
-    ${note.continuation ? `<p class="hand-takeaway-line">You continued with ${safe(note.continuation)}.</p>` : ''}
+    ${note.rule ? `<p class="hand-takeaway-rule"><b>Lesson:</b> ${safe(note.rule)}</p><p class="hand-takeaway-detail">${safe(note.text)}</p>` : `<p>${note.key ?? safe(note.text)}</p>`}
+    ${!note.rule && notes.length === 1 && note.detail ? `<p class="hand-takeaway-detail">${note.detail}</p>` : ''}
+    ${note.continuation ? `<p class="hand-takeaway-line">${/^fold\b/i.test(note.continuation) ? 'You then took the recommended fold.' : `You then played the recommended ${safe(note.continuation)}.`}</p>` : ''}
   </article>`).join('');
 }
 
@@ -2061,9 +2061,8 @@ function answersReviewHtml() {
   }).join('');
 }
 
-// The explanation under the verdict (hand-read.js explanationNeed): a full one when the strategy
-// mixes, when the right play is counterintuitive, or when it hinges on the opponent's range; none in
-// an obvious spot played right; just the range read in an obvious spot played wrong.
+// The explanation under the verdict, for every grade: the lesson first (the poker reason), then the
+// supporting reasons, range read and EVs behind "Why?" (insight.js, lesson.js).
 function explanationHtml(result) {
   const f = S.whatIf && !S.practice ? null : visibleReview();
   const spot = f?.spot ?? S.spot;
@@ -2077,20 +2076,12 @@ function explanationHtml(result) {
     const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.tone === 'ungraded' ? null : f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null, reasoning });
     return insight ? { heading: insight.heading, html: insightHtml(insight) } : null;
   };
-  // An exploit note alone is no reason to explain a spot: only when it changes the play.
-  if (need.show || result?.exploit?.flipped) {
-    const full = write(true);
-    // Nothing specific to say about a pick that was fine: the verdict and the mix bar are enough.
-    if (!full && f?.tone && f.tone !== 'miss') return '';
-    return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: need.reason, reasonFactor: need.factor, insight: full });
-  }
-  // An easy spot played right gets no note, unless one reason is sharp enough to be worth a line
-  // (a thin call, a mistake that is easy to make).
-  if (f?.tone === 'good') {
-    const brief = write(false, true);
-    return brief ? coachingPanel(result, S.coachStatus, { compact: true, insight: brief }) : '';
-  }
-  return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, compact: true, insight: write(false) });
+  // Every grade gets the reason-first write-up (insight.js + lesson.js): a correct play teaches as
+  // much as a miss. The mixed/counterintuitive tag only shows when the spot needs it.
+  const insight = write(true);
+  if (!insight && f?.tone && f.tone !== 'miss' && !need.show) return '';
+  const tagged = need.show || result?.exploit?.flipped;
+  return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: tagged ? need.reason : '', reasonFactor: tagged ? need.factor : '', insight, compact: !insight && !tagged });
 }
 
 function analysisModal(revealed) {

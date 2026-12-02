@@ -2154,6 +2154,9 @@ html, body {
 .insight-more[open] > summary::before { transform: rotate(90deg); }
 .insight-more-body { display: grid; gap: 8px; padding-top: 6px; }
 .insight-more-body p { font-size: 14px; color: var(--muted, #c9c3e6); }
+.decision-insight .insight-support { font-size: 14px; line-height: 1.5; color: var(--muted, #c9c3e6); margin-top: 6px; }
+.decision-insight .insight-caveat { font-size: 12.5px; line-height: 1.45; color: var(--muted, #c9c3e6); opacity: 0.85; margin-top: 6px; padding-left: 8px; border-left: 2px solid rgba(255, 210, 122, 0.55); }
+#app .hand-takeaway-notes .hand-takeaway-rule b { color: var(--accent, #a78bfa); font-weight: 600; }
 
 /* ---------- Hand-history privacy note (src/privacy.js) ---------- */
 .privacy-note {
