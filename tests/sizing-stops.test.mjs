@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpot, getSpots } from '../src/game.js';
 import { betSizeBounds, evaluateCustomSizing, sizingGuide } from '../src/strategy.js';
-import { BET_POT_PCTS, SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTrack, stopPercent } from '../src/sizing-stops.js';
+import { BET_POT_PCTS, SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTicks, sizingTrack, stopPercent } from '../src/sizing-stops.js';
 
 const withStops = (spot) => { const bounds = betSizeBounds(spot); return bounds && { spot, bounds, stops: sizingStops(bounds, spot) }; };
 
@@ -61,16 +61,18 @@ test('pot markers snap to exact legal wagers for bets and raises', () => {
   assert.deepEqual(potSizingMarks(betSizeBounds(shortStack), shortStack).map(({ multiple }) => multiple), [0.5]);
 });
 
-test('the track anchors full pot just left of center and preserves every legal stop', () => {
+test('the track positions half pot close to full pot while preserving every legal stop', () => {
   for (const id of ['preflop-co-open', 'flop-dry-cbet', 'turn-draw-probe', 'river-bluff-catch']) {
     const { spot, bounds, stops } = withStops(createSpot(id));
     const marks = potSizingMarks(bounds, spot);
     const pot = marks.find(({ multiple }) => multiple === 1).size;
+    const half = marks.find(({ multiple }) => multiple === 0.5).size;
     const track = sizingTrack(stops, marks);
     assert.equal(track[0], 0);
     assert.equal(track.at(-1), SIZING_TRACK_MAX);
     assert.ok(track.every((value, i) => i === 0 || value > track[i - 1]));
     assert.equal(stopPercent(stops, pot, track), 45, id);
+    assert.equal(stopPercent(stops, half, track), 30, id);
     for (const { size } of marks) {
       const position = track[stops.indexOf(size)];
       assert.equal(stops[nearestStop(track, position)], size);
@@ -78,6 +80,22 @@ test('the track anchors full pot just left of center and preserves every legal s
     }
   }
   assert.deepEqual(sizingTrack([2, 3, 4], [{ multiple: 1, size: 4 }]), [0, 500, 1000]);
+  assert.deepEqual(sizingTrack([2, 3, 4], [{ multiple: 0.5, size: 3 }, { multiple: 1, size: 4 }]), [0, 850, 1000]);
+});
+
+test('BB ruler ticks show the actual raise-to amounts on the nonlinear track', () => {
+  const raise = { ...createSpot('turn-draw-probe'), pot: 10, toCall: 4, heroCommitted: 2, minRaiseIncrement: 4 };
+  const { bounds, stops } = withStops(raise);
+  const marks = potSizingMarks(bounds, raise);
+  const track = sizingTrack(stops, marks);
+  const ticks = sizingTicks({ stops, marks, track, committed: raise.heroCommitted });
+  assert.ok(ticks.some(({ labeled, position }) => labeled && position < 30));
+  assert.ok(ticks.some(({ labeled, position }) => labeled && position > 45));
+  for (const [i, { amount, position }] of ticks.entries()) {
+    assert.equal(position, stopPercent(stops, amount - raise.heroCommitted, track));
+    assert.ok(position > 0 && position < 100);
+    assert.ok(i === 0 || position > ticks[i - 1].position);
+  }
 });
 
 test('unopened postflop pots can be bet with the slider and graded by size', () => {

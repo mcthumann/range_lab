@@ -82,15 +82,28 @@ export function nearestStop(stops, size) {
 
 export const SIZING_TRACK_MAX = 1000;
 const POT_TRACK_FRACTION = 0.45;
+const HALF_POT_GAP = 0.15;
 
 export function sizingTrack(stops, marks) {
   const last = stops.length - 1;
+  if (last <= 0) return stops.map(() => 0);
   const pot = stops.indexOf(marks.find(({ multiple }) => multiple === 1)?.size);
+  const half = stops.indexOf(marks.find(({ multiple }) => multiple === 0.5)?.size);
+  const anchors = [{ index: 0, fraction: 0 }];
+  if (pot > 0) {
+    const fraction = pot === last ? 1 : POT_TRACK_FRACTION;
+    if (half > 0 && half < pot) {
+      anchors.push({ index: half, fraction: Math.max(half / pot * fraction, fraction - HALF_POT_GAP) });
+    }
+    if (pot < last) anchors.push({ index: pot, fraction });
+  }
+  anchors.push({ index: last, fraction: 1 });
+  let segment = 0;
   return stops.map((_, i) => {
-    if (last <= 0) return 0;
-    if (pot <= 0 || pot === last) return Math.round(i / last * SIZING_TRACK_MAX);
-    const fraction = i <= pot ? (i / pot) * POT_TRACK_FRACTION
-      : POT_TRACK_FRACTION + (i - pot) / (last - pot) * (1 - POT_TRACK_FRACTION);
+    if (i > anchors[segment + 1].index) segment += 1;
+    const [left, right] = [anchors[segment], anchors[segment + 1]];
+    const progress = (i - left.index) / (right.index - left.index);
+    const fraction = left.fraction + (right.fraction - left.fraction) * progress;
     return Math.round(fraction * SIZING_TRACK_MAX);
   });
 }
@@ -105,4 +118,36 @@ export function stopPercent(stops, size, track) {
   const frac = (size - stops[i]) / Math.max(1e-9, stops[i + 1] - stops[i]);
   if (track) return (track[i] + frac * (track[i + 1] - track[i])) / SIZING_TRACK_MAX * 100;
   return ((i + frac) / (stops.length - 1)) * 100;
+}
+
+function tickAmounts(minimum, maximum, divisions) {
+  const rough = Math.max(0.01, (maximum - minimum) / divisions);
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const multiple = [1, 2, 2.5, 5, 10].find((option) => option * magnitude >= rough) ?? 10;
+  const step = round2(multiple * magnitude);
+  const first = Math.ceil(minimum / step);
+  const last = Math.floor(maximum / step);
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => round2((first + i) * step));
+}
+
+/** Round BB ticks on the same scale as the thumb. Small wagers get finer intervals. */
+export function sizingTicks({ stops, track, marks, committed }) {
+  const minimum = committed + stops[0];
+  const maximum = committed + stops.at(-1);
+  const boundaries = marks.filter(({ multiple, size }) => multiple <= 1 && size > stops[0] && size < stops.at(-1))
+    .map(({ size }) => round2(committed + size));
+  boundaries.unshift(minimum);
+  boundaries.push(maximum);
+  const amounts = boundaries.slice(1).flatMap((end, i) => tickAmounts(boundaries[i], end, i === boundaries.length - 2 ? 12 : 5));
+  const landmarks = [0, 100, ...marks.map(({ size }) => stopPercent(stops, size, track))];
+  const ticks = [];
+  let lastLabel = 0;
+  for (const amount of amounts) {
+    const position = stopPercent(stops, round2(amount - committed), track);
+    if (landmarks.some((mark) => Math.abs(mark - position) < 2.5) || position - (ticks.at(-1)?.position ?? 0) < 3) continue;
+    const labeled = position >= 9 && position <= 91 && position - lastLabel >= (lastLabel ? 18 : 9);
+    if (labeled) lastLabel = position;
+    ticks.push({ amount, position, labeled });
+  }
+  return ticks;
 }
