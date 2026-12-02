@@ -137,7 +137,7 @@ const S = {
   speed: Number.isFinite(saved.speed) ? Math.max(0, Math.min(3000, saved.speed)) : 480,
   replaySpeedOverride: null,
   showSeatTags: saved.showSeatTags ?? true,
-  fourColorDeck: Boolean(saved.fourColorDeck),
+  fourColorDeck: saved.fourColorDeck !== false,
   exploitMode: Boolean(saved.exploitMode),
   // Full-hand room deals: 'playable' (your first decision is not a fold) or 'random' (any deal).
   dealMode: saved.dealMode === 'random' ? 'random' : 'playable',

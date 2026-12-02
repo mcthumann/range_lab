@@ -12,6 +12,7 @@ Every training room is played at an overhead poker table: seats around an oval, 
 
 - **Table size.** 2 to 10 players (heads-up, 6-max, full ring and so on), set in **Settings**. Positions follow the table size: `UTG, UTG+1, UTG+2, MP, LJ, HJ, CO, BTN, SB, BB` at 10-handed, down to `BTN, BB` heads-up (the button posts the small blind).
 - **Opponents.** Every opponent uses the **Balanced** simulator profile by default. Change styles for the whole table in Settings or click a seat to change it individually.
+- **Card colors.** The four-color deck is the default, with blue diamonds and green clubs so suits are easier to distinguish at a glance. You can switch to the traditional two-color deck in Settings.
 - **Player summary.** See possible leaks, strengths, and drills alongside the sample sizes and recorded table settings. Generate an AI explanation on a supported browser or through a configured coaching endpoint.
 - **Pre-action questions.** RangeLab asks one question at most. It prioritizes equity when a call closes the action or the postflop price is close to estimated equity. Otherwise a voluntary opponent action can prompt a range read. Both questions use the simulated player's line, wager sizes and style as evidence. Each question type can be switched off in Settings.
 - **Review, then resume.** Read the review for your action, then continue to watch the table respond. In Full Hand, after a missed action or sizing you can keep your choice or play the recommendation. Your original choice counts toward your training results.
