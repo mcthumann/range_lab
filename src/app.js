@@ -202,6 +202,7 @@ const S = {
   solver: null,
   bundledReference: null,
   awaitingSolve: null,
+  solveState: null,
   solverName: '',
   coach: null,
   coachStatus: 'idle',
@@ -457,12 +458,33 @@ function refreshSolvedSpot(spot) {
   return true;
 }
 
+// A live solve refines the first numbers shown for a spot. Until it lands they are marked
+// provisional, and when it replaces them the dialog says so (FB-04): nothing changes silently.
 function solveLive(spot) {
-  if (isMixedPractice(spot) || !SOLVERS.canPrepare(spot)) return;
+  if (isMixedPractice(spot) || !SOLVERS.canPrepare(spot)) { if (S.solveState?.spot === spot) S.solveState = null; return; }
   const previous = SOLVERS.provider(spot);
+  const before = S.spot === spot ? S.result?.confidence?.bars ?? null : null;
+  S.solveState = { spot, status: 'pending', from: before };
   SOLVERS.prepare(spot).then((record) => {
-    if (record && record !== previous && refreshSolvedSpot(spot)) render({ animate: false });
+    const state = S.solveState?.spot === spot ? S.solveState : null;
+    if (record && record !== previous && refreshSolvedSpot(spot)) {
+      if (state) S.solveState = { spot, status: 'revised', from: state.from, to: S.result?.confidence?.bars ?? null };
+      render({ animate: false });
+    } else if (state) {
+      S.solveState = null;
+      render({ animate: false });
+    }
   });
+}
+
+function solveNotice(spot) {
+  const state = S.solveState?.spot === spot ? S.solveState : null;
+  if (!state) return '';
+  if (state.status === 'pending') {
+    return '<p class="solve-notice is-pending" role="status"><b>Provisional</b> These figures are a quick estimate while the exact solve runs. They will be replaced in a few seconds, and this note will say when.</p>';
+  }
+  const bars = state.from != null && state.to != null && state.from !== state.to ? ` Confidence went from ${state.from} to ${state.to} of 3 bars.` : '';
+  return `<p class="solve-notice is-revised" role="status"><b>Updated</b> The exact solve finished and replaced the provisional figures, EVs and explanation.${bars}</p>`;
 }
 
 function solveStudy(details) {
@@ -2135,6 +2157,7 @@ function analysisModal(revealed) {
           <strong>Hand Analysis</strong>
           ${solverConfidenceBadge(result, { includeSizing })}
         </div>
+        ${solveNotice(spot)}
       </header>
       ${(() => {
         // The layout follows the content: a column for the verdict and the folded numbers, plus a

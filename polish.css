@@ -2555,3 +2555,10 @@ html, body {
 #app .pq-skip-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; font-size: 12.5px; opacity: .85; flex-wrap: wrap; }
 #app .pq-skip-row .pq-skip { padding: 4px 10px; font-size: 12.5px; }
 #app .settings-hint { display: block; font-size: 11.5px; opacity: .7; line-height: 1.35; margin-top: 2px; }
+
+/* ---------- Provisional / updated solve notice in the analysis header (app.js solveNotice) ---------- */
+#app .analysis-modal-head { flex-wrap: wrap; }
+#app .solve-notice { flex-basis: 100%; margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4; }
+#app .solve-notice b { margin-right: 6px; }
+#app .solve-notice.is-pending { background: rgba(255, 210, 122, 0.1); border: 1px solid rgba(255, 210, 122, 0.35); }
+#app .solve-notice.is-revised { background: rgba(127, 224, 174, 0.1); border: 1px solid rgba(127, 224, 174, 0.35); }
