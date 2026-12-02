@@ -42,7 +42,7 @@ import { createSolverRouter } from './solver-routing.js';
 import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
 import { createFlopPackProvider, FLOP_PACK_URL } from './flop-packs.js';
 import { drawGraphEdges, renderGraph as renderKnowledgeGraph, renderPatternLesson, renderRanges, renderScenarioEditor } from './explorer.js';
-import { SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTicks, sizingTrack, stopPercent } from './sizing-stops.js';
+import { SIZING_TRACK_MAX, nearestStop, potRulerMarks, potSizingMarks, sizingStops, sizingTrack, stopPercent, trackSize } from './sizing-stops.js';
 import { createPracticeMix, nextMixedSpot, practiceSpotKey, repeatSpot, similarSpot } from './practice.js';
 import { graphClick, renderGraph } from './graph.js';
 import {
@@ -565,8 +565,10 @@ function sliderBounds(spot) {
   if (!bounds || bounds.minSize >= bounds.maxSize) return null;
   const stops = sizingStops(bounds, spot);
   const marks = potSizingMarks(bounds, spot);
+  const track = sizingTrack(stops, marks);
+  const rulerMarks = potRulerMarks(bounds, spot, stops, track);
   return { ...bounds, committed: spot.heroCommitted ?? 0, pot: spot.pot, toCall: spot.toCall ?? 0,
-    showPotShare: spot.street !== 'preflop', stops, marks, track: sizingTrack(stops, marks) };
+    showPotShare: spot.pot > 0, stops, marks, rulerMarks, track };
 }
 
 /** The action buttons: with a bet slider available, the fixed bet sizes become one "Bet" button that opens it. */
@@ -604,14 +606,18 @@ function updateRaiseSize(field) {
   const amount = form.querySelector('[data-raise-amount]');
   const fromSlider = field === slider;
   const size = fromSlider
-    ? bounds.stops[nearestStop(bounds.track, slider.valueAsNumber)]
+    ? trackSize(bounds.stops, bounds.track, slider.valueAsNumber, bounds)
     : amount.value && amount.validity.valid ? round2(amount.valueAsNumber - bounds.committed) : null;
   S.raiseSize = size;
   if (fromSlider && amount) amount.value = size === null ? '' : String(round2(size + bounds.committed));
-  if (slider && size !== null) slider.value = String(sizeToSliderPos(size, bounds));
+  if (!fromSlider && slider && size !== null) slider.value = String(sizeToSliderPos(size, bounds));
   const total = size === null ? null : round2(size + bounds.committed);
   const pct = form.querySelector('[data-raise-pct]');
-  if (pct) pct.textContent = sizingPotShare(size, bounds);
+  if (pct) {
+    const share = sizingPotShare(size, bounds);
+    pct.textContent = share || '—';
+    pct.classList.toggle('is-empty', !share);
+  }
   if (slider) {
     slider.classList.toggle('is-unset', size === null);
     slider.setAttribute('aria-valuetext', size === null ? 'No size selected' : `${total} big blinds`);
@@ -1685,36 +1691,30 @@ function raiseSizingForm(bounds) {
   const verb = bounds.isRaise ? 'Raise' : 'Bet';
   const last = SIZING_TRACK_MAX;
   const position = activeSize === null ? 0 : sizeToSliderPos(activeSize, bounds);
-  const marks = bounds.marks.map(({ multiple, size }) => ({ multiple, size, position: sizePct(size, bounds) }));
-  const potMark = marks.find(({ multiple }) => multiple === 1);
-  const ticks = sizingTicks(bounds);
-  const potReference = marks.filter(({ multiple }) => multiple <= 1).map(({ multiple, size }) =>
-    `${multiple === 1 ? 'Pot-sized' : 'Half-pot'} ${verb.toLowerCase()} ${bounds.isRaise ? 'to ' : ''}${round2(committed + size)} big blinds.`).join(' ');
+  const marks = bounds.rulerMarks ?? [];
+  const potMark = marks.find(({ pct }) => pct === 100);
+  const potShare = sizingPotShare(activeSize, bounds);
   return `<form class="sizing-control" id="raise-sizing" data-raise-form aria-label="${verb} sizing">
     <div class="sizing-top-bar">
       <p class="sizing-entry-copy" id="raise-entry-help"><span class="sizing-drag-copy">Drag or enter an amount.</span><span class="sizing-swipe-copy">Swipe anywhere or enter an amount.</span></p>
-      <label class="sizing-amount"><span>${sizingAction(bounds)}</span><input type="number" data-raise-amount inputmode="decimal" min="${minimum}" max="${maximum}" step="0.01" required value="${total ?? ''}" aria-label="${sizingAction(bounds)} amount in big blinds" aria-describedby="raise-entry-help raise-size-limits"><span class="sizing-unit">BB</span></label>
+      <label class="sizing-amount"><span class="sizing-verb">${sizingAction(bounds)}</span><input type="number" data-raise-amount inputmode="decimal" min="${minimum}" max="${maximum}" step="0.01" required value="${total ?? ''}" placeholder="—" aria-label="${sizingAction(bounds)} amount in big blinds" aria-describedby="raise-entry-help raise-size-limits"><span class="sizing-unit">BB</span></label>
+      ${bounds.showPotShare ? `<output class="sizing-pct ${potShare ? '' : 'is-empty'}" data-raise-pct>${potShare || '—'}</output>` : ''}
     </div>
     <div class="sizing-scale">
-      <div class="sizing-ruler${marks.length ? ' has-pot-marks' : ''}${ticks.length ? ' has-scale-ticks' : ''}" style="--sizing-progress:${position / Math.max(1, last) * 100}%">
+      <div class="sizing-ruler${marks.length ? ' has-pot-marks' : ''}" style="--sizing-progress:${position / Math.max(1, last) * 100}%">
         <div class="sizing-rail" aria-hidden="true">
           <div class="sizing-rail-track"></div>
-          ${ticks.map(({ amount, position, labeled }) => `<span class="sizing-scale-tick${labeled ? ' is-major' : ''}" style="--mark:${position}%" data-tick-amount="${amount}">${labeled ? `<span>${amount}</span>` : ''}</span>`).join('')}
           ${marks.map((mark) => {
-            const isPot = mark.multiple === 1;
-            const isHalf = mark.multiple === 0.5;
-            const showLabel = isPot || !potMark || Math.abs(mark.position - potMark.position) >= (isHalf ? 10 : 16);
-            const label = isPot ? `<b>Pot</b> ${round2(committed + mark.size)} BB` : isHalf ? '½ pot' : '2× pot';
-            const edge = mark.position < 13 ? 'at-start' : mark.position > 87 ? 'at-end' : '';
-            return `<span class="sizing-pot-mark ${isPot ? 'is-pot' : isHalf ? 'is-half' : ''} ${edge}" style="--mark:${mark.position}%" data-pot-multiple="${mark.multiple}">${showLabel ? `<span class="sizing-mark-label">${label}</span>` : ''}</span>`;
+            const isPot = mark.pct === 100;
+            const edge = mark.position < 8 ? 'at-start' : mark.position > 92 ? 'at-end' : '';
+            return `<span class="sizing-pot-mark ${isPot ? 'is-pot' : ''} ${edge}" style="--mark:${mark.position}%" data-pot-multiple="${mark.multiple}">${mark.showLabel ? `<span class="sizing-mark-label">${mark.pct}%</span>` : ''}</span>`;
           }).join('')}
         </div>
-        <input type="range" class="sizing-slider ${activeSize === null ? 'is-unset' : ''}" data-raise-slider min="0" max="${last}" step="1" value="${position}" aria-label="Choose a ${verb.toLowerCase()} size" aria-describedby="raise-entry-help raise-size-limits${potReference ? ' raise-pot-reference' : ''}" aria-valuetext="${total === null ? 'No size selected' : `${total} big blinds`}">
+        <input type="range" class="sizing-slider ${activeSize === null ? 'is-unset' : ''}" data-raise-slider min="0" max="${last}" step="1" value="${position}" aria-label="Choose a ${verb.toLowerCase()} size" aria-describedby="raise-entry-help raise-size-limits${potMark ? ' raise-pot-reference' : ''}" aria-valuetext="${total === null ? 'No size selected' : `${total} big blinds`}">
       </div>
-      ${potReference ? `<span class="sr-only" id="raise-pot-reference">${potReference}</span>` : ''}
+      ${potMark ? `<span class="sr-only" id="raise-pot-reference">100% pot ${verb.toLowerCase()} ${bounds.isRaise ? 'to ' : ''}${round2(committed + potMark.size)} big blinds.</span>` : ''}
       <div class="sizing-limits" id="raise-size-limits">
         <span>Min ${minimum} BB</span>
-        ${bounds.showPotShare ? `<output class="sizing-pct" data-raise-pct>${sizingPotShare(activeSize, bounds)}</output>` : ''}
         <span>Max ${maximum} BB</span>
       </div>
     </div>

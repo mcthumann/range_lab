@@ -35,6 +35,31 @@ export function potSizingMarks(bounds, { pot, toCall = 0 }) {
     .filter(({ size }) => size >= bounds.minSize && size <= bounds.maxSize);
 }
 
+// Visual ruler ticks strictly in reference to pot percentage (33%, 50%, 75%, 100%, 200%).
+const RULER_POT_PCTS = [33, 50, 75, 100, 200];
+const RULER_PRIORITY = [100, 50, 200, 33, 75];
+
+export function potRulerMarks(bounds, { pot, toCall = 0 }, stops, track) {
+  if (!(pot > 0) || !bounds) return [];
+  const raw = RULER_POT_PCTS.map((pct) => {
+    const multiple = pct / 100;
+    const size = potSizedWager(pot, toCall, multiple);
+    return { pct, multiple, size, position: stopPercent(stops, size, track) };
+  }).filter(({ size }) => size >= bounds.minSize && size <= bounds.maxSize);
+  // Keep labels spaced apart cleanly (always prioritizing 100%, then 50%, 200%, 33%, 75%).
+  const labeled = new Set();
+  const keptPos = [];
+  for (const pct of RULER_PRIORITY) {
+    const m = raw.find((item) => item.pct === pct);
+    if (!m) continue;
+    if (keptPos.every((p) => Math.abs(p - m.position) >= 10)) {
+      labeled.add(pct);
+      keptPos.push(m.position);
+    }
+  }
+  return raw.map((m) => ({ ...m, showLabel: labeled.has(m.pct) }));
+}
+
 /**
  * The slider's stops for a decision.
  * bounds: { minSize, maxSize, isRaise, presets? }  state: { pot, heroCommitted }
@@ -150,4 +175,19 @@ export function sizingTicks({ stops, track, marks, committed }) {
     ticks.push({ amount, position, labeled });
   }
   return ticks;
+}
+
+/** Smooth continuous inverse of stopPercent: maps slider position (0..SIZING_TRACK_MAX) to a clean legal size. */
+export function trackSize(stops, track, pos, bounds = {}) {
+  if (!stops?.length) return bounds.minSize ?? 0;
+  if (stops.length < 2 || pos <= 0) return stops[0];
+  if (pos >= SIZING_TRACK_MAX) return stops.at(-1);
+  let i = 0;
+  while (i < track.length - 2 && track[i + 1] < pos) i += 1;
+  const span = Math.max(1e-9, track[i + 1] - track[i]);
+  const frac = Math.max(0, Math.min(1, (pos - track[i]) / span));
+  const raw = stops[i] + frac * (stops[i + 1] - stops[i]);
+  const committed = bounds.committed ?? 0;
+  const roundedTotal = niceBet(committed + raw);
+  return Math.max(stops[0], Math.min(stops.at(-1), round2(roundedTotal - committed)));
 }

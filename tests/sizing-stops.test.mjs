@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpot, getSpots } from '../src/game.js';
 import { betSizeBounds, evaluateCustomSizing, sizingGuide } from '../src/strategy.js';
-import { BET_POT_PCTS, SIZING_TRACK_MAX, nearestStop, potSizingMarks, sizingStops, sizingTicks, sizingTrack, stopPercent } from '../src/sizing-stops.js';
+import { BET_POT_PCTS, SIZING_TRACK_MAX, nearestStop, potRulerMarks, potSizingMarks, sizingStops, sizingTicks, sizingTrack, stopPercent, trackSize } from '../src/sizing-stops.js';
 
 const withStops = (spot) => { const bounds = betSizeBounds(spot); return bounds && { spot, bounds, stops: sizingStops(bounds, spot) }; };
 
@@ -110,4 +110,25 @@ test('unopened postflop pots can be bet with the slider and graded by size', () 
     assert.equal(evaluated.sizingMeta.size, size);
   }
   assert.equal(evaluateCustomSizing(spot, stops.at(-1)).sizingMeta.quality, 'suboptimal', 'a 15x-pot flop jam is not a fine size');
+});
+
+test('trackSize smoothly maps every slider position monotonically from min to all-in', () => {
+  for (const id of ['preflop-co-open', 'flop-dry-cbet', 'turn-draw-probe', 'river-bluff-catch']) {
+    const { spot, bounds, stops } = withStops(createSpot(id));
+    const marks = potSizingMarks(bounds, spot);
+    const track = sizingTrack(stops, marks);
+    const rulerMarks = potRulerMarks(bounds, spot, stops, track);
+    const meta = { ...bounds, committed: spot.heroCommitted ?? 0, marks, rulerMarks };
+    assert.equal(trackSize(stops, track, 0, meta), bounds.minSize, `${id} min`);
+    assert.equal(trackSize(stops, track, SIZING_TRACK_MAX, meta), bounds.maxSize, `${id} max`);
+    let prev = bounds.minSize;
+    for (let pos = 0; pos <= SIZING_TRACK_MAX; pos += 5) {
+      const size = trackSize(stops, track, pos, meta);
+      assert.ok(size >= prev - 1e-9 && size <= bounds.maxSize + 1e-9, `${id} monotonic at ${pos}: ${prev} -> ${size}`);
+      prev = size;
+    }
+    assert.ok(rulerMarks.every((m) => [33, 50, 75, 100, 200].includes(m.pct)), `${id} pot-% marks only`);
+    const potMark = rulerMarks.find((m) => m.pct === 100);
+    if (potMark) assert.equal(potMark.showLabel, true, `${id} always labels 100% pot`);
+  }
 });
