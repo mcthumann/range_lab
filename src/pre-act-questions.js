@@ -237,6 +237,7 @@ function explainRangeAnswer(question, picked, modeled) {
 const rangeQuestion = {
   id: 'rangeQuestions',
   label: 'Read the opponent’s range',
+  when: 'After the opponent raises or calls and their range has changed since you were last asked.',
   build(hand, ctx) {
     const villain = ctx.villain();
     if (!villain) return null;
@@ -327,6 +328,7 @@ function changeSince(hand, type, range) {
 const perceivedQuestion = {
   id: 'perceivedQuestions',
   label: 'Now and then, read your own range as the opponent sees it',
+  when: 'When your own line has reshaped the range the opponent should put you on.',
   build(hand, ctx) {
     const villain = ctx.villain();
     const hero = hand.seats.find((s) => s.isHero);
@@ -450,6 +452,7 @@ function explainEquityAnswer(q, bucket) {
 const equityQuestion = {
   id: 'equityQuestions',
   label: 'Compare equity with pot odds',
+  when: 'Facing a bet whose price is close to your equity, or a call that ends the betting.',
   build(hand, ctx) {
     const villain = ctx.villain();
     if (!villain) return null;
@@ -564,6 +567,7 @@ function flushSuitOnBoard(board) {
 const bluffQuestion = {
   id: 'bluffQuestions',
   label: 'Bluffing & blocker concepts on turn and river',
+  when: 'Turn or river, checked to you with little showdown value, or facing a big river bet with a bluff-catcher. Once per hand.',
   build(hand, ctx) {
     const villain = ctx.villain();
     if (!villain) return null;
@@ -605,8 +609,10 @@ const bluffQuestion = {
       };
     }
 
-    // Case 2: Checked to Hero on Turn or River with low showdown value (equity <= 32%) — bluff selection
-    if (!price && equity <= 32) {
+    // Case 2: Checked to Hero on Turn or River with low showdown value (equity <= 40%) — bluff selection.
+    // 40% rather than 32%: high-card hands like K-high on an ace board sit in the mid-30s against a
+    // checking range, and those are exactly the bluff spots this prompt is for.
+    if (!price && equity <= 40) {
       const blockerText = heroFlushBlocker
         ? `Holding ${cardShort(heroFlushBlocker)} removes flush combos that would snap-call your bluff.`
         : heroHighCard

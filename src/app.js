@@ -903,7 +903,9 @@ function queuePreAct(hand, delay = 30) {
   queueRead(hand, delay);
   if (S.preAct && S.preAct.hand === hand && S.preAct.logIndex === hand.log.length) return;
   S.preAct = null;
-  S.preActDismissed = true;
+  // A question that gates the decision opens itself (FB-06): the player never faces a hand with no
+  // action panel and no visible question. "View table" and Escape only hide it for a look.
+  S.preActDismissed = false;
   if (!Object.values(S.questions).some(Boolean) || !headsUpOpponent(hand)) return;
   const pending = { hand, logIndex: hand.log.length, status: 'loading', list: [] };
   S.preAct = pending;
@@ -979,6 +981,16 @@ function answerPreAct(value) {
     visiblePreAct('[data-command="continue-preact"]')?.focus({ preventScroll: true });
     return;
   }
+  finishPreActAnswer(p);
+}
+
+/** Skipping is explicit: the open questions are dropped for this decision and the actions unlock. */
+function skipPreAct() {
+  const p = preActReady();
+  if (!p || p.rangeFeedback) return;
+  p.list = p.list.filter((q) => q.answerId != null);
+  if (!p.list.length) S.preAct = null;
+  S.preActDismissed = false;
   finishPreActAnswer(p);
 }
 
@@ -1064,6 +1076,7 @@ function preActPanel() {
   return `<div class="pq-panel">
     <div class="pq-panel-top">${strip}${peekButton('dismiss-preact')}</div>
     ${renderPreActAsk(p.list)}
+    <div class="pq-skip-row"><span>Answer to unlock your action, or</span><button type="button" class="btn btn-ghost pq-skip" data-command="skip-preact">Skip this question</button></div>
   </div>`;
 }
 
@@ -1748,6 +1761,7 @@ function decisionBar() {
       ${qLabel} →
     </button></div>`;
   }
+  if (preActAtTable()?.status === 'loading') return '<div class="decision-bar replay-bar"><span role="status">Preparing a question…</span></div>';
   const bounds = activeRaiseBounds();
   const actions = buttonActions((practice ? S.result : S.realResult)?.actions ?? [], bounds);
   const raiseOpen = S.raiseOpen && bounds;
@@ -2263,7 +2277,8 @@ function settingsDialog() {
         <label class="settings-checkbox"><input type="checkbox" data-setting="exploitMode" ${S.exploitMode ? 'checked' : ''}><span>Grade against opponent’s style (Exploitative mode)</span></label>
       </fieldset>
       <fieldset class="explorer-fields"><legend>Mid-hand prompts</legend>
-        ${QUESTION_TYPES.map((t) => `<label class="settings-checkbox"><input type="checkbox" data-question-setting="${safe(t.id)}" ${S.questions[t.id] ? 'checked' : ''}><span>${safe(t.label)}</span></label>`).join('')}
+        <p class="settings-copy">At most one prompt per decision, only in heads-up pots, and only when the spot fits it. In a typical session expect one every few decisions, mostly on the flop and later.</p>
+        ${QUESTION_TYPES.map((t) => `<label class="settings-checkbox"><input type="checkbox" data-question-setting="${safe(t.id)}" ${S.questions[t.id] ? 'checked' : ''}><span>${safe(t.label)}${t.when ? `<small class="settings-hint">${safe(t.when)}</small>` : ''}</span></label>`).join('')}
       </fieldset>
       <details class="settings-advanced">
         <summary>Advanced &amp; solver</summary>
@@ -2715,6 +2730,7 @@ function onClick(event) {
     case 'dismiss-preact': S.preActDismissed = true; render({ animate: false }); break;
     case 'open-preact': S.preActDismissed = false; render({ animate: false }); break;
     case 'continue-preact': continuePreAct(); break;
+    case 'skip-preact': skipPreAct(); break;
     case 'settings': S.settingsOpen = true; S.settingsNote = ''; render({ animate: false }); break;
     case 'close-settings': S.settingsOpen = false; document.getElementById('settings-dialog')?.close(); break;
     case 'load-sample-hands':
