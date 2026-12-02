@@ -269,7 +269,7 @@ const rangeQuestion = {
     return `<div class="pq-options pq-ranges" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
       <button type="button" class="pq-option ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="Range ${o.id} (key ${o.id}: ${esc(o.examples.join(', '))})">
         ${miniGrid(o.weights)}
-        <span class="pq-caption"><b>${o.id}</b> ≈${o.combos} live combos</span>
+        <span class="pq-caption"><b>${o.id}</b> ≈${Math.round(o.combos)} weighted combos</span>
       </button>`).join('')}</div>`;
   },
   review(q) {
@@ -281,9 +281,10 @@ const rangeQuestion = {
     const pair = `<div class="pq-pair">${shown.map((o) => `
       <figure class="pq-pair-item is-${o.kind === 'correct' ? 'right' : 'wrong'}">
         ${miniGrid(o.weights, { labels: o.kind === 'correct' })}
-        <figcaption><b>${o.id}</b> ${o.kind === 'correct' ? (correct ? 'Correct · yours' : 'Correct') : `Yours · ${KIND_LABEL[o.kind]}`}<span>≈${o.combos} live combos</span></figcaption>
+        <figcaption><b>${o.id}</b> ${o.kind === 'correct' ? (correct ? 'Correct · yours' : 'Correct') : `Yours · ${KIND_LABEL[o.kind]}`}<span>≈${Math.round(o.combos)} weighted combos</span></figcaption>
       </figure>`).join('')}</div>`;
-    const html = `${pair}<details class="pq-compare"><summary>Compare ranges</summary><div class="pq-options pq-ranges is-review">${q.options.map((o) => `
+    const legend = '<p class="pq-weight-legend">Darker cells are hands that take this line more often; pale cells take it only some of the time. Combos are weighted the same way, so a hand that continues half the time counts as half a combo.</p>';
+    const html = `${pair}${legend}<details class="pq-compare"><summary>Compare ranges</summary><div class="pq-options pq-ranges is-review">${q.options.map((o) => `
       <div class="pq-option is-${o.kind === 'correct' ? 'right' : o.id === q.answerId ? 'wrong' : 'other'} ${o.id === q.answerId ? 'is-picked' : ''}">
         ${miniGrid(o.weights, { labels: false })}
         <span class="pq-caption"><b>${o.id}</b> ${KIND_LABEL[o.kind]}${o.id === q.answerId ? ' · yours' : ''}</span>
@@ -420,15 +421,21 @@ export function equityPrice(hand, hero, villain) {
   };
 }
 
+/** "1.82 BB ÷ 9.14 BB = 19.9%": the pot-odds calculation, shown on both steps. */
+export function potOddsFormula(q) {
+  const final = Math.round(((q.pot ?? 0) + (q.toCall ?? 0)) * 100) / 100;
+  return `${q.toCall} BB ÷ ${final} BB = ${q.needed}%`;
+}
+
 function explainEquityAnswer(q, bucket) {
   const relation = bucket === 'about' ? 'close to' : bucket;
   const modeled = q.position ? `${q.position}’s modeled range` : 'the modeled range';
   const priceStepNote = q.priceAnswerId && q.priceOptions
-    ? (q.priceAnswerId === q.priceCorrectId
-      ? `Pot odds are ~${Math.round(q.needed)}% (${q.toCall} BB into ${Math.round((q.pot ?? (q.toCall / (q.needed / 100) - q.toCall)) + q.toCall)} BB total). `
-      : `Pot odds ask for ~${Math.round(q.needed)}% (${q.toCall} BB divided by the final pot after calling). `)
+    ? `${q.priceAnswerId === q.priceCorrectId ? 'Step 1 right' : 'Step 1 wrong'}: required equity = call ÷ final pot = ${potOddsFormula(q)}. `
     : '';
-  const price = `${priceStepNote}Against ${modeled}, your estimated showdown equity sits ${relation} the call price.`;
+  const picked = q.options.find((o) => o.id === q.answerId);
+  const stepTwo = picked ? `Step 2 ${q.answerId === q.correctId ? 'right' : 'wrong'}: your equity is ${q.equity}%${q.answerId === q.correctId ? '' : ` (you picked ${equityBands(q.needed)[picked.bucket].toLowerCase()})`}. ` : '';
+  const price = `${priceStepNote}${stepTwo}Against ${modeled}, your estimated showdown equity sits ${relation} the call price.`;
   if (q.closesHand) {
     const outcome = bucket === 'about' ? 'A small change to the modeled range could tip the decision.'
       : bucket === 'below' ? 'At this price, folding saves chips compared with calling.'
@@ -489,7 +496,7 @@ const equityQuestion = {
         : `Calling <b>${esc(q.toCall)} BB</b>.`;
       return `<p class="pq-price"><span class="pq-substep">Step 1 of 2 · Pot odds</span> ${potHint}</p>
         <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.pricePrompt ?? q.prompt)}">${q.priceOptions.map((o) => `
-        <button type="button" class="pq-option pq-band is-${o.bucket}" role="radio" aria-checked="false" data-preact-answer="${esc(q.type)}:P${o.id}" title="~${o.pct}% equity needed (key ${o.id})">
+        <button type="button" class="pq-option pq-band is-neutral" role="radio" aria-checked="false" data-preact-answer="${esc(q.type)}:P${o.id}" title="~${o.pct}% equity needed (key ${o.id})">
           <span class="pq-band-range">~${o.pct}%</span>
           <span class="pq-caption"><b>${o.id}</b> Break-even call equity</span>
         </button>`).join('')}</div>`;
@@ -504,10 +511,12 @@ const equityQuestion = {
         <div class="pq-scale-ends" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
       </div>`;
     const pickedPrice = q.priceOptions?.find((o) => o.id === q.priceAnswerId);
-    const stepTag = pickedPrice
-      ? `<span class="pq-substep ${q.priceAnswerId === q.priceCorrectId ? 'is-good' : 'is-note'}">Step 2 of 2 · ${q.priceAnswerId === q.priceCorrectId ? `✓ ~${pickedPrice.pct}%` : `You picked ~${pickedPrice.pct}%`}</span> `
+    const priceRight = q.priceAnswerId === q.priceCorrectId;
+    // Step 1 is graded on the spot, with the formula, so the calculation is learned, not just the answer.
+    const stepOne = pickedPrice
+      ? `<p class="pq-step-result ${priceRight ? 'is-right' : 'is-wrong'}" role="status"><span class="pq-mark">${priceRight ? '✓ Right' : '✗ Wrong'}</span> ${priceRight ? '' : `You picked ~${pickedPrice.pct}%. `}Required equity = call ÷ final pot = ${potOddsFormula(q)}.</p>`
       : '';
-    return `<p class="pq-price">${stepTag}Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
+    return `${stepOne}<p class="pq-price">${pickedPrice ? '<span class="pq-substep">Step 2 of 2 · Your equity</span> ' : ''}Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
       ${scale}
       <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.equityPrompt ?? q.prompt)}">${q.options.map((o) => `
       <button type="button" class="pq-option pq-band is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
@@ -528,6 +537,7 @@ const equityQuestion = {
       text,
       html: `<div class="pq-eq">
         <div class="pq-eq-stats"><span><small>Your equity</small><strong>${q.equity}%</strong></span><span><small>Needed to call</small><strong>${q.needed}%</strong></span></div>
+        <p class="pq-eq-formula">Required equity = call ÷ final pot = ${esc(potOddsFormula(q))}</p>
         <div class="pq-meter" aria-hidden="true">
           <i class="pq-meter-band" style="--a:${pct(q.needed - EQUITY_MARGIN)}%;--b:${pct(q.needed + EQUITY_MARGIN)}%"></i>
           <i class="pq-meter-eq is-${right.bucket}" style="--p:${pct(q.equity)}%"></i>
@@ -743,11 +753,14 @@ export function renderAsk(questions) {
 /** Range feedback is shown before the player makes their poker decision. */
 export function renderRangeFeedback(question) {
   const review = questionType(question).review(question);
-  const estimate = question.type === 'perceivedQuestions'
-    ? 'The trainer still uses its own estimate of your range.'
-    : 'The trainer still uses its own estimate of the opponent’s range.';
+  const equity = question.type === 'equityQuestions';
+  const estimate = equity ? `Use these numbers for your decision: ${question.equity}% equity against a ${question.needed}% price.`
+    : question.type === 'perceivedQuestions'
+      ? 'Your answer is graded here; the decision that follows is graded against the trainer’s own estimate of your range.'
+      : 'Your answer is graded here; the decision that follows is graded against the trainer’s own estimate of the opponent’s range.';
+  const head = equity ? review.title : `Correct range ${esc(question.correctId)}`;
   return `<section class="panel pq-review-item pq-immediate-feedback ${review.correct ? 'is-correct' : 'is-wrong'}">
-    <header class="pq-review-head" aria-live="polite"><strong>Correct range ${esc(question.correctId)}</strong><span class="pq-mark">${review.correct ? '✓ Right' : '✗ Missed'}</span></header>
+    <header class="pq-review-head" aria-live="polite"><strong>${head}</strong><span class="pq-mark">${review.correct ? '✓ Right' : '✗ Missed'}</span></header>
     <p>${esc(review.text)}</p>
     ${review.html}
     <p class="pq-feedback-estimate">${estimate}</p>

@@ -967,10 +967,14 @@ function answerPreAct(value) {
   const question = p.list.find((q) => q.type === String(value).split(':')[0]);
   if (HISTORY_QUESTIONS.has(question?.type) && question.answerId != null) return;
   if (!answerQuestion(p.list, value)) return;
-  if (HISTORY_QUESTIONS.has(question?.type)) {
+  // Range answers, and the equity answer once both steps are in, are graded on the spot before the
+  // decision unlocks: the actual equity is the input to the decision, not a postscript to it.
+  if (HISTORY_QUESTIONS.has(question?.type) || (question?.type === 'equityQuestions' && question.answerId != null)) {
     p.rangeFeedback = question;
-    S.session.rangeQuestions.answered += 1;
-    if (question.answerId === question.correctId) S.session.rangeQuestions.correct += 1;
+    if (HISTORY_QUESTIONS.has(question.type)) {
+      S.session.rangeQuestions.answered += 1;
+      if (question.answerId === question.correctId) S.session.rangeQuestions.correct += 1;
+    }
     render({ animate: false });
     visiblePreAct('[data-command="continue-preact"]')?.focus({ preventScroll: true });
     return;

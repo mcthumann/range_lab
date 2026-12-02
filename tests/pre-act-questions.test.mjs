@@ -150,7 +150,7 @@ test('2-step equity question asks for pot odds first, then equity vs range', () 
   assert.equal(allAnswered([q]), true);
   const reviewHtml = renderReview([q]);
   assert.match(reviewHtml, /is-correct/);
-  assert.match(reviewHtml, /Pot odds are ~/);
+  assert.match(reviewHtml, /Step 1 right: required equity = call ÷ final pot = [\d.]+ BB ÷ [\d.]+ BB = [\d.]+%/);
 });
 
 test('bluff & blocker question triggers on polarized river bluff-catch or low-equity turn/river bluff spot', () => {
@@ -213,11 +213,11 @@ test('range answer review names the action and the hand classes the wider choice
   assert.match(immediate, /Correct range A/);
   assert.match(immediate, /Missed/);
   assert.match(immediate, /After BTN’s turn call/);
-  assert.match(immediate, /uses its own estimate of the opponent’s range/);
+  assert.match(immediate, /own estimate of the opponent’s range/);
   assert.match(immediate, /data-command="continue-preact"/);
   const right = renderReview([{ ...question, answerId: 'A' }]);
   assert.match(right, /the modeled range still includes hands such as QJs and KQs/);
-  assert.match(renderRangeFeedback({ ...question, type: 'perceivedQuestions', answerId: 'A' }), /uses its own estimate of your range/);
+  assert.match(renderRangeFeedback({ ...question, type: 'perceivedQuestions', answerId: 'A' }), /own estimate of your range/);
 });
 
 test('equity answer review distinguishes a closing call from a turn call with betting left', () => {
@@ -324,4 +324,25 @@ test('the history shows the pot at the start of each street and bets as a share 
   }
   assert.doesNotMatch(renderActionTrail(log, 'Unopened pot'), /Pot 1\.5|Unopened pot/);
   assert.match(renderLineStrip({ log }, 'CO'), /Pot 1\.5/);
+});
+
+test('a wrong equity answer is marked wrong on each step, with the formula and the actual equity before acting', () => {
+  const eqSpot = spots.find((x) => x.questions.some((q) => q.type === 'equityQuestions'));
+  const q = structuredClone(eqSpot.questions.find((x) => x.type === 'equityQuestions'));
+  // Step 1 options carry no value colouring that could make a wrong price look right.
+  assert.doesNotMatch(renderAsk([q]), /pq-band is-(below|about|above)/);
+  const wrongPrice = q.priceOptions.find((o) => o.id !== q.priceCorrectId);
+  answerQuestion([q], `equityQuestions:P${wrongPrice.id}`);
+  const step2 = renderAsk([q]);
+  assert.match(step2, /✗ Wrong/);
+  assert.match(step2, new RegExp(`You picked ~${wrongPrice.pct}%`));
+  assert.match(step2, /Required equity = call ÷ final pot = /);
+  const wrongBand = q.options.find((o) => o.id !== q.correctId);
+  answerQuestion([q], `equityQuestions:${wrongBand.id}`);
+  const shown = renderRangeFeedback(q);
+  assert.match(shown, /✗ Missed/);
+  assert.match(shown, /Step 1 wrong/);
+  assert.match(shown, /Step 2 wrong: your equity is [\d.]+%/);
+  assert.match(shown, new RegExp(`${q.equity}% equity against a ${q.needed}% price`));
+  assert.match(shown, /data-command="continue-preact"/);
 });
