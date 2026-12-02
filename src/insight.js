@@ -346,14 +346,13 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   const support = lesson && !brief ? ranked.find((x) => x !== key && SUPPORT.includes(x.tag) && x.weight >= 45 && x.text !== key.text) ?? null : null;
   const rest = brief ? [] : pool.filter((x) => x !== key && x !== support && x.tag !== 'cost').sort((x, y) => order.indexOf(x.tag) - order.indexOf(y.tag));
   const [keyHtml, supportHtml, ...more] = glossify([key.text, support?.text ?? '', ...rest.map((x) => x.text)]);
-  const followUp = more[rest.indexOf(ranked.find((x) => x !== key && x.weight >= 30 && x.tag !== 'cost' && x.text !== key.text))];
   const B = gerundFor(best.id, spot);
   const heading = accepted ? `Why ${B} or ${gerundFor(other.id, spot)}` : `Why ${B}`;
   // One plain caveat on a low-confidence spot, attached to the numbers it qualifies.
   const caveat = result?.confidence?.bars === 1
     ? 'Training estimate (1 of 3 confidence bars): read the percentages and EVs as approximate. The reason above is the lesson; in a close mix the exact split could differ.'
     : '';
-  return { heading, key: keyHtml, support: supportHtml, paragraphs: more, followUp, rule: lesson?.rule ?? '', why: lesson?.why ?? '', caveat };
+  return { heading, key: keyHtml, support: supportHtml, paragraphs: more, rule: lesson?.rule ?? '', caveat };
 }
 
 const BB = (x) => `${Math.round(x * 100) / 100} BB`;
@@ -457,13 +456,14 @@ export function installGlossary(doc = globalThis.document) {
 }
 
 /** The write-up as HTML for the explanation column. */
-export function insightHtml(insight) {
+export function insightHtml(insight, { showSupport = true } = {}) {
   if (!insight) return '';
+  const paragraphs = !showSupport && insight.support ? [insight.support, ...insight.paragraphs] : insight.paragraphs;
   // <!--more--> is where the panel adds the range bar and the tested factors (ui.js coachingPanel).
   return `<div class="decision-insight">
     <p class="insight-key">${insight.key}</p>
-    ${insight.support ? `<p class="insight-support">${insight.support}</p>` : ''}
+    ${showSupport && insight.support ? `<p class="insight-support">${insight.support}</p>` : ''}
     ${insight.caveat ? `<p class="insight-caveat">${safe(insight.caveat)}</p>` : ''}
-    <details class="insight-more"><summary>Why?</summary><div class="insight-more-body">${insight.paragraphs.map((p) => `<p>${p}</p>`).join('')}<!--more--></div></details>
+    <details class="insight-more"><summary>Why?</summary><div class="insight-more-body">${paragraphs.map((p) => `<p>${p}</p>`).join('')}<!--more--></div></details>
   </div>`;
 }

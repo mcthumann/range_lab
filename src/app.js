@@ -59,7 +59,6 @@ import {
 } from './simulation.js';
 import { card as cardHtml, renderHandLog, renderTable, winSparks } from './table.js';
 import { handRecap, narrowSpotRanges } from './range-recap.js';
-import { handTakeaway, selectHandTakeaways } from './hand-takeaways.js';
 import { rangeRead, rangeSummary, decidingFactor, explanationNeed, handKind } from './hand-read.js';
 import { decisionInsight, insightHtml, installGlossary } from './insight.js';
 import { createReasoner } from './reasoning.js';
@@ -147,7 +146,6 @@ const S = {
   // Questions may be prepared during replay. The player opens them once the table reaches their turn.
   preAct: null,
   hand: null,
-  handSummaryOpen: false,
   view: null,
   ticker: '',
   realSpot: null,
@@ -797,7 +795,6 @@ function startHand() {
   S.raiseOpen = false;
   S.raiseSize = null;
   S.reviewReplay = null;
-  S.handSummaryOpen = false;
   stopPlayback();
   const room = S.room;
   const dealt = dealFor(room);
@@ -886,12 +883,12 @@ function toDecision(reason) {
   if (hand.complete) {
     recordTrainingHand(hand);
     S.ticker = hand.result;
-    S.handSummaryOpen = true;
-    // Keep the last graded decision's distribution on screen for review.
+    // Each decision was already reviewed. Leave the result on the table and let players reopen analysis.
+    S.analysisDismissed = true;
     S.previous = null;
     S.deltaReason = '';
     render();
-    document.getElementById('hand-takeaway-title')?.focus({ preventScroll: true });
+    document.querySelector('.decision-bar [data-command="next-spot"]')?.focus({ preventScroll: true });
     return;
   }
   const spot = withLineRange(hand, toSpot(hand, S.room));
@@ -1078,8 +1075,7 @@ function bindPeek(container) {
     }
     if (t.matches('.analysis-overlay')) {
       event.preventDefault();
-      if (S.handSummaryOpen) S.handSummaryOpen = false;
-      else S.analysisDismissed = true;
+      S.analysisDismissed = true;
       render({ animate: false });
     }
   });
@@ -1453,10 +1449,6 @@ function continueHand(choice) {
     startHand();
     return;
   }
-  const continuation = action === review.alternative
-    ? continuationLabel(action, S.feedback.spot) : null;
-  const note = handTakeaway(S.feedback, continuation);
-  if (note) (S.hand._takeaways ??= []).push(note);
   const frames = [...applyHeroActionFrames(S.hand, action), ...advanceFrames(S.hand)];
   queuePreAct(S.hand, 350);
   playFrames(frames, () => toDecision(describe(frames.flatMap((frame) => frame.entries))));
@@ -1508,7 +1500,6 @@ function submitRaise(skipWait = false) {
   }
 
   S.feedback = { ...withSizeGrade(grade(graded, evaluated, spot), evaluated), street: S.hand.street, questions: takePreAct(), read: takeRead() };
-  if (S.feedback.questions) (S.hand._answers ??= []).push({ street: S.hand.street, questions: S.feedback.questions });
   S.analysisDismissed = false;
   S.reviewOpen = false;
   S.whatIf = false;
@@ -1543,7 +1534,6 @@ function play(id, skipWait = false) {
   const action = S.realResult.actions.find((a) => a.id === id);
   if (!action) return;
   S.feedback = { ...grade(action), street: S.hand.street, questions: takePreAct(), read: takeRead() };
-  if (S.feedback.questions) (S.hand._answers ??= []).push({ street: S.hand.street, questions: S.feedback.questions });
   S.analysisDismissed = false;
   S.reviewOpen = false;
   S.whatIf = false;
@@ -1782,7 +1772,7 @@ function decisionBar() {
     return `<div class="decision-bar">${reopenAnalysisBtn}<button type="button" class="btn btn-primary" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? hand.complete ? 'Back to hand review' : 'Resume hand' : 'Deal a hand'}</button></div>`;
   }
   if (!practice && hand.complete) {
-    return `<div class="decision-bar"><button type="button" class="btn btn-ghost" data-command="open-hand-summary">Takeaway</button><button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button></div>`;
+    return `<div class="decision-bar">${reopenAnalysisBtn}<button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button></div>`;
   }
   if (!practice && S.reviewReplay) {
     return `<div class="decision-bar">${reopenAnalysisBtn}${continuationButtons()}</div>`;
@@ -1870,32 +1860,6 @@ function feedbackBox() {
 
 // ---------- after-hand range recap ----------
 const GRID_RANKS = 'AKQJT98765432';
-
-function takeawayNotes(notes) {
-  if (!notes.length) return '<p>The hand ended before you had a decision.</p>';
-  return notes.map((note) => `<article>
-    <div class="hand-takeaway-meta"><strong>${safe(titleCase(note.street))}</strong>${note.estimate ? '<span>Training estimate</span>' : ''}</div>
-    ${note.why ? `<p class="hand-takeaway-rule hand-takeaway-why"><b>Why it matters:</b> ${safe(note.why)}</p><p class="hand-takeaway-detail">${safe(note.text)}</p>`
-      : note.rule ? `<p class="hand-takeaway-rule"><b>Lesson:</b> ${safe(note.rule)}</p><p class="hand-takeaway-detail">${safe(note.text)}</p>` : `<p>${note.key ?? safe(note.text)}</p>`}
-    ${!note.why && !note.rule && notes.length === 1 && note.detail ? `<p class="hand-takeaway-detail">${note.detail}</p>` : ''}
-    ${note.continuation ? `<p class="hand-takeaway-line">${/^fold\b/i.test(note.continuation) ? 'You then took the recommended fold.' : `You then played the recommended ${safe(note.continuation)}.`}</p>` : ''}
-  </article>`).join('');
-}
-
-function handSummaryModal() {
-  if (!S.handSummaryOpen || !S.hand?.complete || S.playing || S.practice || S.whatIf) return '';
-  const notes = selectHandTakeaways(S.hand._takeaways);
-  return `<div class="analysis-overlay hand-takeaway-overlay" role="dialog" aria-modal="true" aria-labelledby="hand-takeaway-title">
-    <div class="analysis-modal hand-takeaway-modal">
-      <header class="analysis-modal-title"><h2 id="hand-takeaway-title" tabindex="-1">${notes.length > 1 ? 'Hand takeaways' : 'Hand takeaway'}</h2></header>
-      <div class="hand-takeaway-notes">${takeawayNotes(notes)}</div>
-      <footer class="analysis-modal-actions">
-        <button type="button" class="btn btn-ghost" data-command="dismiss-hand-summary">View table</button>
-        <button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button>
-      </footer>
-    </div>
-  </div>`;
-}
 
 function recapSlot() {
   const hand = S.hand;
@@ -2103,45 +2067,25 @@ function logPanel() {
     <div class="log-body">${S.hand ? renderHandLog(log.slice(0, Math.max(0, logLength))) : ''}</div></details>`;
 }
 
-// Answers to the pre-act questions: this decision's while the hand is live; at the end of the hand,
-// every decision's answers from the hand, by street (so none from an earlier decision go missing).
-function answersReviewHtml() {
-  const f = visibleReview();
-  if (S.practice || !S.hand?.complete) return renderPreActReview(f?.questions);
-  const all = S.hand._answers ?? [];
-  if (all.length <= 1) return renderPreActReview(all[0]?.questions ?? f?.questions);
-  return all.map(({ street, questions }, i) => {
-    const label = street[0].toUpperCase() + street.slice(1);
-    const repeat = all.slice(0, i).filter((x) => x.street === street).length;
-    return `<div class="pq-review-street">${safe(label)}${repeat ? ` · decision ${repeat + 1}` : ''}</div>${renderPreActReview(questions, { compact: true })}`;
-  }).join('');
-}
-
-// The explanation under the verdict, for every grade: the lesson first (the poker reason), then the
-// supporting reasons, range read and EVs behind "Why?" (insight.js, lesson.js).
+// The existing decision explanation is the takeaway. Show supporting detail up front in harder spots.
 function explanationHtml(result) {
   const f = S.whatIf && !S.practice ? null : visibleReview();
   const spot = f?.spot ?? S.spot;
   const need = explanationNeed({ actions: result?.actions, factors: result?.factors, heroCards: spot?.heroCards, board: spot?.board ?? [], read: f?.read ?? null });
-  // The plain-English write-up (insight.js): why the leading play, then why not yours. An obvious
-  // spot played wrong gets only the "why not" part; an obvious spot played right gets a short line.
-  const write = (full, brief = false) => {
-    const reasoning = full && result.solverOrigin === 'verified' && result.solverMeta?.algorithm === 'postflop-solver DCFR'
-      && !result.solverMeta.precomputed
-      && !result.exploitActive ? REASON?.get(spot, result) ?? null : null;
-    const insight = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.tone === 'ungraded' ? null : f?.action ?? null, questions: f?.questions ?? null, full, brief, tone: f?.tone ?? null, reasoning });
-    return insight ? { heading: insight.heading, html: insightHtml(insight) } : null;
-  };
-  // Every grade gets the reason-first write-up (insight.js + lesson.js): a correct play teaches as
-  // much as a miss. The mixed/counterintuitive tag only shows when the spot needs it.
-  const insight = write(true);
-  if (!insight && f?.tone && f.tone !== 'miss' && !need.show) return '';
   const tagged = need.show || result?.exploit?.flipped;
+  const showSupport = tagged || f?.tone === 'miss';
+  const reasoning = showSupport && result.solverOrigin === 'verified' && result.solverMeta?.algorithm === 'postflop-solver DCFR'
+    && !result.solverMeta.precomputed && !result.exploitActive ? REASON?.get(spot, result) ?? null : null;
+  const takeaway = decisionInsight({ spot, result, read: f?.read ?? null, chosen: f?.tone === 'ungraded' ? null : f?.action ?? null, questions: f?.questions ?? null, tone: f?.tone ?? null, reasoning });
+  const backup = f?.tone !== 'ungraded' && f?.best?.pro;
+  const insight = takeaway ? { heading: takeaway.heading, html: insightHtml(takeaway, { showSupport }) }
+    : backup ? { heading: 'Why this strategy', html: insightHtml({ key: safe(backup), paragraphs: [] }) } : null;
+  if (!insight && f?.tone && f.tone !== 'miss' && !need.show) return '';
   return coachingPanel(result, S.coachStatus, { read: f?.read ?? null, reason: tagged ? need.reason : '', reasonFactor: tagged ? need.factor : '', insight, compact: !insight && !tagged });
 }
 
 function analysisModal(revealed) {
-  if (!revealed || S.playing || S.handSummaryOpen) return '';
+  if (!revealed || S.playing) return '';
   if (S.analysisDismissed) return '';
   const { result, previous, deltaReason, spot } = revealed;
   const isComplete = S.hand?.complete && !S.practice && !S.whatIf;
@@ -2170,13 +2114,7 @@ function analysisModal(revealed) {
         const explain = explanationHtml(result);
         const feedback = visibleReview();
         const verdictHasMix = feedback && feedback.tone !== 'ungraded' && (!S.whatIf || S.practice);
-        const quick = S.reviewReplay?.nextHand && !S.practice && !S.whatIf;
-        const foldNote = quick ? handTakeaway(S.feedback) : null;
-        const foldNotes = quick ? selectHandTakeaways([...(S.hand._takeaways ?? []), foldNote].filter(Boolean))
-          .filter((note) => !explain || note !== foldNote) : [];
-        const quickRecap = foldNotes.length
-          ? `<section class="hand-takeaway-notes"><h3>Hand takeaway${foldNotes.length > 1 ? 's' : ''}</h3>${takeawayNotes(foldNotes)}</section>` : '';
-        const answers = `${quickRecap}${S.whatIf && !S.practice ? '' : answersReviewHtml()}${recapSlot()}`;
+        const answers = `${S.whatIf && !S.practice ? '' : renderPreActReview(feedback?.questions)}${recapSlot()}`;
         const columns = 1 + (explain ? 1 : 0) + (answers.trim() ? 1 : 0);
         return `<div class="analysis-modal-grid layout-${columns}">
         <div class="analysis-stack">
@@ -2283,7 +2221,7 @@ function workspace() {
     <div class="training-grid is-solo">
       <div class="training-primary">${tablePanelHtml()}</div>
     </div>
-    ${handSummaryModal() || analysisModal(revealed)}`;
+    ${analysisModal(revealed)}`;
 }
 
 function settingsDialog() {
@@ -2754,18 +2692,8 @@ function onClick(event) {
       break;
     }
     case 'cancel-raise': toggleRaise(false); break;
-    case 'open-hand-summary':
-      S.handSummaryOpen = true;
-      render({ animate: false });
-      document.getElementById('hand-takeaway-title')?.focus({ preventScroll: true });
-      break;
-    case 'dismiss-hand-summary':
-      S.handSummaryOpen = false;
-      render({ animate: false });
-      document.querySelector('[data-command="open-hand-summary"]')?.focus({ preventScroll: true });
-      break;
     case 'dismiss-analysis': S.analysisDismissed = true; render({ animate: false }); break;
-    case 'open-analysis': S.handSummaryOpen = false; S.analysisDismissed = false; render({ animate: false }); break;
+    case 'open-analysis': S.analysisDismissed = false; render({ animate: false }); break;
     case 'dismiss-preact': S.preActDismissed = true; render({ animate: false }); break;
     case 'open-preact': S.preActDismissed = false; render({ animate: false }); break;
     case 'continue-preact': continuePreAct(); break;
@@ -3159,11 +3087,6 @@ function onKey(event) {
     return;
   }
   const question = preActReady();
-  if (event.key === 'Escape' && S.handSummaryOpen && !S.settingsOpen) {
-    S.handSummaryOpen = false;
-    render({ animate: false });
-    return;
-  }
   if (event.key === 'Escape' && question && !question.rangeFeedback && preActBlocking() && !S.preActDismissed && !S.settingsOpen) {
     S.preActDismissed = true;
     render({ animate: false });
