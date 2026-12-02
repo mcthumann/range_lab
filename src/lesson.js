@@ -136,12 +136,10 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
   const opp = spot.opponentPosition ? `${spot.opponentPosition}` : 'they';
   const oppRange = spot.opponentPosition ? `${spot.opponentPosition}'s range` : 'their range';
   const price = priceOf(spot);
-  const cost = missed && Number.isFinite(mine?.ev) && Number.isFinite(best?.ev) && best.ev - mine.ev >= 0.05
-    ? ` (${round1(best.ev - mine.ev)} BB worse than ${b === 'shove' ? 'going all-in' : b === 'bet' || b === 'raise' ? `${b === 'bet' ? 'betting' : 'raising'}` : `${b}ing`})` : '';
   const tail = (text) => (okOther ? `${text} Your ${m === 'shove' ? 'all-in' : m} ${acceptance(mine, best, actions)}.` : text);
   const play = { fold: 'fold', check: 'check', call: 'call', bet: 'bet', raise: 'raise', shove: 'go all-in' }[b];
 
-  if (street === 'preflop' || board.length < 3) return preflopLesson({ spot, result, best, mine, b, m, missed, okOther, cost, price, tail, opp, actions });
+  if (street === 'preflop' || board.length < 3) return preflopLesson({ spot, result, best, mine, b, m, missed, okOther, price, tail, opp, actions });
 
   const kind = handKind(hero, board);
   const draws = drawsOf(hero, board);
@@ -176,8 +174,8 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
   if (facing) {
     if ((b === 'raise' || b === 'shove') && strong) {
       const text = `${cap(hand)} on ${boardText} is near the top of your range: ${b === 'shove' ? 'get the stacks in' : 'raise'} to build the pot while worse made hands and draws will pay you, and to charge the cards that could beat you.`;
-      if (missed && m === 'fold') return { text: `You folded ${hand} on ${boardText} to a ${betShare ? `${betShare}% pot ` : ''}bet${cost}. ${text} Never fold a hand this strong to a bet this size.`, rule: `Raise strong made hands for value; never fold them to a small bet.` };
-      if (missed && m === 'call') return { text: `Calling with ${hand} lets ${opp} see the next card cheaply${cost}. ${text}`, rule: 'Raise strong made hands on draw-heavy boards: calling gives free cards and leaves value behind.' };
+      if (missed && m === 'fold') return { text: `You folded ${hand} on ${boardText} to a ${betShare ? `${betShare}% pot ` : ''}bet. ${text} Never fold a hand this strong to a bet this size.`, rule: `Raise strong made hands for value; never fold them to a small bet.` };
+      if (missed && m === 'call') return { text: `Calling with ${hand} lets ${opp} see the next card cheaply. ${text}`, rule: 'Raise strong made hands on draw-heavy boards: calling gives free cards and leaves value behind.' };
       return { text: tail(text), rule: 'Raise strong made hands for value.' };
     }
     if (b === 'fold') {
@@ -185,8 +183,8 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
         ? (margin >= 0 ? `${priceLine}.` : `${priceLine}${rest}, so the price does not cover it.`)
         : `too much of ${oppRange} beats ${hand} at this price${rest}.`;
       const text = `${cap(hand)} on ${boardText} facing a ${betShare ? `${betShare}% pot ` : ''}bet: ${why}`;
-      if (missed && m === 'call') return { text: `Your call paid for a hand that is behind${cost}. ${text}`, rule: 'Compare the price with your equity: when equity is short and more bets are coming, fold.' };
-      if (missed) return { text: `${text} Raising turns ${hand} into a bluff against a range that has already shown strength${cost}.`, rule: 'Do not raise weak hands into a betting range; fold them when the price is short.' };
+      if (missed && m === 'call') return { text: `Your call paid for a hand that is behind. ${text}`, rule: 'Compare the price with your equity: when equity is short and more bets are coming, fold.' };
+      if (missed) return { text: `${text} Raising turns ${hand} into a bluff against a range that has already shown strength.`, rule: 'Do not raise weak hands into a betting range; fold them when the price is short.' };
       return { text: tail(text), rule: 'Fold when your equity is short of the price and more bets are coming.' };
     }
     if (b === 'call') {
@@ -194,13 +192,13 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
       const weak = !strong && !medium;
       const close = priceLine && margin < 0 && closes;
       const text = close ? `${cap(hand)} on ${boardText}: ${why}` : `${cap(hand)} on ${boardText} is good enough to call: ${why}${weak ? ` ${cap(oppRange)} is wider and weaker than it looks after this bet, so ${hand} has enough equity to continue.` : ''}`;
-      if (missed && m === 'fold') return { text: `Folding gives up a profitable call${cost}. ${text}`, rule: 'Call when the price is lower than your equity against their betting range.' };
-      if (missed && (m === 'raise' || m === 'shove')) return { text: `${m === 'shove' ? 'Going all-in' : 'Raising'} with ${hand} folds out the worse hands you beat and gets called by the better ones${cost}. ${text}`, rule: 'Medium hands call; raising them only isolates you against better hands.' };
+      if (missed && m === 'fold') return { text: `Folding gives up a profitable call. ${text}`, rule: 'Call when the price is lower than your equity against their betting range.' };
+      if (missed && (m === 'raise' || m === 'shove')) return { text: `${m === 'shove' ? 'Going all-in' : 'Raising'} with ${hand} folds out the worse hands you beat and gets called by the better ones. ${text}`, rule: 'Medium hands call; raising them only isolates you against better hands.' };
       return { text: tail(text), rule: 'Call when your equity beats the price; raise only hands that want a bigger pot.' };
     }
     if ((b === 'raise' || b === 'shove') && drawing) {
       const text = `${cap(hand)} on ${boardText} is a strong semi-bluff: a raise wins the pot when ${opp} folds and your draw can still improve when called.`;
-      if (missed) return { text: `${m === 'fold' ? 'Folding throws away a draw with plenty of equity' : 'Calling is fine but passive'}${cost}. ${text}`, rule: 'Raise big draws as semi-bluffs: fold equity plus outs.' };
+      if (missed) return { text: `${m === 'fold' ? 'Folding throws away a draw with plenty of equity' : 'Calling is fine but passive'}. ${text}`, rule: 'Raise big draws as semi-bluffs: fold equity plus outs.' };
       return { text: tail(text), rule: 'Raise big draws as semi-bluffs.' };
     }
   }
@@ -223,7 +221,7 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
     }
     if (missed) {
       const betting = m === 'shove' ? 'Going all-in' : 'Betting';
-      return { text: `${betting} turns ${hand} into a bet that only better hands call${cost}. ${text}`, rule };
+      return { text: `${betting} turns ${hand} into a bet that only better hands call. ${text}`, rule };
     }
     return { text: tail(text), rule };
   }
@@ -252,7 +250,7 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
     }
     if (missed) {
       const passive = m === 'check' ? 'Checking gives up' : m === 'fold' ? 'Folding gives up' : 'Your play gives up';
-      return { text: `${passive} ${valueHand || medium ? 'value from the worse hands that would call' : drawing ? 'the fold equity your draw needs' : 'the pot to hands you can make fold'}${cost}. ${text}`, rule };
+      return { text: `${passive} ${valueHand || medium ? 'value from the worse hands that would call' : drawing ? 'the fold equity your draw needs' : 'the pot to hands you can make fold'}. ${text}`, rule };
     }
     if (okOther && kindOf(mine.id) === 'check' && (mine.frequency ?? 0) < 10) {
       return { text: `${text.replace(/\.$/, '')}. Checking ${acceptance(mine, best, actions)}: bet your strong hands most of the time.`, rule };
@@ -262,7 +260,7 @@ function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} })
   return null;
 }
 
-function preflopLesson({ spot, result, b, m, missed, cost, price, tail, opp }) {
+function preflopLesson({ spot, result, b, m, missed, price, tail, opp }) {
   const hero = spot.heroCards ?? [];
   if (hero.length !== 2) return null;
   const name = holeWords(hero);
@@ -278,13 +276,13 @@ function preflopLesson({ spot, result, b, m, missed, cost, price, tail, opp }) {
           : rv(lo) >= 10 ? 'High cards make top pair with good kickers'
             : 'This hand has enough high-card and board coverage';
       const text = `${name} from ${pos} is a profitable open: ${why.toLowerCase()}, and raising first in wins the blinds outright when the ${behind} player${behind === 1 ? '' : 's'} behind fold${behind === 1 ? 's' : ''}.`;
-      if (missed && m === 'fold') return { text: `Folding gives up a profitable open${cost}. ${text}`, rule: `Open ${pair ? 'pairs' : 'hands like this'} from ${pos}: first-in raises profit from the blinds and from position.` };
-      if (missed && m === 'call') return { text: `Limping lets the blinds see a cheap flop and gives up the initiative${cost}. ${text}`, rule: 'Raise first in rather than limp.' };
+      if (missed && m === 'fold') return { text: `Folding gives up a profitable open. ${text}`, rule: `Open ${pair ? 'pairs' : 'hands like this'} from ${pos}: first-in raises profit from the blinds and from position.` };
+      if (missed && m === 'call') return { text: `Limping lets the blinds see a cheap flop and gives up the initiative. ${text}`, rule: 'Raise first in rather than limp.' };
       return { text: tail(text), rule: `Open ${pair ? 'pairs' : 'hands like this'} from ${pos}.` };
     }
     if (b === 'fold') {
       const text = `${name} from ${pos} is outside the opening range: with ${behind} player${behind === 1 ? '' : 's'} still to act, it gets called or raised by better hands too often to profit.`;
-      if (missed) return { text: `${text} Opening it costs chips on average${cost}.`, rule: `Fold hands outside ${pos}'s opening range: the players behind you have better.` };
+      if (missed) return { text: `${text} Opening it costs chips on average.`, rule: `Fold hands outside ${pos}'s opening range: the players behind you have better.` };
       return { text: tail(text), rule: `Fold hands outside ${pos}'s opening range.` };
     }
     return null;
@@ -299,20 +297,20 @@ function preflopLesson({ spot, result, b, m, missed, cost, price, tail, opp }) {
     if (eq != null && eq >= need) {
       const bridges = preflopBridges(spot, { kind: b, pair, small });
       const text = `${eqText}, and ${priceText}. That raw edge does not survive: ${list(bridges)}. So the hand folds.`;
-      const errorText = missed && m === 'call' ? `Your call looked priced in, but it is not${cost}. ` : missed ? `${m === 'shove' ? 'Going all-in' : 'Reraising'} gets called only by hands that beat you${cost}. ` : '';
+      const errorText = missed && m === 'call' ? `Your call looked priced in, but it is not. ` : missed ? `${m === 'shove' ? 'Going all-in' : 'Reraising'} gets called only by hands that beat you. ` : '';
       return { text: tail(`${errorText}${text}`), rule: 'Equity above the price is not enough out of position or with players behind: you realize less than your raw equity.' };
     }
     const text = `${eqText ? `${eqText}, short of the ${need}% the price needs` : `At this price ${priceText}, and ${name} is behind too much of ${opp}'s range`}. Fold.`;
-    if (missed) return { text: `${m === 'call' ? 'Calling pays for a hand that is behind' : 'Reraising this hand gets called only by better hands'}${cost}. ${text}`, rule: 'Fold when your equity against their range is short of the price.' };
+    if (missed) return { text: `${m === 'call' ? 'Calling pays for a hand that is behind' : 'Reraising this hand gets called only by better hands'}. ${text}`, rule: 'Fold when your equity against their range is short of the price.' };
     return { text: tail(text), rule: 'Fold when your equity is short of the price.' };
   }
   if (b === 'call') {
     const realize = isInPosition(spot) ? 'you have position after the flop' : 'the price is good enough to make up for playing out of position';
     const setMine = pair ? ' A pair also flops a set about 1 time in 8 and wins big pots when it does.' : '';
     const text = `${eqText ? `${eqText} and ${priceText}` : cap(priceText)}, and ${realize}.${setMine} It is strong enough to continue but not to reraise for value.`;
-    if (missed && m === 'shove') return { text: `Going all-in with ${name} gets called only by the hands that crush it (bigger pairs and the best aces), while the hands you beat fold${cost}. Calling keeps their weaker hands in. ${text}`, rule: 'Do not jam medium hands into a raise: only better hands call.' };
-    if (missed && m === 'raise') return { text: `Reraising ${name} folds out the hands it beats and gets called or re-raised by better ones${cost}. ${text}`, rule: 'Call, do not reraise, hands that are strong enough to continue but not to get value.' };
-    if (missed && m === 'fold') return { text: `Folding gives up a profitable call${cost}. ${text}`, rule: 'Call when your equity and position beat the price.' };
+    if (missed && m === 'shove') return { text: `Going all-in with ${name} gets called only by the hands that crush it (bigger pairs and the best aces), while the hands you beat fold. Calling keeps their weaker hands in. ${text}`, rule: 'Do not jam medium hands into a raise: only better hands call.' };
+    if (missed && m === 'raise') return { text: `Reraising ${name} folds out the hands it beats and gets called or re-raised by better ones. ${text}`, rule: 'Call, do not reraise, hands that are strong enough to continue but not to get value.' };
+    if (missed && m === 'fold') return { text: `Folding gives up a profitable call. ${text}`, rule: 'Call when your equity and position beat the price.' };
     return { text: tail(text), rule: 'Call when equity and position beat the price.' };
   }
   if (b === 'raise' || b === 'shove') {
@@ -320,7 +318,7 @@ function preflopLesson({ spot, result, b, m, missed, cost, price, tail, opp }) {
     const text = value
       ? `${eqText}: strong enough to reraise for value, because worse hands in ${opp}'s range keep calling.`
       : `${eqText ? `${eqText}. ` : ''}${name} reraises as a bluff: it folds out better hands often, blocks some of ${opp}'s strongest holdings, and plays well when called.`;
-    if (missed) return { text: `${m === 'fold' ? 'Folding' : 'Just calling'} misses a profitable reraise${cost}. ${text}`, rule: value ? 'Reraise strong hands for value.' : 'Reraise hands that play well and block the strongest hands as bluffs.' };
+    if (missed) return { text: `${m === 'fold' ? 'Folding' : 'Just calling'} misses a profitable reraise. ${text}`, rule: value ? 'Reraise strong hands for value.' : 'Reraise hands that play well and block the strongest hands as bluffs.' };
     return { text: tail(text), rule: value ? 'Reraise strong hands for value.' : 'Reraise good blockers as bluffs.' };
   }
   return null;

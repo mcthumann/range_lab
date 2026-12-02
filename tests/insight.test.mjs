@@ -27,6 +27,7 @@ test('the key line is the lesson: hand, board, mechanism, and the pick that was 
   // Reason-first: it names the hand, the board and why raising is worse, not just the EV table.
   assert.match(text(out.key), /^Raising with an overpair folds out the worse hands you beat and gets called by the better ones/);
   assert.match(text(out.key), /An overpair on a dry J-7-2 flop is good enough to call/);
+  assert.doesNotMatch(text(out.key), /BB worse than/);
   // The specific cost of the pick stays visible under it.
   assert.match(text(out.support), /^Raising puts more money in while 25% of their range \(sets\) already beats you\.$/);
   const more = out.paragraphs.map(text);
