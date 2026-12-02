@@ -346,3 +346,18 @@ test('a wrong equity answer is marked wrong on each step, with the formula and t
   assert.match(shown, new RegExp(`${q.equity}% equity against a ${q.needed}% price`));
   assert.match(shown, /data-command="continue-preact"/);
 });
+
+test('nothing asked before acting names the player\'s hand or its strength', () => {
+  // The hand is named only in the analysis after the action (insight.js, lesson.js).
+  const named = /\b(pairs?|two pair|sets?|trips|flush(es)?|straights?|full house|high card|overpair|underpair|kicker|nuts|bluff-catcher you hold|your (strong|weak|medium))\b|-high\b/i;
+  let asked = 0;
+  for (const { questions } of spots) {
+    for (const q of questions) {
+      asked += 1;
+      const html = renderAsk([q]) + (q.priceOptions ? renderAsk([{ ...q, priceAnswerId: q.priceCorrectId }]) : '');
+      const ask = `${q.prompt} ${q.pricePrompt ?? ''} ${q.equityPrompt ?? ''} ${html.replace(/<[^>]+>/g, ' ')}`;
+      assert.doesNotMatch(ask.replace(/\b(AA|KK|QQ|JJ|TT|\d\d|[AKQJT2-9]{2}[so]?)\b/g, ''), named, ask);
+    }
+  }
+  assert.ok(asked > 0);
+});
