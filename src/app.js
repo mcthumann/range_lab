@@ -400,6 +400,7 @@ function loadGtopenPreflop(stackDepth = S.stackDepth) {
         S.gtopenPreflop = createGtopenPreflopProvider(loaded);
         const spot = S.spot;
         if (spot && !isMixedPractice(spot) && S.gtopenPreflop(spot) && refreshSolvedSpot(spot)) render({ animate: false });
+        else refreshGraphStudy();
         return pack;
       }).catch(() => { gtopenPacks.set(url, null); }));
     }
@@ -414,8 +415,18 @@ function loadFlopPack() {
     S.flopPack = createFlopPackProvider(await response.json());
     const spot = S.spot;
     if (spot && !isMixedPractice(spot) && S.flopPack(spot) && refreshSolvedSpot(spot)) render({ animate: false });
+    else refreshGraphStudy();
   }).catch(() => {});
   return flopPackLoad;
+}
+// The Decision graph's Study panels read the same solver router as the trainer. A pack that arrives
+// after the graph was drawn must redraw it, or Study keeps showing the earlier estimate (a different
+// mix and 1 confidence bar) for a spot the trainer grades from the solve (FB-03).
+function refreshGraphStudy() {
+  if (S.mode !== 'graph') return;
+  const open = [...document.querySelectorAll('details.strategy-study[open]')].map((d) => d.dataset.studySpot);
+  render({ animate: false });
+  for (const id of open) document.querySelector(`details.strategy-study[data-study-spot="${CSS.escape(id)}"]`)?.setAttribute('open', '');
 }
 let referencePackLoad;
 function loadBundledReference() {
