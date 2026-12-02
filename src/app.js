@@ -1876,8 +1876,9 @@ function takeawayNotes(notes) {
   if (!notes.length) return '<p>The hand ended before you had a decision.</p>';
   return notes.map((note) => `<article>
     <div class="hand-takeaway-meta"><strong>${safe(titleCase(note.street))}</strong>${note.estimate ? '<span>Training estimate</span>' : ''}</div>
-    ${note.rule ? `<p class="hand-takeaway-rule"><b>Lesson:</b> ${safe(note.rule)}</p><p class="hand-takeaway-detail">${safe(note.text)}</p>` : `<p>${note.key ?? safe(note.text)}</p>`}
-    ${!note.rule && notes.length === 1 && note.detail ? `<p class="hand-takeaway-detail">${note.detail}</p>` : ''}
+    ${note.why ? `<p class="hand-takeaway-rule hand-takeaway-why"><b>Why it matters:</b> ${safe(note.why)}</p><p class="hand-takeaway-detail">${safe(note.text)}</p>`
+      : note.rule ? `<p class="hand-takeaway-rule"><b>Lesson:</b> ${safe(note.rule)}</p><p class="hand-takeaway-detail">${safe(note.text)}</p>` : `<p>${note.key ?? safe(note.text)}</p>`}
+    ${!note.why && !note.rule && notes.length === 1 && note.detail ? `<p class="hand-takeaway-detail">${note.detail}</p>` : ''}
     ${note.continuation ? `<p class="hand-takeaway-line">${/^fold\b/i.test(note.continuation) ? 'You then took the recommended fold.' : `You then played the recommended ${safe(note.continuation)}.`}</p>` : ''}
   </article>`).join('');
 }

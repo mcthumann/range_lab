@@ -147,7 +147,41 @@ function acceptance(mine, best, actions) {
  */
 export function lessonFor(args) {
   const out = lessonCore(args);
-  return out ? { ...out, price: /needs about \d+% equity|break-even price/.test(out.text) } : null;
+  return out ? { ...out, why: whyItMatters(out.rule), price: /needs about \d+% equity|break-even price/.test(out.text) } : null;
+}
+
+// Why each lesson matters: the mechanism behind the rule and what it costs over many hands. The
+// end-of-hand takeaway leads with this, not with what to do differently (the rule).
+const WHY = [
+  [/^Call when (equity and position|your equity and position) beat the price/, 'Every call is a price: what you put in against what you win when you are best. When your equity clears that price, and position lets you realize it, folding gives away chips you were already winning on average. Over many hands those small edges are where a profit comes from.'],
+  [/^Call when the price is lower than your equity/, 'Pot odds turn a call into arithmetic: when your equity against the hands that bet is above the share of the pot you pay, every call earns on average. Folding there is a quiet leak, because it hands over pots you were winning often enough to pay for.'],
+  [/^Call when your equity beats the price; raise only/, 'A call keeps the pot the right size for a hand that wins often but not always. Raising makes worse hands fold and lets better hands put in more, so it trades a profitable call for a bigger pot against stronger hands.'],
+  [/^Call, do not reraise/, 'A reraise only works when worse hands call it or better hands fold to it. A hand in the middle gets neither: the hands it beats fold, the hands that beat it continue, and you have turned a profitable call into a bigger pot you are behind in.'],
+  [/^Compare the price with your equity/, 'Calling a bet is buying a share of the pot. When your equity is short of the price, each call loses a little on average, and with more bets still to come you will often pay again before showdown. These small calls add up to one of the most common leaks.'],
+  [/^Do not jam medium hands/, 'An all-in is only called by hands that like it. A medium hand jammed into a raise gets called by the hands that crush it and folds out the ones it beats, so it risks the whole stack to win a small pot.'],
+  [/^Do not raise weak hands into a betting range/, 'A raise has to win by folds or by getting called by worse. Against a range that has already bet, weak hands get neither often enough, so the raise costs much more than the fold you skipped.'],
+  [/^Equity above the price is not enough/, 'Raw equity assumes you see every card for free. Out of position, or with players behind who can raise, you will often fold before showdown or pay more to get there, so you win far less than the equity number. This is why many hands that look priced in still lose money.'],
+  [/^Fold when your equity (against their range )?is short of the price/, 'A call is only as good as the share of the pot you win. When your equity is below the price, every call loses a small amount on average. Avoiding those calls saves chips you would otherwise bleed in spots that feel close.'],
+  [/^Medium hands call; raising them/, 'Raising a medium hand folds out the worse hands you beat and keeps in the better hands that beat you. You end up in a bigger pot only against the part of their range you are losing to.'],
+  [/^Raise big draws as semi-bluffs/, 'A big draw wins two ways when it raises: they fold now, or you hit and win a bigger pot. Calling only wins one way. Raising turns the draw\'s outs into fold equity too, which is why strong draws are among the most profitable raises.'],
+  [/^Raise first in rather than limp/, 'Raising first in can win the blinds right away and takes the lead into the flop. A limp invites the blinds in cheaply and gives up both, so the same hand earns less.'],
+  [/^Raise strong made hands on draw-heavy boards/, 'On boards with many draws, every free card can cost you the pot. Raising charges draws to continue and builds the pot while worse made hands still pay, so the strong hand wins more when it holds and loses less when it is outdrawn.'],
+  [/^Raise strong made hands for value; never fold/, 'Hands this strong are where most of your winnings come from: the hands that bet into you (worse made hands and draws) will pay. Folding one gives up one of the biggest pots you can win, which is why the cost of this mistake is so large.'],
+  [/^Raise strong made hands for value/, 'Strong hands win the most when the pot is big. Raising gets more chips in from the worse hands that will call, so the same hand earns more than calling or checking.'],
+  [/^Reraise strong hands for value/, 'Worse hands keep calling a reraise, so a strong hand earns more by building the pot before the flop. Flatting lets those hands in cheaply and leaves value behind.'],
+  [/^Reraise (good blockers|hands that play well)/, 'A good bluff reraise wins the pot often when they fold, blocks some of their strongest hands, and still plays well when called. Mixing these in also gets your value reraises paid more.'],
+  [/^Open (pairs|hands like this) from/, 'A first-in raise wins the blinds whenever everyone folds and takes the initiative into the flop when someone calls. Hands that profit here are the base of a winning preflop game, and folding them gives up an edge every orbit.'],
+  [/^Fold hands outside/, 'Every player behind you can wake up with a better hand. Hands outside the opening range get called or raised by better ones too often, so opening them loses chips that a fold keeps.'],
+  [/^With showdown value and no value target/, 'Betting a hand that wants a showdown turns it into a bluff: the worse hands fold, and the better hands call or raise. Checking keeps the pot small, lets their bluffs in, and wins the most against the hands it actually beats.'],
+  [/^Strong hands sometimes check/, 'If you only check weak hands, opponents can attack every check. Checking some strong hands keeps their bluffs and weaker hands in, and protects the rest of your checks.'],
+  [/^Without equity or enough fold equity/, 'A bet needs to win often enough by folds or by improving. Without either, it only gets called by better hands, so it costs chips that a free check would keep.'],
+  [/^Bet strong hands for value when worse hands call/, 'Value bets are where most of the money comes from: every time a worse hand calls, you win more. Checking a strong hand lets those hands see a free card and wins a smaller pot.'],
+  [/^Bet vulnerable medium hands/, 'A medium hand ahead of most of their range wins more by getting called by worse pairs and draws now, and a bet denies free cards to the overcards that would beat it.'],
+  [/^Bet draws as semi-bluffs/, 'A draw that bets wins when they fold and can still win when called by hitting. Checking gives up the fold equity and leaves the draw to win only when it improves.'],
+  [/^Bluff with hands that have little showdown value/, 'Hands that cannot win at showdown are the right bluffs: they lose nothing by giving up showdown, and a capped range folds often enough to make the bet profitable. Bluffing with them also gets your value bets paid.'],
+];
+export function whyItMatters(rule = '') {
+  return WHY.find(([re]) => re.test(rule))?.[1] ?? '';
 }
 
 function lessonCore({ spot, result, best, mine = null, tone = null, nums = {} }) {

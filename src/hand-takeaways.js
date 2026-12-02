@@ -16,11 +16,16 @@ export function handTakeaway(feedback, continuation = null) {
   const insight = tone === 'ungraded' || sizeMiss ? null
     : decisionInsight({ spot, result, read, questions, chosen: action, tone, full: need.show, brief: priority === 0 });
   let text;
+  let sizeWhy = '';
   if (sizeMiss) {
     const committed = spot.heroCommitted ?? 0;
     const yours = round2(committed + result.sizingMeta.size);
     const target = round2(committed + feedback.bestSize);
-    text = `The ${yours} BB size was ${target < yours ? 'larger' : 'smaller'} than this spot called for. Aim closer to ${target} BB next time.`;
+    const larger = target < yours;
+    sizeWhy = larger
+      ? 'An oversized bet changes who continues: the weaker hands that would pay a smaller size fold, and mostly hands that beat you or nearly do call. You risk more chips to win from fewer hands.'
+      : 'An undersized bet lets draws and weaker hands continue at a cheap price, and leaves chips behind with the hands that would have paid more. The size sets the price everyone behind you gets.';
+    text = `You chose ${yours} BB; the strategy's size here is ${target} BB, ${larger ? 'smaller' : 'larger'} than yours.`;
   } else if (tone === 'ungraded') {
     text = 'This line was outside the available reference. The decision was left ungraded.';
   } else if (tone === 'miss') {
@@ -30,11 +35,13 @@ export function handTakeaway(feedback, continuation = null) {
   } else {
     text = `Your ${actionName(action).toLowerCase()} fit the strategy for this spot.`;
   }
-  // The takeaway distills, it does not repeat: the transferable rule from the lesson (lesson.js) is
-  // the line to carry into the next hand, with what happened under it. The dialog's own sentences
-  // are not copied here.
+  // The takeaway explains why the decision matters (lesson.js whyItMatters): what the action does to
+  // the pot and to the hands that continue, which is what carries to the next hand. What happened
+  // sits under it as a short fact; the dialog's own sentences are not copied here.
   const rule = insight?.rule ?? '';
-  return { street: spot.street, priority, loss: loss ?? 0, estimate, continuation, rule, key: rule ? null : insight?.key, detail: rule ? null : insight?.followUp, text };
+  const why = sizeWhy || insight?.why || '';
+  const plain = !why && !rule;
+  return { street: spot.street, priority, loss: loss ?? 0, estimate, continuation, rule, why, key: plain ? insight?.key : null, detail: plain ? insight?.followUp : null, text };
 }
 
 /** Pick one point for a routine hand. Add a second when another decision merits review. */
@@ -42,7 +49,8 @@ export function selectHandTakeaways(notes = []) {
   if (!notes.length) return [];
   const ranked = [...notes].reverse().sort((a, b) => b.priority - a.priority || b.loss - a.loss);
   const [first, ...rest] = ranked;
-  const second = rest.find((note) => (note.priority === 2 || (note.priority === 1 && (note.rule || note.key)))
-    && (note.rule || note.key || note.text) !== (first.rule || first.key || first.text));
+  const id = (note) => note.why || note.rule || note.key || note.text;
+  const second = rest.find((note) => (note.priority === 2 || (note.priority === 1 && (note.why || note.rule || note.key)))
+    && id(note) !== id(first));
   return second ? [first, second].sort((a, b) => notes.indexOf(a) - notes.indexOf(b)) : [first];
 }

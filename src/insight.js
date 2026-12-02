@@ -353,7 +353,7 @@ export function decisionInsight({ spot, result, read = null, chosen = null, ques
   const caveat = result?.confidence?.bars === 1
     ? 'Training estimate (1 of 3 confidence bars): read the percentages and EVs as approximate. The reason above is the lesson; in a close mix the exact split could differ.'
     : '';
-  return { heading, key: keyHtml, support: supportHtml, paragraphs: more, followUp, rule: lesson?.rule ?? '', caveat };
+  return { heading, key: keyHtml, support: supportHtml, paragraphs: more, followUp, rule: lesson?.rule ?? '', why: lesson?.why ?? '', caveat };
 }
 
 const BB = (x) => `${Math.round(x * 100) / 100} BB`;
