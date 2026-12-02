@@ -1,6 +1,6 @@
 // Snap points for the bet/raise slider (Claude). Pure functions, no DOM.
-// Snap sizes are fine near the minimum and coarser toward all-in. Track positions can give the
-// part of the range up to pot additional room without removing higher sizes.
+// Snap sizes are fine near the minimum and coarser toward all-in. An interior pot marker anchors
+// the track just left of center without changing the available sizes.
 // Sizes are in the same units as betSizeBounds(): chips the hero adds now (raise-to minus committed).
 
 const round = (n, step) => Math.round(n / step) * step;
@@ -81,15 +81,16 @@ export function nearestStop(stops, size) {
 }
 
 export const SIZING_TRACK_MAX = 1000;
+const POT_TRACK_FRACTION = 0.45;
 
 export function sizingTrack(stops, marks) {
   const last = stops.length - 1;
   const pot = stops.indexOf(marks.find(({ multiple }) => multiple === 1)?.size);
-  const target = Math.max(pot / last, 0.68);
   return stops.map((_, i) => {
     if (last <= 0) return 0;
     if (pot <= 0 || pot === last) return Math.round(i / last * SIZING_TRACK_MAX);
-    const fraction = i <= pot ? (i / pot) * target : target + (i - pot) / (last - pot) * (1 - target);
+    const fraction = i <= pot ? (i / pot) * POT_TRACK_FRACTION
+      : POT_TRACK_FRACTION + (i - pot) / (last - pot) * (1 - POT_TRACK_FRACTION);
     return Math.round(fraction * SIZING_TRACK_MAX);
   });
 }
