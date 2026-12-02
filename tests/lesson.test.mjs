@@ -9,7 +9,8 @@ test('names a made straight with a flush redraw, and an underpair on a paired bo
   assert.equal(handWords(['7h', '4h'], ['8h', '6s', '5h']), 'a made straight with a flush redraw');
   assert.deepEqual(drawsOf(['7h', '4h'], ['8h', '6s', '5h']), { flush: true, straight: '' });
   assert.equal(handWords(['7s', '7c'], ['4d', 'Ts', 'Td']), 'an underpair');
-  assert.equal(handWords(['Kc', 'Th'], ['Ad', '2d', '5s']), 'king-high with no draw');
+  assert.equal(handWords(['Kc', 'Th'], ['Ad', '2d', '5s']), 'no pair and no draw');
+  assert.equal(handWords(['Kc', 'Th'], ['Jd', '2d', '5s']), 'king-high with no draw');
 });
 
 test('D15: folding a straight names the straight, the draw and the rule, not just the EV gap', () => {

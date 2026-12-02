@@ -11,7 +11,7 @@
 //                                              the hands you beat that your cards make impossible
 //   contrastLines({ spot, result, neighbors }) -> one to three sentences, only claims the solves support
 //   createReasoner({ solve })               -> cached async runner for the app (solve = real solver)
-import { evaluateHand } from './simulation.js';
+import { evaluateHand, heroMadeHand } from './simulation.js';
 import { handKind } from './hand-read.js';
 import { rangeMatrix } from './ranges.js';
 import { preflopOpeningRange } from './preflop-gto.js';
@@ -381,8 +381,14 @@ export function boardChangeLine(spot) {
   const before = board.slice(0, -1);
   const name = cardText(card);
   const suitOf = (cards, s) => cards.filter((c) => c[1] === s).length;
-  const madeBefore = evaluateHand([...hero, ...before]).category;
-  const madeNow = evaluateHand([...hero, ...board]).category;
+  // What the hole cards make, not the board: a river that puts a fifth heart out completes the
+  // board's flush, not "your flush", when you hold no heart.
+  const ownCategory = (cards) => {
+    const mine = heroMadeHand(hero, cards);
+    return mine.kind === 'no pair' ? 0 : mine.category;
+  };
+  const madeBefore = ownCategory(before);
+  const madeNow = ownCategory(board);
   // A third (or fourth) card of a suit.
   const s = card[1];
   if (suitOf(board, s) >= 3 && suitOf(before, s) === suitOf(board, s) - 1) {

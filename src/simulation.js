@@ -110,7 +110,8 @@ export function evaluateHand(cards) {
     suitCards[card[1]].push(r);
     mask |= 1 << r;
   }
-  const encode = (category, values) => values.reduce((acc, v, i) => acc + v * 15 ** (4 - i), category * 15 ** 5);
+  // Fewer than five cards (a flop or turn board on its own) can leave a kicker missing: it counts as 0.
+  const encode = (category, values) => values.reduce((acc, v, i) => acc + (v ?? 0) * 15 ** (4 - i), category * 15 ** 5);
   const flushSuit = Object.keys(suitCards).find((s) => suitCards[s].length >= 5);
   if (flushSuit) {
     const sMask = suitCards[flushSuit].reduce((m, r) => m | (1 << r), 0);
@@ -170,50 +171,123 @@ export function handName(category, cards) {
   }
 }
 
-/** Rough 0–1 postflop strength of hole cards on a board, including draws. */
-export function postflopStrength(hole, board) {
+// ---------- the hero's own made hand ----------
+// evaluateHand names the best five cards, which can come from the board alone: A-2 on K-K-7-7
+// "has two pair" and A-K on 7-7-7 "has three of a kind", but neither hand holds anything. These
+// helpers name what the hole cards add, so labels and strength match what the player really has.
+
+/** The values evaluateHand encoded in a score, highest first (pair ranks, then kickers). */
+function scoreValues(score) {
+  const out = [];
+  let rest = score % 15 ** 5;
+  for (let i = 4; i >= 0; i -= 1) {
+    const unit = 15 ** i;
+    out.push(Math.floor(rest / unit));
+    rest %= unit;
+  }
+  return out;
+}
+// How many leading values define each category; the rest are kickers.
+const CORE_VALUES = [0, 1, 2, 1, 5, 5, 2, 1, 5];
+
+/**
+ * Flush and straight draws the hole cards take part in (none once the board is complete, none
+ * when four to a straight or a flush sit on the board alone). `straight` is 'open-ended' with two
+ * or more ranks that complete it, 'gutshot' with one.
+ */
+export function heroDraws(hole, board) {
+  if (hole.length !== 2 || board.length < 3 || board.length >= 5) return { flush: false, straight: '' };
+  const all = [...hole, ...board];
+  const flush = hole.some((h) => all.filter((c) => c[1] === h[1]).length === 4);
+  const values = new Set(all.map(rankValue));
+  if (values.has(14)) values.add(1);
+  const heroValues = new Set(hole.map(rankValue).flatMap((v) => (v === 14 ? [14, 1] : [v])));
+  const straightWith = (set) => {
+    for (let lo = 1; lo <= 10; lo += 1) {
+      const run = [lo, lo + 1, lo + 2, lo + 3, lo + 4];
+      if (run.every((v) => set.has(v)) && run.some((v) => heroValues.has(v))) return true;
+    }
+    return false;
+  };
+  if (straightWith(values)) return { flush, straight: '' };
+  let outs = 0;
+  for (let v = 2; v <= 14; v += 1) {
+    if (values.has(v)) continue;
+    const next = new Set(values);
+    next.add(v);
+    if (v === 14) next.add(1);
+    if (straightWith(next)) outs += 1;
+  }
+  return { flush, straight: outs >= 2 ? 'open-ended' : outs === 1 ? 'gutshot' : '' };
+}
+
+/**
+ * What the hole cards make on this board (3–5 cards), as one of the kinds:
+ * 'quads or better', 'full houses', 'flushes', 'straights', 'sets', 'trips', 'two pair',
+ * 'overpairs', 'top pair', 'weaker pairs' (a board card paired below the top card), 'underpairs'
+ * (a pocket pair below the top card), 'no pair'. A hand that only plays the board, or only adds a kicker to it, is
+ * 'no pair'. Returns { kind, category, pairRank, playsBoard }.
+ */
+export function heroMadeHand(hole, board) {
   const made = evaluateHand([...hole, ...board]);
-  const boardMade = board.length >= 5 ? evaluateHand(board) : null;
-  const boardRanks = board.map(rankValue).sort((a, b) => b - a);
+  const own = evaluateHand(board);
+  const core = (e) => scoreValues(e.score).slice(0, CORE_VALUES[e.category]).join(',');
+  const playsBoard = made.category === 0 || (made.category === own.category && core(made) === core(own));
+  const heroRanks = hole.map(rankValue);
+  const boardRanks = [...new Set(board.map(rankValue))].sort((a, b) => b - a);
+  const result = (kind, pairRank = 0) => ({ kind, category: made.category, pairRank, playsBoard });
+  if (playsBoard) return result('no pair');
+  switch (made.category) {
+    case 8: case 7: return result('quads or better');
+    case 6: return result('full houses');
+    case 5: return result('flushes');
+    case 4: return result('straights');
+    case 3: return result(heroRanks[0] === heroRanks[1] ? 'sets' : 'trips', scoreValues(made.score)[0]);
+    default: break;
+  }
+  // One or two pair: only the pairs the hole cards take part in are the player's own (9-7 on
+  // K-K-9-7 holds two pair of its own, though the best five cards are kings and nines).
+  const allRanks = [...hole, ...board].map(rankValue);
+  const pairs = [...new Set(heroRanks)].filter((r) => allRanks.filter((x) => x === r).length >= 2).sort((a, b) => b - a);
+  if (pairs.length >= 2) return result('two pair', pairs[0]);
+  const pair = pairs[0];
+  if (pair === undefined) return result('no pair');
+  // A pocket pair below the board's top card is an underpair (the glossary's meaning in insight.js).
+  if (heroRanks[0] === heroRanks[1]) return result(pair > boardRanks[0] ? 'overpairs' : 'underpairs', pair);
+  return result(pair === boardRanks[0] ? 'top pair' : 'weaker pairs', pair);
+}
+
+/** The made hand in a few words: "top pair", "an overpair", "a set", "no pair". */
+export const MADE_HAND_WORDS = {
+  'quads or better': 'quads or better', 'full houses': 'a full house', flushes: 'a flush', straights: 'a straight',
+  sets: 'a set', trips: 'trips', 'two pair': 'two pair', overpairs: 'an overpair', 'top pair': 'top pair',
+  'weaker pairs': 'a pair below top pair', underpairs: 'an underpair', 'no pair': 'no pair',
+};
+
+/**
+ * Rough 0–1 postflop strength of hole cards on a board, including draws. Rated by what the hole
+ * cards add (heroMadeHand): a hand that only plays the board rates as no pair.
+ */
+export function postflopStrength(hole, board) {
+  const mine = heroMadeHand(hole, board);
+  const boardRanks = [...new Set(board.map(rankValue))].sort((a, b) => b - a);
   const holeRanks = hole.map(rankValue);
+  const STRENGTH = { 'quads or better': 0.97, 'full houses': 0.97, flushes: 0.9, straights: 0.9, sets: 0.88, trips: 0.8, 'two pair': 0.78, overpairs: 0.72, underpairs: 0.4 };
   let s;
-  if (boardMade && boardMade.score >= made.score) s = 0.1;
-  else if (made.category >= 6) s = 0.97;
-  else if (made.category >= 4) s = 0.9;
-  else if (made.category === 3) s = holeRanks[0] === holeRanks[1] ? 0.88 : 0.8;
-  else if (made.category === 2) {
-    const usesBoth = holeRanks.every((r) => boardRanks.includes(r)) || (holeRanks[0] === holeRanks[1]);
-    s = usesBoth ? 0.78 : 0.5;
-  } else if (made.category === 1) {
-    const pocketPair = holeRanks[0] === holeRanks[1];
-    const paired = holeRanks.find((r) => boardRanks.includes(r));
-    if (pocketPair) s = holeRanks[0] > boardRanks[0] ? 0.72 : 0.4;
-    else if (paired === undefined) s = 0.15;
-    else if (paired === boardRanks[0]) s = 0.6 + (Math.max(...holeRanks.filter((r) => r !== paired), 2) - 2) * 0.006;
-    else if (paired === boardRanks[1]) s = 0.45;
-    else s = 0.35;
-  } else s = 0.12 + holeRanks.filter((r) => r > boardRanks[0]).length * 0.06;
+  if (mine.kind === 'no pair') {
+    s = board.length >= 5 && mine.category > 0 ? 0.1 : 0.12 + holeRanks.filter((r) => r > boardRanks[0]).length * 0.06;
+  } else if (mine.kind === 'top pair') {
+    s = 0.6 + (Math.max(...holeRanks.filter((r) => r !== mine.pairRank), 2) - 2) * 0.006;
+  } else if (mine.kind === 'weaker pairs') {
+    s = mine.pairRank === boardRanks[1] ? 0.45 : 0.35;
+  } else s = STRENGTH[mine.kind];
 
   let draw = 0;
-  if (board.length < 5 && made.category < 4) {
-    const suits = {};
-    for (const c of [...hole, ...board]) suits[c[1]] = (suits[c[1]] ?? 0) + 1;
-    const flushDraw = Object.entries(suits).some(([suit, n]) => n === 4 && hole.some((c) => c[1] === suit));
-    const all = new Set([...hole, ...board].map(rankValue));
-    if (all.has(14)) all.add(1);
-    let open = false;
-    let gut = false;
-    for (let low = 1; low <= 10; low += 1) {
-      const window = [0, 1, 2, 3, 4].filter((i) => all.has(low + i)).length;
-      if (window === 4) {
-        if (all.has(low) && all.has(low + 1) && all.has(low + 2) && all.has(low + 3)) open = true;
-        else if (all.has(low + 1) && all.has(low + 2) && all.has(low + 3) && all.has(low + 4)) open = true;
-        else gut = true;
-      }
-    }
-    draw = (flushDraw ? 0.2 : 0) + (open ? 0.15 : gut ? 0.06 : 0);
+  if (mine.category < 4 || mine.playsBoard) {
+    const draws = heroDraws(hole, board);
+    draw = (draws.flush ? 0.2 : 0) + (draws.straight === 'open-ended' ? 0.15 : draws.straight === 'gutshot' ? 0.06 : 0);
   }
-  return { strength: Math.min(0.99, s + draw * (s < 0.6 ? 1 : 0.4)), draw: draw > 0, category: made.category };
+  return { strength: Math.min(0.99, s + draw * (s < 0.6 ? 1 : 0.4)), draw: draw > 0, category: mine.category, kind: mine.kind };
 }
 
 // ---------- table setup ----------

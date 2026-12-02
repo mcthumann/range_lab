@@ -6,6 +6,7 @@
 // Pure text from the spot, the strategy result and the measured numbers.
 import { getBoardTexture, isInPosition, positionsFor } from './game.js';
 import { handKind } from './hand-read.js';
+import { heroDraws } from './simulation.js';
 
 const RANKS = '23456789TJQKA';
 const rv = (card) => RANKS.indexOf(card[0]) + 2;
@@ -30,31 +31,7 @@ const STRONG = new Set(['quads or better', 'full houses', 'flushes', 'straights'
 const MEDIUM = new Set(['overpairs', 'top pair', 'underpairs', 'weaker pairs', 'pairs']);
 
 /** Flush and straight draws the hero's cards take part in (none on the river, none once made). */
-export function drawsOf(hero, board) {
-  if (board.length < 3 || board.length >= 5 || hero.length !== 2) return { flush: false, straight: '' };
-  const all = [...hero, ...board];
-  const flush = hero.some((h) => all.filter((c) => c[1] === h[1]).length === 4);
-  const values = new Set(all.map(rv));
-  if (values.has(14)) values.add(1);
-  const heroValues = new Set(hero.map(rv).flatMap((v) => (v === 14 ? [14, 1] : [v])));
-  const straightWith = (set) => {
-    for (let lo = 1; lo <= 10; lo += 1) {
-      const run = [lo, lo + 1, lo + 2, lo + 3, lo + 4];
-      if (run.every((v) => set.has(v)) && run.some((v) => heroValues.has(v))) return true;
-    }
-    return false;
-  };
-  if (straightWith(values)) return { flush, straight: '' };
-  let outs = 0;
-  for (let v = 2; v <= 14; v += 1) {
-    if (values.has(v)) continue;
-    const next = new Set(values);
-    next.add(v);
-    if (v === 14) next.add(1);
-    if (straightWith(next)) outs += 1;
-  }
-  return { flush, straight: outs >= 2 ? 'open-ended' : outs === 1 ? 'gutshot' : '' };
-}
+export const drawsOf = heroDraws;
 
 /** "a made straight with a flush draw", "an underpair", "king-high with a gutshot". */
 export function handWords(hero, board) {
@@ -64,18 +41,15 @@ export function handWords(hero, board) {
   const drawText = draws.flush && draws.straight ? 'a flush draw and a straight draw'
     : draws.flush ? 'a flush draw' : draws.straight === 'open-ended' ? 'an open-ended straight draw'
       : draws.straight === 'gutshot' ? 'a gutshot' : '';
-  // On a paired board a pocket pair reads as "two pair"/"pairs"; name it by where it sits.
-  if (kind === 'pairs' && hero[0][0] === hero[1][0]) {
-    const top = Math.max(...board.map(rv));
-    return rv(hero[0]) > top ? 'an overpair' : 'an underpair';
-  }
   if (MADE[kind]) {
     const strongFlush = kind === 'straights' && draws.flush ? 'a made straight with a flush redraw' : '';
     return strongFlush || (drawText && kind !== 'flushes' ? `${MADE[kind]} with ${drawText}` : MADE[kind]);
   }
+  // "Queen-high" only when the hole card is the hand's top card: 3-2 on A-K-7 is not "three-high".
   const high = [...hero].sort((a, b) => rv(b) - rv(a))[0];
-  const base = `${RANK_WORD[high[0]]}-high`;
-  return drawText ? `${base} with ${drawText}` : `${base} with no draw`;
+  const base = rv(high) >= Math.max(...board.map(rv)) ? `${RANK_WORD[high[0]]}-high` : 'no pair';
+  if (drawText) return `${base} with ${drawText}`;
+  return base === 'no pair' ? 'no pair and no draw' : `${base} with no draw`;
 }
 
 /** "the paired 10-10-4 flop", "this dry Q-7-2 flop". */

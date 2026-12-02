@@ -11,6 +11,7 @@ import { solvePostflopCfr } from './cfr-solver.js';
 import { solvePreflopGto } from './preflop-gto.js';
 import { matchesSolverActions, solverConfidence, validSolverActions } from './solver-routing.js';
 import { potSizedWager } from './sizing-stops.js';
+import { heroMadeHand, MADE_HAND_WORDS } from './simulation.js';
 
 // Extra equity an open needs, by how many players are still to act behind the opener.
 // Five behind (6-max UTG) keeps the original 0.11; each extra player behind tightens it.
@@ -26,7 +27,15 @@ function openAdjustment(position, players = 9) {
 const ranks = '23456789TJQKA';
 const suits = 'cdhs';
 const suitSymbols = { c: '♣', d: '♦', h: '♥', s: '♠' };
-const handNames = ['high card', 'one pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush'];
+// The hero's own made hand, named by what the hole cards add (A-2 on K-K-7-7 is high card, not two
+// pair; A-K on 7-7-7 is high card, not three of a kind).
+function ownHandName(heroCards, board) {
+  const { kind, category } = heroMadeHand(heroCards, board);
+  if (kind === 'no pair') return 'high card';
+  if (category === 8) return 'a straight flush';
+  if (category === 7) return 'four of a kind';
+  return MADE_HAND_WORDS[kind];
+}
 const handRankUnit = 15 ** 5;
 const equityCache = new Map();
 const deck = Array.from({ length: 52 }, (_, index) => index);
@@ -266,7 +275,7 @@ function equityData(state) {
     blockedOverall: allBlocked / villainWeight || 0,
     uniformFallback: villainWeight === allBlocked,
     heroNut: madeValue >= topValue,
-    handName: board.length ? handNames[Math.floor(madeValue / handRankUnit)] : handClass(a, b),
+    handName: board.length ? ownHandName(state.heroCards, state.board) : handClass(a, b),
     riverExamples: river ? { worse: examples(riverHands.worse, -1), better: examples(riverHands.better, 1) } : null,
     strongHand: [cardCode(sorted[0].a), cardCode(sorted[0].b)],
     weakHand: [cardCode(sorted.at(-1).a), cardCode(sorted.at(-1).b)],

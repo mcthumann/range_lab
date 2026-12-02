@@ -2,7 +2,7 @@
 // at the decision, grouped into ahead / close / behind, with the kinds of hands in each group.
 // Shown after acting in place of generic pros and cons.
 import { DECK } from './game.js';
-import { createRng, evaluateHand, postflopStrength } from './simulation.js';
+import { createRng, evaluateHand, heroMadeHand, postflopStrength } from './simulation.js';
 
 const RANK_ORDER = '23456789TJQKA';
 const rv = (card) => RANK_ORDER.indexOf(card[0]) + 2;
@@ -54,26 +54,9 @@ export function handKind(cards, board) {
     if (suited && rv(a) - rv(b) <= 2) return 'suited connectors';
     return suited ? 'other suited hands' : 'other offsuit hands';
   }
-  const made = evaluateHand([...cards, ...board]);
-  const boardMade = new Set(board.map((c) => c[0])).size < board.length ? 1 : 0; // 1 when the board is paired
-  switch (made.category) {
-    case 8: case 7: return 'quads or better';
-    case 6: return 'full houses';
-    case 5: return 'flushes';
-    case 4: return 'straights';
-    case 3: return cards[0][0] === cards[1][0] ? 'sets' : 'trips';
-    // On a paired board, "two pair" is really one pair of the player's own.
-    case 2: return boardMade >= 1 ? 'pairs' : 'two pair';
-    case 1: {
-      if (boardMade >= 1 && !cards.some((c) => board.some((b) => b[0] === c[0])) && cards[0][0] !== cards[1][0]) {
-        return postflopStrength(cards, board).draw ? 'draws' : 'no pair';
-      }
-      const top = Math.max(...board.map(rv));
-      if (cards[0][0] === cards[1][0]) return rv(cards[0]) > top ? 'overpairs' : 'underpairs';
-      return cards.some((c) => rv(c) === top) ? 'top pair' : 'weaker pairs';
-    }
-    default: return postflopStrength(cards, board).draw ? 'draws' : 'no pair';
-  }
+  // What the hole cards add, so a hand that only plays the board is not named for the board's pair.
+  const { kind } = heroMadeHand(cards, board);
+  return kind === 'no pair' && postflopStrength(cards, board).draw ? 'draws' : kind;
 }
 
 function topKinds(list) {
