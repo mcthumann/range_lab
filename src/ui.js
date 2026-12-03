@@ -37,6 +37,7 @@ const paths = {
   check: '<path d="m5 12 4 4L19 6"/>',
   history: '<path d="M4 12a8 8 0 1 1 2 5.3M4 6v6h6m2-5v5l3 2"/>',
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
+  trophy: '<path d="M8 21h8m-4-4v4M6 4h12v4a6 6 0 0 1-12 0V4Zm0 2H4a2 2 0 0 0 0 4h2m12-4h2a2 2 0 0 1 0 4h-2"/>',
 };
 
 export const icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
@@ -94,6 +95,7 @@ export const roomData = {
   preflop: { nav:'Preflop', name:'Preflop Room', title:'Preflop', icon:'cards' },
   postflop: { nav:'Postflop', name:'Postflop Room', title:'Postflop', icon:'chart' },
   hand: { nav:'Full hand', name:'Full-Hand Room', title:'Full Hand', icon:'hand' },
+  daily: { nav:'Daily', short:'Daily', name:'Daily Challenge', title:'Daily Challenge', icon:'trophy' },
   profile: { nav:'Player profile', short:'Profile', name:'Player Profile', title:'Player Profile', icon:'user' },
   graph: { nav:'Decision graph', short:'Graph', name:'Decision Graph', title:'Decision Graph', icon:'graph' },
 };
@@ -113,7 +115,7 @@ export function sidebar(mode, players = 9) {
       <button class="brand" data-mode="preflop" aria-label="RangeLab home"><span class="brand-mark">♠</span><span><strong>RangeLab</strong></span></button>
       <nav aria-label="Training navigation">
         ${roomLink('preflop')}${roomLink('postflop')}${roomLink('hand')}
-        ${roomLink('graph')}${roomLink('profile')}
+        ${roomLink('daily')}${roomLink('graph')}${roomLink('profile')}
       </nav>
     </div>
     <div class="sidebar-bottom">

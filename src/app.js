@@ -72,6 +72,13 @@ import { buildProfileSummary, generateProfileSummary, onDeviceAiAvailability } f
 import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
 import { renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
+import {
+  DAILY_COUNT, DAILY_EPOCH, computeDailyStreaks, dailySetForDate, formatDailyShareText,
+  isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
+} from './daily-puzzles.js';
+import {
+  renderDailyHeader, renderDailyPromptStrip, renderDailyReviewBanner, renderDailyScorecard,
+} from './daily-ui.js';
 
 const STORAGE_KEY = 'rangelab.settings.v2';
 const STORAGE_DRILLS_KEY = 'rangelab.drillHistory';
@@ -82,6 +89,7 @@ const STORAGE_PRACTICE_FIRST = 'rangelab.practiceFirst';
 const STORAGE_PROFILE_AI = 'rangelab.profileAiSummary';
 const STORAGE_MISTAKES_KEY = 'rangelab.mistakeBank';
 const STORAGE_ONBOARDING_KEY = 'rangelab.onboarding';
+const STORAGE_DAILY_RUNS_KEY = 'rangelab.dailyRuns.v1';
 
 function readStoredJson(key, fallback) {
   try {
@@ -231,6 +239,21 @@ const S = {
   profileAiTask: null,
   profileAiNotice: null,
   profileAiConfirm: null,
+  daily: {
+    date: utcDateString(),
+    set: null,
+    index: 0,
+    view: 'play',
+    startedAt: null,
+    runs: readStoredJson(STORAGE_DAILY_RUNS_KEY, {}),
+    liveFeedback: null,
+    shareCopied: false,
+    shareTimer: null,
+    leaderboard: null,
+    handleDraft: '',
+    handleSaving: false,
+    handleNotice: '',
+  },
 };
 // Imported hands must never leave the device, so no remote coaching endpoint is used.
 
@@ -323,6 +346,7 @@ async function initializeAccount(room) {
       S.drillHistory = readStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []);
       S.mistakeBank = readStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), []);
       S.profileAiSaved = readStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
+      if (S.mode === 'daily' && S.daily.view === 'summary') void loadDailyBoard(S.daily.date, dailyRunFor(S.daily.date));
     }
   } catch {
     S.account.status = 'unavailable';
@@ -442,13 +466,14 @@ const REASON = REAL ? createReasoner({
   onReady: (spot) => { if (!S.playing && (visibleReview()?.spot === spot || S.spot === spot)) render({ animate: false }); },
 }) : null;
 function refreshSolvedSpot(spot) {
-  if (S.feedback?.spot === spot || S.practice?.feedback?.spot === spot) return false;
+  if (S.feedback?.spot === spot || S.practice?.feedback?.spot === spot || S.daily.liveFeedback?.feedback?.spot === spot) return false;
+  const exploit = S.mode === 'daily' ? false : S.exploitMode;
   if (S.realSpot === spot) {
-    const fresh = calculateStrategy(spot, SOLVERS.provider, { exploit: S.exploitMode });
+    const fresh = calculateStrategy(spot, SOLVERS.provider, { exploit });
     if (S.result === S.realResult) S.result = fresh;
     S.realResult = fresh;
   } else if (S.spot === spot) {
-    S.result = calculateStrategy(spot, SOLVERS.provider, { group: S.result?.grouped, exploit: S.exploitMode });
+    S.result = calculateStrategy(spot, SOLVERS.provider, { group: S.result?.grouped, exploit });
     if (S.whatIf && !S.practice) requestCoaching();
   } else return false;
   S.sizeHintFor = null;
@@ -534,11 +559,13 @@ function compute(spot, reason = '', { asWhatIf = false, group, comparisonModel }
 }
 
 function visibleReview() {
+  if (S.mode === 'daily') return S.daily.liveFeedback?.feedback ?? null;
   if (S.practice) return S.practice.feedback;
   return (S.reviewReplay || S.hand?.complete) ? S.feedback : null;
 }
 
 function revealedStrategy() {
+  if (S.mode === 'daily') return S.daily.liveFeedback?.feedback ?? null;
   if (S.whatIf && !S.practice && S.result) {
     return { spot: S.spot, result: S.result, previous: S.previous, deltaReason: S.deltaReason };
   }
@@ -547,7 +574,18 @@ function revealedStrategy() {
 
 const sizeToSliderPos = (size, bounds) => Math.round(stopPercent(bounds.stops, size, bounds.track) / 100 * SIZING_TRACK_MAX);
 
+function isDailyUnanswered() {
+  if (S.mode !== 'daily' || S.daily.view !== 'play' || !S.daily.set) return false;
+  const run = S.daily.runs[S.daily.date];
+  return !run?.entries?.[S.daily.index];
+}
+
 function activeRaiseBounds() {
+  if (S.mode === 'daily') {
+    if (!isDailyUnanswered()) return null;
+    if (!S.result?.actions.some(({ id }) => ['raise', 'bet-small', 'bet-large'].includes(id))) return null;
+    return sliderBounds(S.spot);
+  }
   const practice = S.practice && !S.practice.feedback;
   if (S.playing || (!practice && (S.reviewReplay || S.whatIf || !S.hand || S.hand.complete || !heroToAct(S.hand)))) return null;
   const spot = practice ? S.spot : S.realSpot;
@@ -584,6 +622,7 @@ function buttonActions(actions, bounds) {
 function toggleRaise(open) {
   const bounds = activeRaiseBounds();
   if (open && !bounds) return;
+  if (open) S.openSeat = null;
   S.raiseOpen = open;
   S.raiseSize = null;
   render({ animate: false });
@@ -1466,8 +1505,403 @@ function withSizeGrade(feedback, raw) {
   return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize, mistakeProgress };
 }
 
+// ---------- daily puzzle competition ----------
+function dailyRunFor(dateStr) {
+  const today = utcDateString();
+  const existing = S.daily.runs[dateStr];
+  if (existing && Array.isArray(existing.entries) && existing.entries.length === DAILY_COUNT) return existing;
+  const set = S.daily.set?.date === dateStr ? S.daily.set : dailySetForDate(dateStr);
+  const fresh = {
+    date: dateStr,
+    number: set.number,
+    ranked: dateStr === today,
+    completed: false,
+    elapsedMs: 0,
+    entries: Array(DAILY_COUNT).fill(null),
+    submitted: false,
+  };
+  S.daily.runs = { ...S.daily.runs, [dateStr]: fresh };
+  return fresh;
+}
+
+function saveDailyRuns() {
+  writeStoredJson(STORAGE_DAILY_RUNS_KEY, S.daily.runs);
+}
+
+function dailyRecentRuns() {
+  return Object.values(S.daily.runs)
+    .filter((r) => r && isValidDateString(r.date) && r.completed)
+    .map((r) => ({ ...r, summary: summarizeDailyRun(r.entries) }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function prewarmDailySolves(set) {
+  loadGtopenPreflop(100).catch(() => {});
+  loadFlopPack().catch(() => {});
+  loadBundledReference().catch(() => {});
+  for (const puzzle of set.puzzles) {
+    if (SOLVERS.canPrepare(puzzle.spot)) {
+      SOLVERS.prepare(puzzle.spot).then(() => {
+        if (S.mode === 'daily' && S.daily.view === 'play' && S.daily.set?.date === set.date) {
+          const active = S.daily.set.puzzles[S.daily.index];
+          if (active?.spot === puzzle.spot && isDailyUnanswered() && refreshSolvedSpot(puzzle.spot)) {
+            render({ animate: false });
+          } else if (active?.spot === puzzle.spot) {
+            render({ animate: false });
+          }
+        }
+      }).catch(() => {});
+    }
+  }
+}
+
+function openDaily(requestedDate = S.daily.date) {
+  const today = utcDateString();
+  const clamped = isValidDateString(requestedDate)
+    ? (requestedDate > today ? today : requestedDate < DAILY_EPOCH ? DAILY_EPOCH : requestedDate)
+    : today;
+  const set = dailySetForDate(clamped);
+  S.mode = 'daily';
+  S.daily.date = set.date;
+  S.daily.set = set;
+  S.daily.shareCopied = false;
+  S.daily.liveFeedback = null;
+  S.hand = null;
+  S.practice = null;
+  S.reviewReplay = null;
+  S.whatIf = false;
+  S.editorOpen = false;
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  S.openSeat = null;
+  S.analysisDismissed = true;
+  prewarmDailySolves(set);
+
+  const run = dailyRunFor(set.date);
+  const nextUnanswered = run.entries.findIndex((e) => !e);
+  if (run.completed || nextUnanswered === -1) {
+    run.completed = true;
+    S.daily.view = 'summary';
+    S.daily.index = 0;
+    syncUrl();
+    render({ animate: false });
+    void loadDailyBoard(set.date, run);
+    return;
+  }
+
+  S.daily.view = 'play';
+  S.daily.startedAt = S.daily.startedAt && S.daily.date === clamped ? S.daily.startedAt : Date.now();
+  loadDailyPuzzle(nextUnanswered, { openReview: false });
+  syncUrl();
+}
+
+function loadDailyPuzzle(index, { openReview = false } = {}) {
+  const set = S.daily.set ?? dailySetForDate(S.daily.date);
+  S.daily.set = set;
+  const safeIdx = Math.max(0, Math.min(DAILY_COUNT - 1, Number(index) || 0));
+  const puzzle = set.puzzles[safeIdx];
+  const spot = puzzle.spot;
+  S.daily.index = safeIdx;
+  S.daily.view = 'play';
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  S.editorOpen = false;
+  S.openSeat = null;
+  S.whatIf = false;
+  S.practice = null;
+  S.hand = null;
+  S.reviewReplay = null;
+  S.spot = spot;
+  S.realSpot = spot;
+  S.view = spotView(spot);
+  S.ticker = puzzle.title;
+
+  const baseResult = calculateStrategy(spot, SOLVERS.provider, { exploit: false });
+  S.result = baseResult;
+  S.realResult = baseResult;
+  if (SOLVERS.canPrepare(spot)) solveLive(spot);
+
+  const run = dailyRunFor(set.date);
+  const existing = run.entries[safeIdx];
+  if (existing) {
+    let feedbackResult = baseResult;
+    let action = baseResult.actions.find((a) => a.id === existing.actionId) ?? baseResult.actions[0];
+    if (existing.sizeGraded && existing.chosenSize != null) {
+      const raw = evaluateCustomSizing(spot, existing.chosenSize, SOLVERS.provider);
+      if (raw?.sizingMeta) {
+        feedbackResult = { ...raw, ...raw.actionLevel, sizedActions: raw.actions };
+        feedbackResult.sizingGuide = sizingGuide(spot, SOLVERS.provider);
+        action = feedbackResult.actions.at(-1) ?? action;
+      }
+    }
+    const { tone, loss, best } = actionTone(action, feedbackResult.actions);
+    const feedback = {
+      tone: existing.tone ?? tone,
+      verdict: VERDICT_WORD[existing.tone ?? tone] ?? VERDICT_WORD.mixed,
+      loss: existing.score?.actionLoss ?? loss,
+      spot,
+      result: feedbackResult,
+      action,
+      best,
+      sizeGraded: Boolean(existing.sizeGraded),
+      sizeLoss: existing.score?.sizeLoss ?? 0,
+      sizeWord: existing.score?.sizeWord ?? null,
+      sizeTone: existing.score?.sizeTone ?? null,
+      bestSize: existing.bestSize ?? null,
+    };
+    S.daily.liveFeedback = { index: safeIdx, feedback, entry: existing };
+    S.result = feedbackResult;
+    S.analysisDismissed = !openReview;
+  } else {
+    S.daily.liveFeedback = null;
+    S.analysisDismissed = true;
+  }
+  render({ animate: false });
+}
+
+function commitDailyDecision({
+  spot, evaluated, action, best, tone, loss,
+  sizeGraded = false, sizeTone = null, sizeWord = null, sizeLoss = 0, chosenSize = null, bestSize = null,
+}) {
+  const set = S.daily.set;
+  const idx = S.daily.index;
+  const run = dailyRunFor(set.date);
+  if (run.entries[idx]) return; // One-shot lock-in
+
+  const guide = evaluated.sizingGuide ?? sizingGuide(spot, SOLVERS.provider);
+  const resolvedBestSize = bestSize ?? (['raise', 'bet-small', 'bet-large'].includes(best?.id) ? (guide?.bestSize ?? best?.size ?? null) : null);
+  const score = scoreDailyDecision({
+    spot,
+    tone,
+    actionLoss: loss,
+    sizeGraded,
+    sizeTone,
+    sizeWord,
+    sizeLoss,
+    chosenSize,
+    bestSize: resolvedBestSize,
+  });
+
+  const entry = {
+    puzzleId: set.puzzles[idx].id,
+    actionId: action.id,
+    actionLabel: action.label,
+    bestActionId: best?.id ?? null,
+    bestActionLabel: best?.label ?? null,
+    tone,
+    sizeGraded: Boolean(sizeGraded),
+    chosenSize: chosenSize ?? null,
+    bestSize: resolvedBestSize,
+    score,
+    ts: Date.now(),
+  };
+
+  run.entries[idx] = entry;
+  const allDone = run.entries.every(Boolean);
+  if (allDone && !run.completed) {
+    run.completed = true;
+    run.elapsedMs = S.daily.startedAt ? Math.max(1000, Date.now() - S.daily.startedAt) : 0;
+  }
+  saveDailyRuns();
+
+  const feedback = {
+    tone,
+    verdict: VERDICT_WORD[tone],
+    loss,
+    spot,
+    result: evaluated,
+    action,
+    best,
+    sizeGraded: Boolean(sizeGraded),
+    sizeLoss: score.sizeLoss,
+    sizeWord: score.sizeWord,
+    sizeTone: score.sizeTone,
+    bestSize: resolvedBestSize,
+  };
+  S.daily.liveFeedback = { index: idx, feedback, entry };
+  S.result = evaluated;
+  S.analysisDismissed = false;
+  S.reviewOpen = false;
+  playVerdictSound(feedback);
+  render({ animate: false });
+
+  if (allDone) void syncDailyLeaderboard(run);
+}
+
+function submitDailyRaise(skipWait = false) {
+  if (!isDailyUnanswered()) return;
+  const bounds = activeRaiseBounds();
+  const size = S.raiseSize;
+  if (!S.raiseOpen || !bounds || size === null || size < bounds.minSize || size > bounds.maxSize) return;
+  const spot = S.spot;
+  if (!skipWait && waitForSolve(() => {
+    if (S.raiseSize === size) submitDailyRaise(true);
+    else render({ animate: false });
+  }, spot)) return;
+
+  const raw = evaluateCustomSizing(spot, size, SOLVERS.provider);
+  if (!raw.sizingMeta) return;
+  const evaluated = { ...raw, ...raw.actionLevel, sizedActions: raw.actions };
+  evaluated.sizingGuide = sizingGuide(spot, SOLVERS.provider);
+  const action = raw.actions.at(-1);
+  const gradedAction = action.offTree ? action : evaluated.actions.at(-1);
+  const { tone, loss, best } = actionTone(gradedAction, evaluated.actions);
+  const gradedSize = tone === 'miss' ? null : sizeGrade(evaluated.sizingMeta, evaluated.sizingGuide);
+  S.raiseOpen = false;
+  S.raiseSize = null;
+
+  commitDailyDecision({
+    spot,
+    evaluated,
+    action: gradedAction,
+    best,
+    tone,
+    loss,
+    sizeGraded: Boolean(gradedSize),
+    sizeTone: gradedSize?.tone ?? null,
+    sizeWord: gradedSize?.word ?? null,
+    sizeLoss: gradedSize?.loss ?? 0,
+    chosenSize: size,
+    bestSize: gradedSize?.bestSize ?? evaluated.sizingGuide?.bestSize ?? null,
+  });
+}
+
+function playDaily(id, skipWait = false) {
+  if (!isDailyUnanswered()) return;
+  if (id === 'raise') return toggleRaise(!S.raiseOpen);
+  S.raiseOpen = false;
+  S.raiseSize = null;
+  const spot = S.spot;
+  if (!skipWait && waitForSolve(() => playDaily(id, true), spot)) return;
+  const evaluated = calculateStrategy(spot, SOLVERS.provider, { exploit: false });
+  const action = evaluated.actions.find((a) => a.id === id);
+  if (!action) return;
+  const { tone, loss, best } = actionTone(action, evaluated.actions);
+  commitDailyDecision({ spot, evaluated, action, best, tone, loss, sizeGraded: false });
+}
+
+function advanceDailyPuzzle() {
+  const set = S.daily.set;
+  if (!set) return;
+  const run = dailyRunFor(set.date);
+  const nextIdx = run.entries.findIndex((e, i) => !e && i > S.daily.index);
+  const anyUnanswered = nextIdx !== -1 ? nextIdx : run.entries.findIndex((e) => !e);
+  if (anyUnanswered !== -1) {
+    loadDailyPuzzle(anyUnanswered, { openReview: false });
+  } else {
+    S.daily.view = 'summary';
+    S.daily.liveFeedback = null;
+    S.analysisDismissed = true;
+    render({ animate: false });
+    void loadDailyBoard(set.date, run);
+  }
+}
+
+async function copyDailyShare() {
+  const set = S.daily.set;
+  if (!set) return;
+  const run = dailyRunFor(set.date);
+  const summary = summarizeDailyRun(run.entries);
+  const streaks = computeDailyStreaks(S.daily.runs, utcDateString());
+  const lb = S.daily.leaderboard;
+  const percentile = lb?.status === 'ready' && lb.myRank && lb.totalPlayers > 1
+    ? ((lb.totalPlayers - lb.myRank) / (lb.totalPlayers - 1)) * 100
+    : null;
+  const text = formatDailyShareText({
+    date: set.date,
+    number: set.number,
+    summary,
+    streak: streaks.current,
+    percentile,
+  });
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    S.daily.shareCopied = true;
+    clearTimeout(S.daily.shareTimer);
+    S.daily.shareTimer = setTimeout(() => {
+      S.daily.shareCopied = false;
+      if (S.mode === 'daily' && S.daily.view === 'summary') render({ animate: false });
+    }, 2600);
+    render({ animate: false });
+  } catch { /* clipboard denied */ }
+}
+
+async function syncDailyLeaderboard(run) {
+  if (!run?.completed || !run.ranked || !S.account.user || typeof accountClient.submitDailyRun !== 'function') return;
+  if (run.submitted) return;
+  const summary = summarizeDailyRun(run.entries);
+  try {
+    await accountClient.submitDailyRun({
+      date: run.date,
+      totalPoints: summary.totalPoints,
+      totalEvLoss: summary.totalEvLoss,
+      sizingBest: summary.sizingBest,
+      sizingCount: summary.sizingCount,
+      elapsedMs: run.elapsedMs || 0,
+      emojis: summary.emojis,
+    });
+    run.submitted = true;
+    saveDailyRuns();
+  } catch { /* migration may not be deployed yet — stay gracefully local */ }
+}
+
+async function loadDailyBoard(dateStr, run = null) {
+  if (!S.account.user || typeof accountClient.loadDailyLeaderboard !== 'function') {
+    S.daily.leaderboard = { date: dateStr, status: 'unavailable' };
+    return;
+  }
+  S.daily.leaderboard = { date: dateStr, status: 'loading' };
+  if (S.mode === 'daily' && S.daily.view === 'summary') render({ animate: false });
+  try {
+    if (run?.completed && run.ranked && !run.submitted) await syncDailyLeaderboard(run);
+    const data = await accountClient.loadDailyLeaderboard(dateStr);
+    if (S.daily.date !== dateStr) return;
+    S.daily.leaderboard = {
+      date: dateStr,
+      status: 'ready',
+      rows: Array.isArray(data?.rows) ? data.rows : [],
+      totalPlayers: Number(data?.totalPlayers) || 0,
+      myRank: data?.myRank ?? null,
+    };
+    if (data?.handle && !S.daily.handleDraft) S.daily.handleDraft = data.handle;
+  } catch {
+    S.daily.leaderboard = { date: dateStr, status: 'unavailable' };
+  }
+  if (S.mode === 'daily' && S.daily.view === 'summary') render({ animate: false });
+}
+
+async function saveDailyHandle(handle) {
+  if (!S.account.user || typeof accountClient.saveDailyHandle !== 'function') return;
+  S.daily.handleSaving = true;
+  S.daily.handleNotice = '';
+  render({ animate: false });
+  try {
+    const saved = await accountClient.saveDailyHandle(handle);
+    S.daily.handleDraft = saved;
+    S.daily.handleNotice = 'Saved ✓';
+    await loadDailyBoard(S.daily.date);
+  } catch (error) {
+    S.daily.handleNotice = error?.message || 'Could not save handle.';
+  } finally {
+    S.daily.handleSaving = false;
+    if (S.mode === 'daily') render({ animate: false });
+  }
+}
+
 function submitRaise(skipWait = false) {
   if (S.decisionBeat || S.awaitingSolve) return;
+  if (S.mode === 'daily') return submitDailyRaise(skipWait);
   const bounds = activeRaiseBounds();
   const size = S.raiseSize;
   if (!S.raiseOpen || !bounds || size === null || size < bounds.minSize || size > bounds.maxSize) return;
@@ -1512,6 +1946,7 @@ function submitRaise(skipWait = false) {
 
 function play(id, skipWait = false) {
   if (S.decisionBeat || S.awaitingSolve) return;
+  if (S.mode === 'daily') return playDaily(id, skipWait);
   if (preActBlocking()) return nudgePreAct();
   if (id === 'raise') return toggleRaise(!S.raiseOpen);
   S.raiseOpen = false;
@@ -1718,6 +2153,10 @@ function raiseSizingForm(bounds) {
 // page never has to scroll down to it (and the table never moves).
 function raisePopup() {
   if (S.playing || S.awaitingSolve || !S.raiseOpen) return '';
+  if (S.mode === 'daily') {
+    const bounds = activeRaiseBounds();
+    return bounds ? `<div class="raise-popup">${raiseSizingForm(bounds)}</div>` : '';
+  }
   const practice = S.practice && !S.practice.feedback;
   if (!practice && (S.whatIf || !S.hand || S.hand.complete || S.reviewReplay)) return '';
   const bounds = activeRaiseBounds();
@@ -1752,6 +2191,27 @@ function decisionBar() {
   const reopenAnalysisBtn = revealed && S.analysisDismissed
     ? `<button type="button" class="btn btn-ghost reopen-bar-btn" data-command="open-analysis" title="Show hand analysis${revealed.verdict ? ` (${safe(revealed.verdict)})` : ''}">Analysis</button>`
     : '';
+  if (S.mode === 'daily') {
+    const run = S.daily.set ? dailyRunFor(S.daily.date) : null;
+    if (!isDailyUnanswered()) {
+      const nextIdx = run ? run.entries.findIndex((e, i) => !e && i > S.daily.index) : -1;
+      const anyUnanswered = nextIdx !== -1 ? nextIdx : (run ? run.entries.findIndex((e) => !e) : -1);
+      const nextLabel = anyUnanswered !== -1 ? `Next puzzle (${anyUnanswered + 1}/${DAILY_COUNT}) →` : 'See Daily Scorecard →';
+      return `<div class="decision-bar">
+        ${reopenAnalysisBtn}
+        <button type="button" class="btn btn-primary" data-command="daily-next-puzzle">${nextLabel}</button>
+      </div>`;
+    }
+    const bounds = activeRaiseBounds();
+    const actions = buttonActions(S.result?.actions ?? [], bounds);
+    const raiseOpen = S.raiseOpen && bounds;
+    return `<div class="decision-bar">
+      <div class="decision-buttons" role="group" aria-label="Your available actions">${actions.map((a, i) => {
+        const isRaise = (a.play ?? a.id) === 'raise';
+        return `<button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-play="${safe(a.play ?? a.id)}" title="${safe(a.label)} (key ${i + 1})" ${isRaise ? `aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''}` : ''}><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel(a)}${!isRaise && a.size > 0 ? `<small>${round2(a.size)} BB</small>` : ''}</button>`;
+      }).join('')}</div>
+    </div>`;
+  }
   const practice = S.practice && !S.practice.feedback;
   if (!practice && (S.whatIf || !hand)) {
     if (S.practice?.mode === 'mistakes' && S.mistakeBank.length) {
@@ -1834,6 +2294,9 @@ function feedbackBox() {
   const round = mixed ? S.practice.round : null;
   const disablePractice = S.playing || f.preparingPractice;
   const sizeBlock = f.sizeGraded === false ? '' : raiseSizingReview(f.spot, f.result.sizingMeta, f.result.sizingGuide, f.loss ?? 0);
+  if (S.mode === 'daily') {
+    return verdictCard(f, { history: [], review: sizeBlock });
+  }
   const savedInBank = isSpotSavedInMistakeBank(f.spot);
   const mp = f.mistakeProgress;
   const mistakeBanner = mp?.status === 'mastered'
@@ -1929,11 +2392,11 @@ function tableCaption() {
 }
 
 function tableMarkup() {
-  const preview = S.whatIf && S.spot;
+  const preview = (S.whatIf || S.mode === 'daily') && S.spot;
   const view = preview ? spotView(S.spot) : S.view;
   // Live frames are drawn against the last frame shown, so only what changed animates (deal, chips, pot, muck).
   const prev = preview ? view : S.tablePrev;
-  const markup = renderTable(view, { openSeat: preview ? null : S.openSeat, caption: tableCaption(), showSeatTags: !preview && S.showSeatTags, preview, prev, hud: preview ? '' : hudHtml(), startStack: S.stackDepth, playbackPosition: S.playbackPosition });
+  const markup = renderTable(view, { openSeat: preview ? null : S.openSeat, caption: tableCaption(), showSeatTags: !preview && S.showSeatTags, preview, prev, hud: preview ? '' : hudHtml(), startStack: S.mode === 'daily' ? (S.spot?.stackDepth ?? 100) : S.stackDepth, playbackPosition: S.playbackPosition });
   S.renderedBoard = view.board;
   if (!preview) {
     if (prev !== view) tableSounds(prev, view);
@@ -2051,12 +2514,16 @@ function tablePanelHtml() {
     : S.practice?.mode === 'mix'
       ? 'Your turn'
       : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : tickerText(S.ticker);
-  const trail = S.whatIf || S.practice ? '' : actionTrailHtml();
+  const trail = S.whatIf || S.practice || S.mode === 'daily' ? '' : actionTrailHtml();
+  const dailyPuzzle = S.mode === 'daily' && S.daily.set ? S.daily.set.puzzles[S.daily.index] : null;
+  const dailySolveReady = dailyPuzzle ? !SOLVERS.canPrepare(dailyPuzzle.spot) : true;
+  const dailyPrompt = dailyPuzzle ? renderDailyPromptStrip({ puzzle: dailyPuzzle, index: S.daily.index, solveReady: dailySolveReady }) : '';
   return `<section class="panel table-shell ${questions ? 'has-preact-modal' : ''}" aria-label="${players}-handed table">
+    ${dailyPrompt}
     <div id="table-host">${tableMarkup()}${questions ? `<div class="preact-modal-backdrop">${questions}</div>` : ''}${raisePopup()}</div>
     <div class="table-status">${historyPeek(trail)}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
     ${decisionBar()}
-    ${sessionStats()}
+    ${S.mode === 'daily' ? '' : sessionStats()}
   </section>`;
 }
 
@@ -2088,39 +2555,57 @@ function analysisModal(revealed) {
   if (!revealed || S.playing) return '';
   if (S.analysisDismissed) return '';
   const { result, previous, deltaReason, spot } = revealed;
+  const isDaily = S.mode === 'daily';
+  const dailyBanner = isDaily && S.daily.liveFeedback && S.daily.set
+    ? renderDailyReviewBanner({
+      puzzle: S.daily.set.puzzles[S.daily.liveFeedback.index],
+      index: S.daily.liveFeedback.index,
+      entry: S.daily.liveFeedback.entry,
+    })
+    : '';
   const isComplete = S.hand?.complete && !S.practice && !S.whatIf;
   const canContinue = S.reviewReplay && !S.practice && !S.whatIf;
   const canResume = S.whatIf && S.hand;
-  const includeSizing = (!S.whatIf || S.practice) && visibleReview()?.sizeGraded === true;
-  const primaryAction = canContinue
-    ? continuationButtons()
-    : isComplete
-      ? `<button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button>`
-      : canResume
-        ? `<button type="button" class="btn btn-primary" data-command="back-to-hand">${S.hand.complete ? 'Back to hand' : 'Resume hand'}</button>`
-        : '<button type="button" class="btn btn-primary" data-command="dismiss-analysis">Back to table</button>';
+  const includeSizing = (!S.whatIf || S.practice || isDaily) && visibleReview()?.sizeGraded === true;
+  let primaryAction;
+  if (isDaily) {
+    const run = S.daily.set ? dailyRunFor(S.daily.date) : null;
+    const nextIdx = run ? run.entries.findIndex((e, i) => !e && i > S.daily.index) : -1;
+    const anyUnanswered = nextIdx !== -1 ? nextIdx : (run ? run.entries.findIndex((e) => !e) : -1);
+    const label = anyUnanswered !== -1 ? `Next puzzle (${anyUnanswered + 1}/${DAILY_COUNT}) →` : 'See Daily Scorecard →';
+    primaryAction = `<button type="button" class="btn btn-primary" data-command="daily-next-puzzle">${label}</button>`;
+  } else {
+    primaryAction = canContinue
+      ? continuationButtons()
+      : isComplete
+        ? `<button type="button" class="btn btn-primary" data-command="next-spot">${icon('shuffle', 15)} Next hand</button>`
+        : canResume
+          ? `<button type="button" class="btn btn-primary" data-command="back-to-hand">${S.hand.complete ? 'Back to hand' : 'Resume hand'}</button>`
+          : '<button type="button" class="btn btn-primary" data-command="dismiss-analysis">Back to table</button>';
+  }
   return `<div class="analysis-overlay" role="dialog" aria-modal="true" aria-label="Decision analysis">
     <div class="analysis-modal">
       <header class="analysis-modal-head">
         <div class="analysis-modal-title">
-          <strong>Hand Analysis</strong>
+          <strong>${isDaily ? `Daily #${S.daily.set?.number ?? 1} · Puzzle ${(S.daily.liveFeedback?.index ?? S.daily.index) + 1}` : 'Hand Analysis'}</strong>
           ${solverConfidenceBadge(result, { includeSizing })}
         </div>
-        ${scenarioButton({ editorOpen: S.editorOpen })}
+        ${isDaily ? '' : scenarioButton({ editorOpen: S.editorOpen })}
         ${solveNotice(spot)}
       </header>
+      ${dailyBanner}
       ${(() => {
         // The verdict carries the frequencies and EV. Preview and unsupported decisions use the standalone chart.
         const explain = explanationHtml(result);
         const feedback = visibleReview();
-        const verdictHasMix = feedback && feedback.tone !== 'ungraded' && (!S.whatIf || S.practice);
+        const verdictHasMix = feedback && feedback.tone !== 'ungraded' && (!S.whatIf || S.practice || isDaily);
         const answers = `${S.whatIf && !S.practice ? '' : renderPreActReview(feedback?.questions)}${recapSlot()}`;
         const columns = 1 + (explain ? 1 : 0) + (answers.trim() ? 1 : 0);
         return `<div class="analysis-modal-grid layout-${columns}">
         <div class="analysis-stack">
           ${feedbackBox()}
           ${verdictHasMix ? '' : distributionPanel(result, previous, deltaReason, { showEditor: false })}
-          ${S.editorOpen && !S.playing ? renderScenarioEditor(spot, { hasLiveHand: Boolean(S.hand && !S.hand.complete) }) : ''}
+          ${S.editorOpen && !S.playing && !isDaily ? renderScenarioEditor(spot, { hasLiveHand: Boolean(S.hand && !S.hand.complete) }) : ''}
           <details class="panel ranges-collapsible" ${S.rangesOpen ? 'open' : ''}><summary>Ranges</summary><div class="ranges-collapsible-body">${renderRanges(spot)}</div></details>
         </div>
         ${explain ? `<div class="analysis-explain">${explain}</div>` : ''}
@@ -2128,7 +2613,7 @@ function analysisModal(revealed) {
       </div>`;
       })()}
       <footer class="analysis-modal-actions">
-        ${canContinue || isComplete || canResume ? '<button type="button" class="btn btn-ghost" data-command="dismiss-analysis">View table</button>' : ''}
+        ${isDaily || canContinue || isComplete || canResume ? '<button type="button" class="btn btn-ghost" data-command="dismiss-analysis">View table</button>' : ''}
         ${primaryAction}
       </footer>
     </div>
@@ -2136,6 +2621,45 @@ function analysisModal(revealed) {
 }
 
 function workspace() {
+  if (S.mode === 'daily') {
+    const today = utcDateString();
+    const set = S.daily.set ?? dailySetForDate(S.daily.date);
+    S.daily.set = set;
+    const run = dailyRunFor(set.date);
+    const streaks = computeDailyStreaks(S.daily.runs, today);
+    const header = renderDailyHeader({
+      dailySet: set,
+      today,
+      run,
+      activeIndex: S.daily.index,
+      view: S.daily.view,
+      streaks,
+      soundToggleHtml: soundToggle(),
+    });
+    if (S.daily.view === 'summary') {
+      const summary = summarizeDailyRun(run.entries);
+      return `${header}${renderDailyScorecard({
+        dailySet: set,
+        today,
+        run,
+        summary,
+        streaks,
+        shareCopied: S.daily.shareCopied,
+        leaderboard: S.daily.leaderboard?.date === set.date ? S.daily.leaderboard : null,
+        account: S.account,
+        handleDraft: S.daily.handleDraft,
+        handleSaving: S.daily.handleSaving,
+        handleNotice: S.daily.handleNotice,
+        recentRuns: dailyRecentRuns(),
+      })}`;
+    }
+    const revealed = revealedStrategy();
+    return `${header}
+      <div class="training-grid is-solo daily-play-grid">
+        <div class="training-primary">${tablePanelHtml()}</div>
+      </div>
+      ${analysisModal(revealed)}`;
+  }
   if (S.mode === 'graph') {
     const personal = buildPersonalGraph(S.drillHistory, [...S.profileHands, ...S.trainingHands]);
     const tabs = `<div class="kg-view-switch" role="tablist" aria-label="Decision graph views">
@@ -2363,6 +2887,10 @@ function setRoom(mode, { initial = false } = {}) {
   S.editorOpen = false;
   S.practice = null;
   S.rangesOpen = false;
+  if (mode === 'daily') {
+    openDaily(S.daily.date);
+    return;
+  }
   if (ROOMS.includes(mode)) {
     S.room = mode;
     syncUrl();
@@ -2377,6 +2905,11 @@ function syncUrl() {
   try {
     const url = new URL(window.location.href);
     url.searchParams.set('room', S.mode);
+    if (S.mode === 'daily' && S.daily.date && S.daily.date !== utcDateString()) {
+      url.searchParams.set('date', S.daily.date);
+    } else {
+      url.searchParams.delete('date');
+    }
     if (S.replaySpeedOverride === null) url.searchParams.delete('speed');
     window.history.replaceState(null, '', url);
   } catch { /* ignore */ }
@@ -2495,6 +3028,17 @@ function onClick(event) {
     setPreferences({ skillLevel: el('[data-onboarding-level]').dataset.onboardingLevel });
     S.onboardingStage = 'source';
     return renderSetup();
+  }
+  if (el('[data-daily-jump]')) {
+    const idx = Number(el('[data-daily-jump]').dataset.dailyJump);
+    return loadDailyPuzzle(idx, { openReview: Boolean(S.daily.runs[S.daily.date]?.entries?.[idx]) });
+  }
+  if (el('[data-daily-review]')) {
+    const idx = Number(el('[data-daily-review]').dataset.dailyReview);
+    return loadDailyPuzzle(idx, { openReview: true });
+  }
+  if (el('[data-daily-date]')) {
+    return openDaily(el('[data-daily-date]').dataset.dailyDate);
   }
   if (el('[data-profile-drill]')) return launchProfilePractice(el('[data-profile-drill]').dataset.profileDrill);
   if (el('[data-preact-answer]')) return answerPreAct(el('[data-preact-answer]').dataset.preactAnswer);
@@ -2692,6 +3236,15 @@ function onClick(event) {
       break;
     }
     case 'cancel-raise': toggleRaise(false); break;
+    case 'daily-next-puzzle': advanceDailyPuzzle(); break;
+    case 'daily-show-summary':
+      S.daily.view = 'summary';
+      S.daily.liveFeedback = null;
+      S.analysisDismissed = true;
+      render({ animate: false });
+      void loadDailyBoard(S.daily.date, dailyRunFor(S.daily.date));
+      break;
+    case 'daily-copy-share': void copyDailyShare(); break;
     case 'dismiss-analysis': S.analysisDismissed = true; render({ animate: false }); break;
     case 'open-analysis': S.analysisDismissed = false; render({ animate: false }); break;
     case 'dismiss-preact': S.preActDismissed = true; render({ animate: false }); break;
@@ -3098,6 +3651,17 @@ function onKey(event) {
     return;
   }
   if (event.key === 'Escape' && S.raiseOpen && !S.settingsOpen) return toggleRaise(false);
+  if (S.mode === 'daily' && !S.settingsOpen && !event.altKey && !event.ctrlKey && !event.metaKey && !event.target?.closest?.('input, textarea, select, [contenteditable]')) {
+    if (event.key === 'Enter' && !event.repeat && S.daily.view === 'play' && !isDailyUnanswered()) {
+      event.preventDefault();
+      return advanceDailyPuzzle();
+    }
+    if (/^[1-9]$/.test(event.key) && isDailyUnanswered()) {
+      const action = buttonActions(S.result?.actions ?? [], activeRaiseBounds())[Number(event.key) - 1];
+      if (action) return play(action.play ?? action.id);
+    }
+    return;
+  }
   if (!ROOMS.includes(S.mode) || S.settingsOpen || S.editorOpen || event.altKey || event.ctrlKey || event.metaKey || event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) return;
   if (event.key.toLowerCase() === 'n' && !S.reviewReplay && (S.analysisDismissed || !revealedStrategy()) && !preActBlocking()) startHand();
@@ -3141,6 +3705,12 @@ function init() {
       event.preventDefault();
       S.account.emailAddress = String(new FormData(event.target).get('email') || '').trim();
       if (S.account.emailAddress) void standaloneAuth('email');
+      return;
+    }
+    if (event.target.matches('[data-daily-handle-form]')) {
+      event.preventDefault();
+      const handle = String(new FormData(event.target).get('handle') || '').trim();
+      if (handle) void saveDailyHandle(handle);
       return;
     }
     if (!event.target.matches('[data-raise-form]')) return;
@@ -3196,6 +3766,7 @@ function init() {
     graphResizeTimer = setTimeout(() => drawGraphEdges(root()), 80);
   });
   const room = new URLSearchParams(window.location.search).get('room');
+  const dailyDateParam = new URLSearchParams(window.location.search).get('date');
   const view = new URLSearchParams(window.location.search).get('view');
   if (view === 'learn' || view === 'my' || view === 'map') S.graphView = view;
   else if (view === 'guide') S.graphView = 'my';
@@ -3208,7 +3779,10 @@ function init() {
       if (text && !S.profileHands.length) { S.sampleHands = parseHandHistory(text).hands; if (S.mode === 'profile') render({ animate: false }); }
     }).catch(() => {});
   }
-  if (room === 'graph' || room === 'profile' || !room) {
+  if (room === 'daily') {
+    S.room = 'preflop';
+    openDaily(dailyDateParam || utcDateString());
+  } else if (room === 'graph' || room === 'profile' || !room) {
     S.mode = room || 'profile';
     S.room = 'preflop';
     compute(createSpot(getSpots()[0].id));

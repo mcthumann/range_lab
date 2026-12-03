@@ -76,5 +76,26 @@ export function createSupabaseAccountClient(config, makeClient = loadSupabaseSdk
       const saved = dataFrom(await db.rpc('rangelab_save_preferences', { expected_account: accountId, changes: preferences }));
       return { preferences: saved };
     },
+    async submitDailyRun(run) {
+      const db = await accountDatabase();
+      dataFrom(await db.rpc('rangelab_submit_daily', {
+        expected_account: accountId,
+        p_date: run.date,
+        p_points: run.totalPoints,
+        p_ev_loss: run.totalEvLoss,
+        p_sizing_best: run.sizingBest,
+        p_sizing_count: run.sizingCount,
+        p_elapsed_ms: run.elapsedMs,
+        p_emojis: run.emojis,
+      }));
+    },
+    async loadDailyLeaderboard(date) {
+      const db = await accountDatabase();
+      return dataFrom(await db.rpc('rangelab_daily_leaderboard', { p_date: date }));
+    },
+    async saveDailyHandle(handle) {
+      const db = await accountDatabase();
+      return dataFrom(await db.rpc('rangelab_save_daily_handle', { expected_account: accountId, next_handle: handle }));
+    },
   };
 }

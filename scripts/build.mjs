@@ -16,6 +16,7 @@ const files = [
   'training.css',
   'app-shell.css',
   'polish.css',
+  'daily.css',
   'src',
   'data',
   'LICENSE',
