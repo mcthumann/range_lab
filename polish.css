@@ -2766,3 +2766,35 @@ html, body {
   #app .pq-immediate-feedback .pq-pair-item:only-child .pq-grid { width: 320px; }
   #app .pq-immediate-feedback .pq-pair-item.is-wrong .pq-grid { width: 150px; }
 }
+
+/* RangeLab accounts: one username and password per player. */
+.account-strip .account-label { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.account-strip.account-signed-in strong { font-size: 16px; }
+.account-signed-out { flex-direction: column; align-items: stretch; gap: 12px; max-width: 460px; }
+.account-intro { display: grid; gap: 4px; }
+.account-intro strong { font-size: 16px; }
+.account-tabs { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-base); width: fit-content; }
+.account-tab { min-height: 34px; padding: 4px 14px; border: 0; border-radius: 999px; background: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.account-tab.active { background: var(--bg-raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.account-form { display: grid; gap: 6px; width: 100%; }
+.account-form label { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.account-form input {
+  min-width: 0; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+  background: var(--bg-base); color: var(--text); font: inherit; font-size: 16px;
+}
+.account-form .button { min-height: 44px; margin-top: 8px; }
+.account-hint { font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.account-notice.is-error { color: #ff9b9b; }
+.account-password-form { max-width: 360px; }
+.account-dialog { width: min(480px, calc(100vw - 24px)); }
+.account-dialog-content .account-strip { border: 0; background: none; padding: 4px 0 8px; max-width: none; }
+.nav-account.is-signed-in { color: var(--accent-bright); }
+.nav-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+@media (max-width: 1040px) {
+  .sidebar .sidebar-bottom .nav-account span { display: none; }
+}
+@media (max-width: 760px) {
+  #app .app-shell:has(.training-grid) > .sidebar .sidebar-bottom .nav-account { display: none !important; }
+  .sidebar .sidebar-bottom .nav-account { width: 36px; height: 36px; padding: 0; justify-content: center; }
+}

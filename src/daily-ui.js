@@ -93,7 +93,7 @@ function leaderboardHtml({ leaderboard, account, isToday, myScore, handleDraft, 
   const canSignIn = Boolean(account?.provider && account.provider !== 'guest' && (account.email || account.google));
   if (!signedIn) {
     return canSignIn
-      ? '<p class="daily-board-note">Sign in to rank against other players. <button type="button" class="btn btn-primary" data-mode="profile">Sign in</button></p>'
+      ? '<p class="daily-board-note">Create a free RangeLab account to rank against other players. <button type="button" class="btn btn-primary" data-command="account-open" data-auth-mode="signup">Create account</button> <button type="button" class="btn btn-ghost" data-command="account-open" data-auth-mode="signin">Sign in</button></p>'
       : '<p class="daily-board-note">The player leaderboard needs an account, and sign-in isn’t available on this copy of RangeLab.</p>';
   }
   if (leaderboard?.status === 'loading') return '<p class="daily-board-note" role="status">Loading the leaderboard…</p>';

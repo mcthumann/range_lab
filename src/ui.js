@@ -108,7 +108,16 @@ function playingCard(card, field, large = false) {
   return `<button class="playing-card ${large ? 'card-large' : ''} ${'hd'.includes(card[1]) ? 'card-red' : 'card-black'}" data-card-edit="${safe(field)}" aria-label="Edit ${safe(rank + suit)}"><span>${safe(rank)}</span><span class="suit">${suit}</span></button>`;
 }
 
-export function sidebar(mode, players = 9) {
+function accountLinkButton(account) {
+  if (!account || account.provider !== 'supabase' || account.status === 'unavailable') return '';
+  if (account.status === 'loading') return '';
+  const name = account.user?.name;
+  return name
+    ? `<button class="nav-link nav-account is-signed-in" data-command="account-open" aria-label="Your account: ${safe(name)}" title="Signed in as ${safe(name)}">${icon('user', 17)}<span class="nav-account-name">${safe(name)}</span></button>`
+    : `<button class="nav-link nav-account" data-command="account-open" data-auth-mode="signin" aria-label="Sign in or create an account">${icon('user', 17)}<span>Sign in</span></button>`;
+}
+
+export function sidebar(mode, players = 9, account = null) {
   const roomLink = key => `<button class="nav-link ${mode === key ? 'selected' : ''}" data-mode="${key}" aria-label="${roomData[key].nav}" ${mode === key ? 'aria-current="page"' : ''}>${icon(roomData[key].icon, 17)}<span>${roomData[key].nav}</span>${roomData[key].short ? `<span class="nav-short" aria-hidden="true">${roomData[key].short}</span>` : ''}</button>`;
   return `<aside class="sidebar">
     <div class="sidebar-top">
@@ -119,6 +128,7 @@ export function sidebar(mode, players = 9) {
       </nav>
     </div>
     <div class="sidebar-bottom">
+      ${accountLinkButton(account)}
       <button class="nav-link nav-settings" data-command="settings" aria-label="Settings">${icon('settings', 17)}<span>Settings</span></button>
     </div>
   </aside>`;

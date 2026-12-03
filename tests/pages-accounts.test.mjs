@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pagesAccountConfig } from '../scripts/pages-accounts.mjs';
-import { createSupabaseAccountClient } from '../src/supabase-account.js';
+import { accountErrorMessage, createSupabaseAccountClient, loginEmailFor } from '../src/supabase-account.js';
 import { renderAccountPanel } from '../src/onboarding.js';
 
 const url = 'https://rangelab-example.supabase.co';
@@ -18,13 +18,19 @@ test('Pages builds as a standalone guest site and only embeds publishable Supaba
   assert.throws(() => pagesAccountConfig({ ...env, RANGELAB_EMAIL_SIGN_IN: 'false' }), /sign-in method/);
 });
 
-test('standalone sign-in uses the Pages project path for email and Google callbacks', async () => {
+test('accounts are a username and password, mapped to an address that never receives mail', async () => {
+  assert.equal(loginEmailFor('RiverShark'), 'rivershark@players.rangelab.invalid');
+  assert.equal(loginEmailFor(' Reader@Example.com '), 'reader@example.com');
   const calls = [];
-  const db = { auth: {
-    getSession: async () => ({ data: { session: null } }),
-    signInWithOtp: async (options) => { calls.push(['email', options]); return {}; },
-    signInWithOAuth: async (options) => { calls.push(['google', options]); return {}; },
-  } };
+  const db = {
+    auth: {
+      getSession: async () => ({ data: { session: null } }),
+      signUp: async (options) => { calls.push(['signup', options]); return { data: { user: { id: 'u1', identities: [{}] }, session: {} } }; },
+      signInWithPassword: async (options) => { calls.push(['signin', options]); return { data: {} }; },
+      signInWithOAuth: async (options) => { calls.push(['google', options]); return {}; },
+    },
+    rpc: async (method, body) => { calls.push([method, body]); return { data: body.next_handle }; },
+  };
   const config = pagesAccountConfig({ ...env, RANGELAB_GOOGLE_SIGN_IN: 'true' });
   const client = createSupabaseAccountClient(config, async () => (project, publishableKey, options) => {
     assert.equal(project, url);
@@ -34,12 +40,22 @@ test('standalone sign-in uses the Pages project path for email and Google callba
   });
   const origin = 'https://mcthumann.github.io/range_lab/';
   assert.deepEqual(await client.getAccount(), { user: null, preferences: {} });
-  await client.signInEmail('reader@example.com', `${origin}?room=hand`);
+  await client.signUp('RiverShark', 'long-enough');
+  await client.signInPassword('rivershark', 'long-enough');
   await client.signInGoogle(`${origin}index.html?room=preflop`);
+  await assert.rejects(client.signUp('no', 'long-enough'), /3–20 letters/);
   assert.deepEqual(calls, [
-    ['email', { email: 'reader@example.com', options: { emailRedirectTo: `${origin}?room=profile` } }],
+    ['signup', { email: 'rivershark@players.rangelab.invalid', password: 'long-enough', options: { data: { username: 'RiverShark' } } }],
+    ['rangelab_save_daily_handle', { expected_account: 'u1', next_handle: 'RiverShark' }],
+    ['signin', { email: 'rivershark@players.rangelab.invalid', password: 'long-enough' }],
     ['google', { provider: 'google', options: { redirectTo: `${origin}?room=profile` } }],
   ]);
+});
+
+test('account errors read as plain advice', () => {
+  assert.match(accountErrorMessage({ code: 'user_already_exists', message: 'User already registered' }, 'signup'), /username is taken/);
+  assert.match(accountErrorMessage({ code: 'invalid_credentials', message: 'Invalid login credentials' }), /don’t match/);
+  assert.match(accountErrorMessage({ message: 'Password should be at least 8 characters' }, 'signup'), /8 characters/);
 });
 
 test('an old tab cannot send another account its pending preference updates', async () => {
@@ -68,12 +84,18 @@ test('an old tab cannot send another account its pending preference updates', as
   await assert.rejects(client.savePreferences({ skillLevel: 'regular' }), /active account changed/);
 });
 
-test('public sign-in offers only the enabled methods', () => {
-  const base = { status: 'ready', user: null, provider: 'supabase', authOpen: true };
-  const email = renderAccountPanel({ account: { ...base, email: true } });
-  assert.match(email, /Send sign-in link/);
-  assert.doesNotMatch(email, /Continue with Google|ChatGPT/);
-  const google = renderAccountPanel({ account: { ...base, google: true } });
-  assert.match(google, /Continue with Google/);
-  assert.doesNotMatch(google, /Send sign-in link|ChatGPT/);
+test('signed-out players see create-account and sign-in forms, signed-in players see their name', () => {
+  const base = { status: 'ready', user: null, provider: 'supabase', email: true };
+  const signup = renderAccountPanel({ account: base });
+  assert.match(signup, /Create your RangeLab account/);
+  assert.match(signup, /autocomplete="new-password"/);
+  assert.doesNotMatch(signup, /Continue with Google|ChatGPT|sign-in link/);
+  const signin = renderAccountPanel({ account: { ...base, authMode: 'signin', google: true } });
+  assert.match(signin, /Username or email/);
+  assert.match(signin, /autocomplete="current-password"/);
+  assert.match(signin, /Continue with Google/);
+  const signedIn = renderAccountPanel({ account: { ...base, user: { id: 'u1', name: 'RiverShark', username: 'RiverShark' } } });
+  assert.match(signedIn, /RiverShark/);
+  assert.match(signedIn, /Change password/);
+  assert.match(signedIn, /Sign out/);
 });

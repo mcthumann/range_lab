@@ -54,35 +54,56 @@ export function renderPasteHistory({ importing = false, pasteText = '' } = {}) {
   </details>`;
 }
 
-export function renderAccountPanel({ account, preferencesPending = false } = {}) {
+export function renderAccountPanel({ account, preferencesPending = false, idPrefix = '' } = {}) {
   if (!account) return '';
-  const { user, status, provider, authOpen, authBusy, authNotice } = account;
+  const { user, status, provider, authBusy, authNotice } = account;
   if (status === 'loading') return '<p class="account-note" role="status">Loading your profile…</p>';
   if (status === 'unavailable' || account.provider === 'guest') return '<p class="account-note">Guest mode · settings and hands stay on this browser</p>';
-  if (!user && provider === 'supabase') return `<div class="account-strip">
-    <span>Sign in to sync your settings across devices. Hand histories always stay on this device.</span>
-    <button type="button" class="button button-muted" data-command="account-signin" aria-expanded="${Boolean(authOpen)}">${authOpen ? 'Close' : 'Sign in'}</button>
-    ${authOpen ? `<div class="account-signin-options">
-      ${account.google ? `<button type="button" class="button button-muted" data-command="account-google" ${authBusy ? 'disabled' : ''}>Continue with Google</button>` : ''}
-      ${account.email ? `<form class="account-signin-form" data-account-email>
-        <label class="sr-only" for="account-email">Email address</label>
-        <input id="account-email" name="email" type="email" autocomplete="email" required value="${safe(account.emailAddress)}" placeholder="Email address" ${authBusy ? 'disabled' : ''}>
-        <button type="submit" class="button button-primary" ${authBusy ? 'disabled' : ''}>Send sign-in link</button>
-      </form>` : ''}
-      ${authNotice ? `<p class="account-note" role="${authNotice.error ? 'alert' : 'status'}">${safe(authNotice.text)}</p>` : ''}
-    </div>` : ''}
-  </div>`;
+  if (!user && provider === 'supabase') return renderAccountForms(account, idPrefix);
   if (!user) return `<div class="account-strip"><span>Sign in to sync your settings across devices. Hand histories always stay on this device.</span><a class="button button-muted" href="${accountLink('signin')}" target="_top">Sign in with ChatGPT</a></div>`;
-  return `<div class="account-strip">
+  const supabase = provider === 'supabase';
+  return `<div class="account-strip account-signed-in">
     <div>
+      <span class="account-label">${supabase ? 'Your RangeLab account' : 'Your account'}</span>
       <strong>${safe(user.name || 'Your account')}</strong>
-      <p class="account-note" role="status">${preferencesPending ? 'Some setup choices still need to be saved.' : `${provider === 'supabase' ? 'Signed in' : 'Signed in with ChatGPT'} · hand histories stay on this device`}</p>
-      ${authNotice?.error ? `<p class="account-note" role="alert">${safe(authNotice.text)}</p>` : ''}
+      <p class="account-note" role="status">${preferencesPending ? 'Some setup choices still need to be saved.' : `${supabase ? 'Signed in' : 'Signed in with ChatGPT'} · settings and Daily scores are saved to this account · hand histories stay on this device`}</p>
+      ${authNotice ? `<p class="account-note" role="${authNotice.error ? 'alert' : 'status'}">${safe(authNotice.text)}</p>` : ''}
     </div>
     <div class="setup-actions">
       ${preferencesPending ? '<button type="button" class="button button-muted" data-command="retry-account-save">Retry saving</button>' : ''}
-      ${provider === 'supabase' ? `<button type="button" class="button button-ghost" data-command="account-signout" ${authBusy ? 'disabled' : ''}>Sign out</button>` : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
+      ${supabase ? `<button type="button" class="button button-ghost" data-command="account-password-toggle" aria-expanded="${Boolean(account.passwordOpen)}">${user.username ? 'Change password' : 'Set a password'}</button>` : ''}
+      ${supabase ? `<button type="button" class="button button-ghost" data-command="account-signout" ${authBusy ? 'disabled' : ''}>Sign out</button>` : `<a class="button button-ghost" href="${accountLink('signout')}" target="_top">Sign out</a>`}
     </div>
+    ${supabase && account.passwordOpen ? `<form class="account-form account-password-form" data-account-form="password">
+      <label for="${idPrefix}new-password">New password</label>
+      <input id="${idPrefix}new-password" name="password" type="password" autocomplete="new-password" minlength="8" required ${authBusy ? 'disabled' : ''}>
+      <button type="submit" class="button button-primary" ${authBusy ? 'disabled' : ''}>Save password</button>
+    </form>` : ''}
+  </div>`;
+}
+
+function renderAccountForms(account, idPrefix) {
+  const { authBusy, authNotice } = account;
+  const signup = account.authMode !== 'signin';
+  const tab = (mode, label) => `<button type="button" role="tab" class="account-tab ${account.authMode === mode || (mode === 'signup' && signup && account.authMode !== 'signin') ? 'active' : ''}" data-command="account-mode" data-auth-mode="${mode}" aria-selected="${mode === 'signup' ? signup : !signup}">${label}</button>`;
+  return `<div class="account-strip account-signed-out">
+    <div class="account-intro">
+      <strong>${signup ? 'Create your RangeLab account' : 'Sign in to RangeLab'}</strong>
+      <span class="account-note">One username and password keeps your settings and Daily leaderboard scores on any device. Hand histories always stay on this device.</span>
+    </div>
+    <div class="account-tabs" role="tablist" aria-label="Account">${tab('signup', 'Create account')}${tab('signin', 'Sign in')}</div>
+    <form class="account-form" data-account-form="${signup ? 'signup' : 'signin'}">
+      <label for="${idPrefix}account-login">${signup ? 'Username' : 'Username or email'}</label>
+      <input id="${idPrefix}account-login" name="login" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required
+        ${signup ? 'minlength="3" maxlength="20" pattern="[A-Za-z0-9_\\-]{3,20}" title="3–20 letters, numbers, hyphens or underscores"' : ''}
+        value="${safe(account.login || '')}" ${authBusy ? 'disabled' : ''}>
+      <label for="${idPrefix}account-password">Password</label>
+      <input id="${idPrefix}account-password" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" ${signup ? 'minlength="8"' : ''} required ${authBusy ? 'disabled' : ''}>
+      ${signup ? '<span class="account-hint">3–20 letters, numbers, hyphens or underscores. Your username is also your name on the Daily leaderboard. Password: at least 8 characters.</span>' : ''}
+      <button type="submit" class="button button-primary" ${authBusy ? 'disabled' : ''}>${authBusy ? 'One moment…' : signup ? 'Create account' : 'Sign in'}</button>
+    </form>
+    ${account.google ? `<button type="button" class="button button-muted" data-command="account-google" ${authBusy ? 'disabled' : ''}>Continue with Google</button>` : ''}
+    ${authNotice ? `<p class="account-note account-notice${authNotice.error ? ' is-error' : ''}" role="${authNotice.error ? 'alert' : 'status'}">${safe(authNotice.text)}</p>` : ''}
   </div>`;
 }
 

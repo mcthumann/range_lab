@@ -71,7 +71,8 @@ import { isSampleHand, nextProfileDrill, profileDrillSpot } from './profile-prac
 import { buildProfileSummary, generateProfileSummary, onDeviceAiAvailability } from './profile-summary.js';
 import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
-import { renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
+import { renderAccountPanel, renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
+import { accountErrorMessage } from './supabase-account.js';
 import {
   DAILY_COUNT, DAILY_EPOCH, dailySetForDate, formatDailyShareText,
   isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
@@ -222,8 +223,8 @@ const S = {
   account: {
     provider: accountClient.provider, email: accountClient.email, google: accountClient.google,
     status: 'loading', user: null,
-    authOpen: false,
-    authBusy: false, authNotice: null, emailAddress: '',
+    authMode: 'signup', login: '', passwordOpen: false, dialogOpen: false,
+    authBusy: false, authNotice: null,
   },
   preferences: readStoredJson(STORAGE_ONBOARDING_KEY, {}),
   onboardingStage: null,
@@ -274,12 +275,12 @@ function refreshProfile() {
   if (S.mode === 'profile') render({ animate: false });
 }
 
-async function standaloneAuth(action) {
+async function standaloneAuth(action, fields = {}) {
   const { account } = S;
   if (account.provider !== 'supabase' || account.authBusy) return;
   account.authBusy = true;
   account.authNotice = null;
-  refreshProfile();
+  refreshAccountViews();
   try {
     if (action === 'signout') {
       await accountClient.signOut();
@@ -290,14 +291,37 @@ async function standaloneAuth(action) {
       await accountClient.signInGoogle(window.location.href);
       return;
     }
-    await accountClient.signInEmail(account.emailAddress, window.location.href);
-    account.authNotice = { text: 'Check your email. Open the link in this browser to finish signing in.' };
-  } catch {
-    account.authNotice = { error: true, text: action === 'signout' ? 'Could not sign out. Try again.' : 'Sign-in could not start. Try again.' };
+    if (action === 'password') {
+      await accountClient.changePassword(fields.password);
+      account.passwordOpen = false;
+      account.authNotice = { text: 'Password saved. Use it with your username or email to sign in.' };
+      return;
+    }
+    if (action === 'signup') await accountClient.signUp(fields.login, fields.password);
+    else await accountClient.signInPassword(fields.login, fields.password);
+    // Reload so every room picks up this account's saved settings and scores.
+    window.location.reload();
+  } catch (error) {
+    account.authNotice = { error: true, text: action === 'signout' ? 'Could not sign out. Try again.'
+      : action === 'google' ? 'Sign-in could not start. Try again.'
+      : error?.message?.startsWith('Use 3') ? error.message : accountErrorMessage(error, action) };
   } finally {
     account.authBusy = false;
-    refreshProfile();
+    refreshAccountViews();
   }
+}
+
+function refreshAccountViews() {
+  if (S.mode === 'profile' || S.account.dialogOpen) render({ animate: false });
+}
+
+function openAccount(mode) {
+  if (S.account.provider !== 'supabase') return setRoom('profile');
+  S.account.dialogOpen = true;
+  if (mode) S.account.authMode = mode;
+  S.account.authNotice = null;
+  render({ animate: false });
+  document.querySelector('#account-dialog input:not([disabled])')?.focus();
 }
 
 async function syncPreferences() {
@@ -337,8 +361,8 @@ async function initializeAccount(room) {
     S.account.user = user;
     S.account.status = 'ready';
     if (authReturn && !user) {
-      S.account.authOpen = true;
-      S.account.authNotice = { error: true, text: 'Your sign-in link could not be used. Try signing in again.' };
+      S.account.authMode = 'signin';
+      S.account.authNotice = { error: true, text: 'That sign-in link could not be used. Sign in with your username or email and password.' };
     }
     if (user) {
       S.preferences = preferences ?? {};
@@ -2730,6 +2754,19 @@ function workspace() {
     ${analysisModal(revealed)}`;
 }
 
+function accountDialog() {
+  const signedIn = Boolean(S.account.user);
+  return `<dialog class="explorer-dialog account-dialog" id="account-dialog" aria-labelledby="account-dialog-title">
+    <header class="explorer-dialog-header">
+      <h2 id="account-dialog-title">${signedIn ? 'Your account' : 'RangeLab account'}</h2>
+      <button class="explorer-close" type="button" data-command="close-account" aria-label="Close account">×</button>
+    </header>
+    <div class="explorer-dialog-content account-dialog-content">
+      ${renderAccountPanel({ account: S.account, idPrefix: 'dialog-' })}
+    </div>
+  </dialog>`;
+}
+
 function settingsDialog() {
   const build = document.querySelector('meta[name="rangelab-build"]')?.content;
   const seatPositions = positionsFor(S.players);
@@ -2797,14 +2834,19 @@ function render({ animate = true } = {}) {
   const editorScroll = el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTop;
   const analysisScroll = el.querySelector('.analysis-modal-grid')?.scrollTop;
   el.innerHTML = `<div class="app-shell${S.fourColorDeck ? ' four-color-deck' : ''}">
-    ${sidebar(S.mode, S.players)}
+    ${sidebar(S.mode, S.players, S.account)}
     <div class="app-main">
       <main id="workspace" class="workspace" tabindex="-1">${workspace()}</main>
     </div>
   </div>
-  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}`;
+  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}${S.account.dialogOpen ? accountDialog() : ''}`;
   window.scrollTo(0, y);
   if (S.settingsOpen) el.querySelector('#settings-dialog')?.showModal();
+  if (S.account.dialogOpen) {
+    const dialog = el.querySelector('#account-dialog');
+    dialog?.showModal();
+    dialog?.addEventListener('close', () => { S.account.dialogOpen = false; });
+  }
   if (S.leaksOpen) el.querySelector('#leaks-dialog')?.showModal();
   el.querySelector('#leaks-dialog')?.addEventListener('close', () => { S.leaksOpen = false; });
   for (const group of closedGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.removeAttribute('open');
@@ -3153,9 +3195,24 @@ function onClick(event) {
       if (S.basicsCourse.phase === 'complete' && !S.preferences.basicsCompleted) setPreferences({ basicsCompleted: true });
       return renderSetup(cmd === 'basics-answer' ? '[data-command="basics-next"]' : '#basics-course-title');
     }
-    case 'account-signin':
-      S.account.authOpen = !S.account.authOpen;
-      return renderSetup(S.account.authOpen ? '#account-email, [data-command="account-google"]' : '[data-command="account-signin"]');
+    case 'account-open': return openAccount(el('[data-command]').dataset.authMode);
+    case 'close-account': S.account.dialogOpen = false; document.getElementById('account-dialog')?.close(); break;
+    case 'account-mode': {
+      const mode = el('[data-command]').dataset.authMode === 'signin' ? 'signin' : 'signup';
+      const login = root()?.querySelector('[data-account-form] input[name="login"]')?.value;
+      if (login !== undefined) S.account.login = login;
+      S.account.authMode = mode;
+      S.account.authNotice = null;
+      render({ animate: false });
+      (S.account.dialogOpen ? document.querySelector('#account-dialog') : root())?.querySelector('input[name="login"]')?.focus();
+      return;
+    }
+    case 'account-password-toggle':
+      S.account.passwordOpen = !S.account.passwordOpen;
+      S.account.authNotice = null;
+      render({ animate: false });
+      if (S.account.passwordOpen) (S.account.dialogOpen ? document.querySelector('#account-dialog') : root())?.querySelector('input[name="password"]')?.focus();
+      return;
     case 'account-google': return standaloneAuth('google');
     case 'account-signout': return standaloneAuth('signout');
     case 'retry-account-save': return syncPreferences().then(refreshProfile);
@@ -3683,10 +3740,13 @@ function init() {
       if (S.pasteText) void uploadHandHistory(() => [{ name: 'Pasted hand history', text: S.pasteText, pasted: true }]);
       return;
     }
-    if (event.target.matches('[data-account-email]')) {
+    if (event.target.matches('[data-account-form]')) {
       event.preventDefault();
-      S.account.emailAddress = String(new FormData(event.target).get('email') || '').trim();
-      if (S.account.emailAddress) void standaloneAuth('email');
+      const form = new FormData(event.target);
+      const login = String(form.get('login') || '').trim();
+      const password = String(form.get('password') || '');
+      if (login) S.account.login = login;
+      void standaloneAuth(event.target.dataset.accountForm, { login, password });
       return;
     }
     if (event.target.matches('[data-daily-handle-form]')) {
