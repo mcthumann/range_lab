@@ -73,11 +73,11 @@ import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
 import { renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
 import {
-  DAILY_COUNT, DAILY_EPOCH, computeDailyStreaks, dailySetForDate, formatDailyShareText,
+  DAILY_COUNT, DAILY_EPOCH, dailySetForDate, formatDailyShareText,
   isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
 } from './daily-puzzles.js';
 import {
-  renderDailyHeader, renderDailyPromptStrip, renderDailyReviewBanner, renderDailyScorecard,
+  renderDailyHeader, renderDailyReviewBanner, renderDailyScorecard,
 } from './daily-ui.js';
 
 const STORAGE_KEY = 'rangelab.settings.v2';
@@ -1124,9 +1124,9 @@ function bindPeek(container) {
 // behind the History handle (hover, or tap on phones).
 const HISTORY_QUESTIONS = new Set(['rangeQuestions', 'perceivedQuestions']);
 
-function historyPeek(content, { label = 'History' } = {}) {
+function historyPeek(content, { label = 'History', title = '' } = {}) {
   if (!content) return '';
-  const legend = `<div class="history-pop-head">
+  const legend = title ? `<div class="history-pop-head"><strong>${safe(title)}</strong></div>` : `<div class="history-pop-head">
     <strong>Hand History</strong>
     <span class="history-pop-legend" aria-hidden="true">
       <span class="is-bet">↑ Bet / Raise</span>
@@ -1528,13 +1528,6 @@ function saveDailyRuns() {
   writeStoredJson(STORAGE_DAILY_RUNS_KEY, S.daily.runs);
 }
 
-function dailyRecentRuns() {
-  return Object.values(S.daily.runs)
-    .filter((r) => r && isValidDateString(r.date) && r.completed)
-    .map((r) => ({ ...r, summary: summarizeDailyRun(r.entries) }))
-    .sort((a, b) => b.date.localeCompare(a.date));
-}
-
 function prewarmDailySolves(set) {
   loadGtopenPreflop(100).catch(() => {});
   loadFlopPack().catch(() => {});
@@ -1802,17 +1795,13 @@ async function copyDailyShare() {
   if (!set) return;
   const run = dailyRunFor(set.date);
   const summary = summarizeDailyRun(run.entries);
-  const streaks = computeDailyStreaks(S.daily.runs, utcDateString());
   const lb = S.daily.leaderboard;
-  const percentile = lb?.status === 'ready' && lb.myRank && lb.totalPlayers > 1
-    ? ((lb.totalPlayers - lb.myRank) / (lb.totalPlayers - 1)) * 100
-    : null;
+  const ranked = lb?.status === 'ready' && lb.date === set.date && lb.myRank;
   const text = formatDailyShareText({
-    date: set.date,
     number: set.number,
     summary,
-    streak: streaks.current,
-    percentile,
+    rank: ranked ? lb.myRank : null,
+    players: ranked ? lb.totalPlayers : null,
   });
   try {
     if (navigator.clipboard?.writeText) {
@@ -2196,7 +2185,7 @@ function decisionBar() {
     if (!isDailyUnanswered()) {
       const nextIdx = run ? run.entries.findIndex((e, i) => !e && i > S.daily.index) : -1;
       const anyUnanswered = nextIdx !== -1 ? nextIdx : (run ? run.entries.findIndex((e) => !e) : -1);
-      const nextLabel = anyUnanswered !== -1 ? `Next puzzle (${anyUnanswered + 1}/${DAILY_COUNT}) →` : 'See Daily Scorecard →';
+      const nextLabel = anyUnanswered !== -1 ? 'Next puzzle →' : 'See results →';
       return `<div class="decision-bar">
         ${reopenAnalysisBtn}
         <button type="button" class="btn btn-primary" data-command="daily-next-puzzle">${nextLabel}</button>
@@ -2514,14 +2503,11 @@ function tablePanelHtml() {
     : S.practice?.mode === 'mix'
       ? 'Your turn'
       : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : tickerText(S.ticker);
-  const trail = S.whatIf || S.practice || S.mode === 'daily' ? '' : actionTrailHtml();
   const dailyPuzzle = S.mode === 'daily' && S.daily.set ? S.daily.set.puzzles[S.daily.index] : null;
-  const dailySolveReady = dailyPuzzle ? !SOLVERS.canPrepare(dailyPuzzle.spot) : true;
-  const dailyPrompt = dailyPuzzle ? renderDailyPromptStrip({ puzzle: dailyPuzzle, index: S.daily.index, solveReady: dailySolveReady }) : '';
+  const trail = dailyPuzzle ? `<p class="daily-brief">${safe(dailyPuzzle.brief)}</p>` : S.whatIf || S.practice ? '' : actionTrailHtml();
   return `<section class="panel table-shell ${questions ? 'has-preact-modal' : ''}" aria-label="${players}-handed table">
-    ${dailyPrompt}
     <div id="table-host">${tableMarkup()}${questions ? `<div class="preact-modal-backdrop">${questions}</div>` : ''}${raisePopup()}</div>
-    <div class="table-status">${historyPeek(trail)}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
+    <div class="table-status">${historyPeek(trail, dailyPuzzle ? { title: `Puzzle ${S.daily.index + 1} of ${DAILY_COUNT}` } : undefined)}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
     ${decisionBar()}
     ${S.mode === 'daily' ? '' : sessionStats()}
   </section>`;
@@ -2572,7 +2558,7 @@ function analysisModal(revealed) {
     const run = S.daily.set ? dailyRunFor(S.daily.date) : null;
     const nextIdx = run ? run.entries.findIndex((e, i) => !e && i > S.daily.index) : -1;
     const anyUnanswered = nextIdx !== -1 ? nextIdx : (run ? run.entries.findIndex((e) => !e) : -1);
-    const label = anyUnanswered !== -1 ? `Next puzzle (${anyUnanswered + 1}/${DAILY_COUNT}) →` : 'See Daily Scorecard →';
+    const label = anyUnanswered !== -1 ? 'Next puzzle →' : 'See results →';
     primaryAction = `<button type="button" class="btn btn-primary" data-command="daily-next-puzzle">${label}</button>`;
   } else {
     primaryAction = canContinue
@@ -2587,13 +2573,13 @@ function analysisModal(revealed) {
     <div class="analysis-modal">
       <header class="analysis-modal-head">
         <div class="analysis-modal-title">
-          <strong>${isDaily ? `Daily #${S.daily.set?.number ?? 1} · Puzzle ${(S.daily.liveFeedback?.index ?? S.daily.index) + 1}` : 'Hand Analysis'}</strong>
+          <strong>${isDaily ? `Puzzle ${(S.daily.liveFeedback?.index ?? S.daily.index) + 1} of ${DAILY_COUNT}` : 'Hand Analysis'}</strong>
+          ${dailyBanner}
           ${solverConfidenceBadge(result, { includeSizing })}
         </div>
         ${isDaily ? '' : scenarioButton({ editorOpen: S.editorOpen })}
         ${solveNotice(spot)}
       </header>
-      ${dailyBanner}
       ${(() => {
         // The verdict carries the frequencies and EV. Preview and unsupported decisions use the standalone chart.
         const explain = explanationHtml(result);
@@ -2626,14 +2612,12 @@ function workspace() {
     const set = S.daily.set ?? dailySetForDate(S.daily.date);
     S.daily.set = set;
     const run = dailyRunFor(set.date);
-    const streaks = computeDailyStreaks(S.daily.runs, today);
     const header = renderDailyHeader({
       dailySet: set,
       today,
       run,
       activeIndex: S.daily.index,
       view: S.daily.view,
-      streaks,
       soundToggleHtml: soundToggle(),
     });
     if (S.daily.view === 'summary') {
@@ -2643,19 +2627,17 @@ function workspace() {
         today,
         run,
         summary,
-        streaks,
         shareCopied: S.daily.shareCopied,
         leaderboard: S.daily.leaderboard?.date === set.date ? S.daily.leaderboard : null,
         account: S.account,
         handleDraft: S.daily.handleDraft,
         handleSaving: S.daily.handleSaving,
         handleNotice: S.daily.handleNotice,
-        recentRuns: dailyRecentRuns(),
       })}`;
     }
     const revealed = revealedStrategy();
     return `${header}
-      <div class="training-grid is-solo daily-play-grid">
+      <div class="training-grid is-solo">
         <div class="training-primary">${tablePanelHtml()}</div>
       </div>
       ${analysisModal(revealed)}`;

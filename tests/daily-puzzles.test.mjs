@@ -14,7 +14,6 @@ import {
   MAX_DAILY_POINTS,
   MAX_PUZZLE_POINTS,
   buildDailySpot,
-  computeDailyStreaks,
   dailyNumberForDate,
   dailySetForDate,
   formatDailyShareText,
@@ -24,7 +23,6 @@ import {
 } from '../src/daily-puzzles.js';
 import {
   renderDailyHeader,
-  renderDailyPromptStrip,
   renderDailyReviewBanner,
   renderDailyScorecard,
 } from '../src/daily-ui.js';
@@ -173,16 +171,7 @@ test('WASM-verified river bet-sizing puzzle awards Bullseye for optimal size and
   assert.ok(overScore.points < optScore.points - 30, `expected strong penalty for over-sizing: ${overScore.points} vs ${optScore.points}`);
 });
 
-test('streaks, summaries, spoiler-free share card, and UI renderers work cleanly', () => {
-  const runs = {
-    '2026-12-01': { date: '2026-12-01', completed: true, ranked: true },
-    '2026-12-02': { date: '2026-12-02', completed: true, ranked: true },
-    '2026-12-03': { date: '2026-12-03', completed: true, ranked: true },
-    '2026-11-28': { date: '2026-11-28', completed: true, ranked: false },
-  };
-  const streaks = computeDailyStreaks(runs, '2026-12-03');
-  assert.deepEqual(streaks, { current: 3, best: 3, totalCompleted: 3 });
-
+test('summaries, spoiler-free share text, and UI renderers work cleanly', () => {
   const set = dailySetForDate('2026-12-03');
   const entries = set.puzzles.map((p, i) => ({
     puzzleId: p.id,
@@ -199,18 +188,31 @@ test('streaks, summaries, spoiler-free share card, and UI renderers work cleanly
   assert.equal(summary.totalPoints, MAX_DAILY_POINTS);
   assert.equal(summary.sizingBest, 1);
 
-  const share = formatDailyShareText({ date: set.date, number: set.number, summary, streak: 3 });
+  const share = formatDailyShareText({ number: set.number, summary, rank: 2, players: 9 });
   assert.match(share, /RangeLab Daily #3/);
-  assert.match(share, /1000\/1000/);
-  assert.match(share, /Sizing: 1\/1 on target/);
-  assert.match(share, /3-day streak/);
+  assert.match(share, /1000\/1000 · #2 of 9/);
   assert.doesNotMatch(share, /Qd7s2c|AsQh|Ah5h/);
 
-  const headerHtml = renderDailyHeader({ dailySet: set, today: '2026-12-03', run: { entries }, activeIndex: 0, view: 'play', streaks });
-  const promptHtml = renderDailyPromptStrip({ puzzle: set.puzzles[0], index: 0, solveReady: true });
+  const headerHtml = renderDailyHeader({ dailySet: set, today: '2026-12-03', run: { entries }, activeIndex: 0, view: 'play' });
   const reviewHtml = renderDailyReviewBanner({ puzzle: set.puzzles[0], index: 0, entry: entries[0] });
-  const cardHtml = renderDailyScorecard({ dailySet: set, today: '2026-12-03', run: { entries, elapsedMs: 95000, completed: true }, summary, streaks });
-  for (const html of [headerHtml, promptHtml, reviewHtml, cardHtml]) {
+  const run = { entries, elapsedMs: 95000, completed: true };
+  const cardHtml = renderDailyScorecard({ dailySet: set, today: '2026-12-03', run, summary });
+  const me = { id: 'me' };
+  const boardHtml = renderDailyScorecard({
+    dailySet: set, today: '2026-12-03', run, summary,
+    account: { user: me, provider: 'supabase', email: true },
+    leaderboard: { status: 'ready', totalPlayers: 30, myRank: 27, handle: 'Hero', rows: [
+      { account_id: 'a', handle: 'RiverShark', total_points: 990, rank: 1 },
+      { account_id: 'b', handle: 'Nit', total_points: 870, rank: 2 },
+    ] },
+    handleDraft: 'Hero',
+  });
+  // The leaderboard leads the results page, and a player outside the top rows still sees their own place.
+  assert.ok(boardHtml.indexOf('daily-lb-list') < boardHtml.indexOf('daily-rows'));
+  assert.match(boardHtml, /#27<\/strong> of 30/);
+  assert.match(boardHtml, /is-me is-detached/);
+  assert.match(cardHtml, /Sign in|sign-in/);
+  for (const html of [headerHtml, reviewHtml, cardHtml, boardHtml]) {
     assert.ok(html.length > 50);
     assert.doesNotMatch(html, /\bNaN\b|\bundefined\b/);
   }

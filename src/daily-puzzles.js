@@ -1,7 +1,7 @@
 /**
  * @module daily-puzzles
  * Deterministic Daily Poker Puzzle Competition ("The Daily 5") with EV-loss and exact bet-sizing
- * scoring, daily streak tracking, archive date helpers, and spoiler-free share cards.
+ * scoring, archive date helpers, and spoiler-free share text.
  *
  * Every UTC date (`YYYY-MM-DD`) produces the exact same 5 solver-verified spots worldwide across
  * five distinct strategic pillars:
@@ -22,8 +22,8 @@ export const DAILY_SLOTS = [
   { id: 'preflop', label: 'Preflop', badge: 'Preflop Sizing', difficulty: 'Standard' },
   { id: 'flop', label: 'Flop', badge: 'Flop C-Bet Sizing', difficulty: 'Standard' },
   { id: 'turn', label: 'Turn', badge: 'Turn Pressure', difficulty: 'Hard' },
-  { id: 'river-sizing', label: 'River Sizing', badge: 'Bet Sizing Lab', difficulty: 'Hard' },
-  { id: 'river-boss', label: 'Boss Spot', badge: 'Boss River', difficulty: 'Boss' },
+  { id: 'river-sizing', label: 'River', badge: 'Bet Sizing Lab', difficulty: 'Hard' },
+  { id: 'river-boss', label: 'Final spot', badge: 'Boss River', difficulty: 'Boss' },
 ];
 
 /**
@@ -774,14 +774,6 @@ export function scoreDailyDecision({
   };
 }
 
-export function dailyRankTier(score) {
-  if (score >= 950) return { id: 'solver', label: 'Solver Brain', tone: 'good' };
-  if (score >= 870) return { id: 'crusher', label: 'High-Stakes Crusher', tone: 'good' };
-  if (score >= 760) return { id: 'reg', label: 'Winning Reg', tone: 'mixed' };
-  if (score >= 620) return { id: 'grinder', label: 'Solid Grinder', tone: 'mixed' };
-  return { id: 'student', label: 'In Training', tone: 'miss' };
-}
-
 /** Summarizes a completed (or partial) daily run. */
 export function summarizeDailyRun(entries = []) {
   const list = entries.filter(Boolean);
@@ -806,68 +798,20 @@ export function summarizeDailyRun(entries = []) {
     sizingFine,
     perfectCount,
     emojis,
-    tier: dailyRankTier(totalPoints),
   };
 }
 
-/** Computes current and best consecutive daily streak from a map of `{ [dateStr]: run }`. */
-export function computeDailyStreaks(runsByDate = {}, today = utcDateString()) {
-  const completedDates = Object.entries(runsByDate)
-    .filter(([date, run]) => isValidDateString(date) && run?.completed && run?.ranked !== false)
-    .map(([date]) => date)
-    .sort();
-  if (!completedDates.length) return { current: 0, best: 0, totalCompleted: 0 };
-
-  let best = 1;
-  let runLen = 1;
-  for (let i = 1; i < completedDates.length; i += 1) {
-    if (shiftUtcDate(completedDates[i - 1], 1) === completedDates[i]) {
-      runLen += 1;
-      if (runLen > best) best = runLen;
-    } else {
-      runLen = 1;
-    }
-  }
-
-  const dateSet = new Set(completedDates);
-  const yesterday = shiftUtcDate(today, -1);
-  let anchor = dateSet.has(today) ? today : dateSet.has(yesterday) ? yesterday : null;
-  let current = 0;
-  while (anchor && dateSet.has(anchor)) {
-    current += 1;
-    anchor = shiftUtcDate(anchor, -1);
-  }
-  return { current, best, totalCompleted: completedDates.length };
-}
-
-/** Spoiler-free share text for Discord / Reddit / group chats (never reveals cards or answers). */
+/** Spoiler-free share text for group chats (never reveals cards or answers). */
 export function formatDailyShareText({
-  date,
   number,
   summary,
-  streak = 0,
-  percentile = null,
+  rank = null,
+  players = null,
   url = 'https://mcthumann.github.io/range_lab/?room=daily',
 }) {
-  const evText = summary.totalEvLoss <= 0.005 ? '−0.00 BB EV' : `−${summary.totalEvLoss.toFixed(2)} BB EV`;
-  const sizingLine = summary.sizingCount > 0
-    ? `Sizing: ${summary.sizingBest}/${summary.sizingCount} on target`
-    : `${summary.perfectCount}/${DAILY_COUNT} spot on`;
-  const extras = [];
-  if (percentile != null) extras.push(`Top ${Math.max(1, 100 - Math.round(percentile))}% today`);
-  if (streak > 1) extras.push(`🔥 ${streak}-day streak`);
-  const meta = [sizingLine, ...extras].join(' · ');
   return [
-    `♠ RangeLab Daily #${number} (${date})`,
-    `${summary.emojis}  ${summary.totalPoints}/${summary.maxPoints} · ${evText}`,
-    meta,
+    `♠ RangeLab Daily #${number}`,
+    `${summary.emojis}  ${summary.totalPoints}/${summary.maxPoints}${rank ? ` · #${rank} of ${players}` : ''}`,
     url,
   ].join('\n');
-}
-
-export function formatDurationMs(ms) {
-  const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  return mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`;
 }
