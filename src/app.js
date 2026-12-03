@@ -315,6 +315,12 @@ function refreshAccountViews() {
   if (S.mode === 'profile' || S.account.dialogOpen) render({ animate: false });
 }
 
+// Show the signed-in name (or Sign in) without redrawing a table that is mid-hand.
+function refreshSidebar() {
+  const current = root()?.querySelector('.sidebar');
+  if (current) current.outerHTML = sidebar(S.mode, S.players, S.account);
+}
+
 function openAccount(mode) {
   if (S.account.provider !== 'supabase') return setRoom('profile');
   S.account.dialogOpen = true;
@@ -375,6 +381,7 @@ async function initializeAccount(room) {
   } catch {
     S.account.status = 'unavailable';
   }
+  refreshSidebar();
 
   if (S.mode !== 'profile') return;
   if ((!S.profileHands.length || S.preferences.skillLevel) && !S.preferences.onboardingCompleted

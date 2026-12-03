@@ -2791,9 +2791,6 @@ html, body {
 .account-dialog-content .account-strip { border: 0; background: none; padding: 4px 0 8px; max-width: none; }
 .nav-account.is-signed-in { color: var(--accent-bright); }
 .nav-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
-@media (max-width: 1040px) {
-  .sidebar .sidebar-bottom .nav-account span { display: none; }
-}
 @media (max-width: 760px) {
   #app .app-shell:has(.training-grid) > .sidebar .sidebar-bottom .nav-account { display: none !important; }
   .sidebar .sidebar-bottom .nav-account { width: 36px; height: 36px; padding: 0; justify-content: center; }
