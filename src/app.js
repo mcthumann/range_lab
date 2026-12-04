@@ -1384,7 +1384,7 @@ function leaksDialog() {
       <button class="explorer-close" type="button" data-command="close-leaks" aria-label="Close leaks">×</button>
     </header>
     <div class="explorer-dialog-content">
-      <p class="settings-copy">Misses that cost ${MISTAKE_MIN_LOSS} BB or more, grouped by situation, costliest first. Practice deals new hands that look like the ones you missed. Get ${CLEAR_STREAK} right in a row to clear one.</p>
+      <p class="settings-copy">Your costliest misses, by situation. Practice deals lookalike hands. Get ${CLEAR_STREAK} right in a row to clear one.</p>
       ${groups.length ? `<ul class="leak-list">${groups.map((g) => `<li class="leak-row">
         <span class="leak-name"><strong>${safe(g.name)}</strong><small>${g.misses} ${g.misses === 1 ? 'miss' : 'misses'} · −${g.loss} BB</small></span>
         <button type="button" class="btn btn-primary" data-command="practice-leak" data-leak="${safe(g.name)}">Practice</button>
@@ -2280,7 +2280,7 @@ function decisionBar() {
       const isRaise = (a.play ?? a.id) === 'raise';
       return `<button type="button" class="act act-${safe(a.id)} tone-${actionTones[a.id] || 'violet'}" data-play="${safe(a.play ?? a.id)}" ${settling ? 'disabled' : locked ? 'aria-disabled="true"' : ''} title="${safe(a.label)} (key ${i + 1})" ${isRaise ? `aria-expanded="${Boolean(raiseOpen)}" ${raiseOpen ? 'aria-controls="raise-sizing"' : ''}` : ''}><kbd aria-hidden="true">${i + 1}</kbd>${actionLabel(a)}${!isRaise && a.size > 0 ? `<small>${round2(a.size)} BB</small>` : ''}</button>`;
     }).join('')}</div>
-    ${practice ? `<button type="button" class="btn btn-ghost" data-command="${hand ? 'back-to-hand' : 'next-spot'}">${hand ? 'Back to hand' : 'Deal random hand'}</button>` : ''}
+    ${practice ? `<button type="button" class="btn btn-ghost practice-exit-btn" data-command="${hand ? 'back-to-hand' : 'next-spot'}" aria-label="${hand ? 'Back to hand' : 'Deal random hand'}" title="${hand ? 'Back to hand' : 'Deal random hand'}">${icon(hand ? 'history' : 'shuffle', 18)}<span>${hand ? 'Back to hand' : 'Deal random hand'}</span></button>` : ''}
   </div>`;
 }
 

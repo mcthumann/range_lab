@@ -2795,3 +2795,26 @@ html, body {
   #app .app-shell:has(.training-grid) > .sidebar .sidebar-bottom .nav-account { display: none !important; }
   .sidebar .sidebar-bottom .nav-account { width: 36px; height: 36px; padding: 0; justify-content: center; }
 }
+
+/* ---------- Phone practice bar (Claude) ----------
+   In practice (leak drills and random spots) the bar holds every action plus a way out. On a phone the
+   actions stay on one row and the way out shrinks to an icon button, so nothing wraps or gets cut off. */
+#app .practice-exit-btn { display: inline-flex; align-items: center; gap: 6px; }
+#app .practice-exit-btn svg { display: none; }
+@media (max-width: 760px) and (not ((orientation: landscape) and (max-height: 560px))) {
+  #app .decision-bar:has(.practice-exit-btn) { flex-wrap: nowrap !important; gap: 8px !important; }
+  #app .decision-bar:has(.practice-exit-btn) .decision-buttons {
+    flex: 1 1 auto !important; min-width: 0 !important;
+    grid-template-columns: none !important; grid-auto-flow: column !important; grid-auto-columns: minmax(0, 1fr) !important;
+    gap: 6px !important;
+  }
+  #app .decision-bar:has(.practice-exit-btn) .decision-buttons .act { min-width: 0 !important; padding: 6px 4px !important; }
+  #app .decision-bar .practice-exit-btn {
+    flex: 0 0 44px !important; width: 44px !important; min-height: 48px !important; padding: 0 !important;
+    justify-content: center !important; border-radius: 12px !important;
+  }
+  #app .decision-bar .practice-exit-btn svg { display: block; }
+  #app .decision-bar .practice-exit-btn span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
