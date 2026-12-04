@@ -574,6 +574,106 @@ export const DAILY_PUZZLE_BANK = [
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// ---------- the action history that leads to each puzzle ----------
+const PREFLOP_ORDER = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+const POSTFLOP_ORDER = ['SB', 'BB', 'UTG', 'HJ', 'CO', 'BTN'];
+const STREETS_AFTER_FLOP = ['flop', 'turn', 'river'];
+const STREET_LABEL = { flop: 'Flop', turn: 'Turn', river: 'River' };
+const BOARD_SIZE = { flop: 3, turn: 4, river: 5 };
+
+/**
+ * The hand so far for a Daily spot, as hand-log entries (the shape simulation.js writes), so the
+ * normal History trail can draw it. Preflop follows the positions and the price. Later streets are
+ * filled in from the pot: a checked flop when the turn is a probe; otherwise the preflop raiser bets
+ * about a third of the pot on the flop and the rest of the pot's growth on the turn, and gets called.
+ * The last entry is the opponent's action right before the hero's turn (a check or a bet).
+ */
+export function dailyActionLog(spot) {
+  if (!spot) return [];
+  const hero = spot.heroPosition;
+  const opp = spot.opponentPosition;
+  const log = [];
+  const committed = { SB: 0.5, BB: 1 };
+  let pot = 1.5;
+  let bet = 1;
+  let raises = 0;
+  const order = (p) => PREFLOP_ORDER.indexOf(p);
+  const push = (position, type, label, paid) => {
+    pot = round2(pot + paid);
+    log.push({ street: 'preflop', position, isHero: position === hero, type, label, amount: round2(paid), pot });
+  };
+  const fold = (position) => push(position, 'fold', 'Fold', 0);
+  const raiseTo = (position, to) => {
+    const paid = round2(to - (committed[position] ?? 0));
+    committed[position] = to;
+    bet = to;
+    raises += 1;
+    push(position, 'raise', raises === 1 ? `Raise ${to}` : `${raises + 1}-bet ${to}`, paid);
+  };
+  const call = (position) => {
+    const paid = round2(bet - (committed[position] ?? 0));
+    committed[position] = bet;
+    push(position, 'call', 'Call', paid);
+  };
+  // Seats after `from` (and before `to`, if given) in preflop order.
+  const between = (from, to) => PREFLOP_ORDER.slice(order(from) + 1, to ? order(to) : PREFLOP_ORDER.length);
+
+  if (spot.street === 'preflop') {
+    const heroIn = spot.heroCommitted ?? 0;
+    if (heroIn > 1 && spot.toCall > 0) {
+      // The hero opened and the opponent re-raised; everyone else folds.
+      PREFLOP_ORDER.slice(0, order(hero)).forEach(fold);
+      raiseTo(hero, heroIn);
+      between(hero, opp).forEach(fold);
+      raiseTo(opp, round2(heroIn + spot.toCall));
+      between(opp).filter((p) => p !== hero).forEach(fold);
+    } else if (spot.toCall > 0 && order(opp) < order(hero) && opp !== 'BB') {
+      // Facing an open: folds to the raiser, then folds to the hero.
+      PREFLOP_ORDER.slice(0, order(opp)).forEach(fold);
+      raiseTo(opp, round2(heroIn + spot.toCall));
+      between(opp, hero).forEach(fold);
+    } else {
+      PREFLOP_ORDER.slice(0, order(hero)).forEach(fold);
+    }
+    return log;
+  }
+
+  // Postflop: a single-raised pot, the preflop raiser in position against the caller.
+  const ip = POSTFLOP_ORDER.indexOf(hero) > POSTFLOP_ORDER.indexOf(opp) ? hero : opp;
+  const oop = ip === hero ? opp : hero;
+  const raiser = ip === 'BB' || ip === 'SB' ? oop : ip;
+  const caller = raiser === hero ? opp : hero;
+  PREFLOP_ORDER.slice(0, order(raiser)).forEach(fold);
+  raiseTo(raiser, 2.5);
+  between(raiser).filter((p) => p !== caller).forEach(fold);
+  call(caller);
+
+  const streets = STREETS_AFTER_FLOP.slice(0, STREETS_AFTER_FLOP.indexOf(spot.street) + 1);
+  const facing = spot.toCall > 0;
+  const startPot = round2(spot.pot - (facing ? spot.toCall : 0));
+  const probe = spot.street === 'turn' && facing;
+  let streetPot = spot.street === 'flop' || probe ? startPot : raiser === 'CO' ? 6.5 : 5.5;
+  const growth = round2(Math.max(0, startPot - streetPot));
+  const earlier = streets.slice(0, -1);
+  const flopBet = earlier.length === 2 ? Math.min(Math.round((streetPot / 3) * 20) / 20, round2(growth / 2)) : round2(growth / 2);
+  const bets = earlier.length === 2 ? [flopBet, round2(growth / 2 - flopBet)] : earlier.map(() => flopBet);
+  const street = (name, steps) => {
+    log.push({ street: name, type: 'deal', label: STREET_LABEL[name], cards: spot.board.slice(0, BOARD_SIZE[name]), pot: streetPot });
+    let live = streetPot;
+    for (const [position, type, amount = 0] of steps) {
+      live = round2(live + amount);
+      const label = type === 'bet' ? `Bet ${amount}` : type === 'call' ? 'Call' : 'Check';
+      log.push({ street: name, position, isHero: position === hero, type, label, amount: round2(amount), pot: live });
+    }
+    streetPot = live;
+  };
+  earlier.forEach((name, i) => street(name, bets[i] > 0
+    ? [[oop, 'check'], [raiser, 'bet', bets[i]], [caller, 'call', bets[i]]]
+    : [[oop, 'check'], [ip, 'check']]));
+  street(streets.at(-1), oop === hero ? [] : [[opp, facing ? 'bet' : 'check', facing ? spot.toCall : 0]]);
+  return log;
+}
+
 /** Today's UTC date formatted as YYYY-MM-DD. */
 export function utcDateString(date = new Date()) {
   const d = date instanceof Date ? date : new Date(date);

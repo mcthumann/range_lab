@@ -217,3 +217,19 @@ test('summaries, spoiler-free share text, and UI renderers work cleanly', () => 
     assert.doesNotMatch(html, /\bNaN\b|\bundefined\b/);
   }
 });
+
+test('every Daily puzzle has a history that ends at the hero with the right pot and last action', async () => {
+  const { dailyActionLog } = await import('../src/daily-puzzles.js');
+  for (const puzzle of DAILY_PUZZLE_BANK) {
+    const spot = buildDailySpot(puzzle);
+    const log = dailyActionLog(spot);
+    const deals = log.filter((e) => e.type === 'deal');
+    assert.equal(deals.length, { preflop: 0, flop: 1, turn: 2, river: 3 }[spot.street], puzzle.id);
+    if (spot.street === 'preflop') continue;
+    assert.deepEqual(deals.at(-1).cards, spot.board, puzzle.id);
+    const last = log.at(-1);
+    assert.equal(last.position, spot.opponentPosition, puzzle.id);
+    assert.equal(last.type, spot.toCall > 0 ? 'bet' : 'check', puzzle.id);
+    assert.ok(Math.abs(last.pot - spot.pot) < 0.011, `${puzzle.id}: history pot ${last.pot} vs spot ${spot.pot}`);
+  }
+});

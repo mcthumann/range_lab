@@ -74,7 +74,7 @@ import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './ba
 import { renderAccountPanel, renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
 import { accountErrorMessage } from './supabase-account.js';
 import {
-  DAILY_COUNT, DAILY_EPOCH, dailySetForDate, formatDailyShareText,
+  DAILY_COUNT, DAILY_EPOCH, dailyActionLog, dailySetForDate, formatDailyShareText,
   isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
 } from './daily-puzzles.js';
 import {
@@ -2535,7 +2535,7 @@ function tablePanelHtml() {
       ? 'Your turn'
       : S.whatIf ? S.deltaReason || S.spot.title || S.ticker : tickerText(S.ticker);
   const dailyPuzzle = S.mode === 'daily' && S.daily.set ? S.daily.set.puzzles[S.daily.index] : null;
-  const trail = dailyPuzzle ? `<p class="daily-brief">${safe(dailyPuzzle.brief)}</p>` : S.whatIf || S.practice ? '' : actionTrailHtml();
+  const trail = dailyPuzzle ? `${renderActionTrail(dailyActionLog(dailyPuzzle.spot), '')}<p class="daily-brief">${safe(dailyPuzzle.brief)}</p>` : S.whatIf || S.practice ? '' : actionTrailHtml();
   return `<section class="panel table-shell ${questions ? 'has-preact-modal' : ''}" aria-label="${players}-handed table">
     <div id="table-host">${tableMarkup()}${questions ? `<div class="preact-modal-backdrop">${questions}</div>` : ''}${raisePopup()}</div>
     <div class="table-status">${historyPeek(trail, dailyPuzzle ? { title: `Puzzle ${S.daily.index + 1} of ${DAILY_COUNT}` } : undefined)}<div class="ticker" role="status" aria-live="polite">${safe(status)}</div>${metrics}</div>
@@ -2965,6 +2965,10 @@ function spotView(spot) {
   const facingWager = !firstIn && spot.toCall > 0;
   const opponentCommitted = facingWager ? heroCommitted + spot.toCall : 0;
   const streetStack = spot.effectiveStack + heroCommitted;
+  // Postflop with nothing to call, an opponent who acts first has just checked to the hero.
+  const postflopOrder = ['SB', 'BB', ...seatsOrder.filter((p) => p !== 'SB' && p !== 'BB')];
+  const checkedToHero = spot.street !== 'preflop' && !facingWager
+    && postflopOrder.indexOf(spot.opponentPosition) >= 0 && postflopOrder.indexOf(spot.opponentPosition) < postflopOrder.indexOf(spot.heroPosition);
   return {
     players: spot.players, street: spot.street, board: [...spot.board], pot: spot.pot, potTotal: spot.pot,
     toAct: spot.heroPosition, complete: false, winners: [], showdown: null,
@@ -2979,7 +2983,7 @@ function spotView(spot) {
         position, isHero, profile: isHero ? null : profileFor(position),
         stack: live ? Math.max(0, round2(streetStack - committed)) : round2(spot.stackDepth - blindAmount),
         committed, folded: !live, allIn: live && streetStack <= committed,
-        lastAction: !live ? { type: 'fold', label: 'Fold', amount: 0 } : position === spot.opponentPosition && facingWager ? { type: 'bet', label: `${spot.street === 'preflop' ? 'Raise' : 'Bet'} ${round2(opponentCommitted)}`, amount: opponentCommitted } : null,
+        lastAction: !live ? { type: 'fold', label: 'Fold', amount: 0 } : position === spot.opponentPosition && facingWager ? { type: 'bet', label: `${spot.street === 'preflop' ? 'Raise' : 'Bet'} ${round2(opponentCommitted)}`, amount: opponentCommitted } : position === spot.opponentPosition && checkedToHero ? { type: 'check', label: 'Check', amount: 0 } : null,
         cards: isHero ? [...spot.heroCards] : ['As', 'Ks'],
       };
     }),
