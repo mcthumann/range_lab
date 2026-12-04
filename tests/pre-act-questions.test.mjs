@@ -1,7 +1,8 @@
 // Pre-act questions: range read and equity vs the price. Owned by Claude.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newHand, advance, applyHeroAction, heroToAct, toSpot } from '../src/simulation.js';
+import { newHand, advance, applyHeroAction, heroToAct, toSpot, createRng } from '../src/simulation.js';
+import { resetConceptHistory } from '../src/concept-questions.js';
 import {
   QUESTION_TYPES, allAnswered, answerQuestion, buildPreActQuestions, equityBucket, equityPrice, headsUpOpponent,
   rangeDistance, renderAsk, renderRangeFeedback, renderReview,
@@ -27,7 +28,7 @@ function headsUpSpots(limit) {
 
 const spots = headsUpSpots(20);
 
-test('question types: opponent range, the occasional perceived range, equity, and bluff/blockers', () => {
+test('question types: opponent range, the occasional perceived range, equity, and strategy concepts', () => {
   assert.deepEqual(QUESTION_TYPES.map((t) => t.id), ['rangeQuestions', 'perceivedQuestions', 'equityQuestions', 'bluffQuestions']);
 });
 
@@ -153,36 +154,45 @@ test('2-step equity question asks for pot odds first, then equity vs range', () 
   assert.match(reviewHtml, /Step 1 right: required equity = call ÷ final pot = [\d.]+ BB ÷ [\d.]+ BB = [\d.]+%/);
 });
 
-test('bluff & blocker question triggers on polarized river bluff-catch or low-equity turn/river bluff spot', () => {
-  let found = null;
-  for (let seed = 1; seed <= 120 && !found; seed += 1) {
-    const hand = newHand({ players: 6, seed, heroPosition: 'BB' });
+test('concept questions vary by spot, never repeat back to back, and grade from the hand', () => {
+  resetConceptHistory();
+  const seen = [];
+  const rng = createRng(5);
+  for (let seed = 1; seed <= 80; seed += 1) {
+    const hand = newHand({ players: 6, seed, heroPosition: ['BB', 'BTN', 'CO'][seed % 3] });
     advance(hand);
     let guard = 0;
-    while (!hand.complete && guard++ < 25 && !found) {
+    while (!hand.complete && guard++ < 25) {
       if (!heroToAct(hand)) { advance(hand); continue; }
-      if (hand.board.length >= 4 && headsUpOpponent(hand)) {
-        const qs = buildPreActQuestions(hand, { rangeQuestions: false, perceivedQuestions: false, equityQuestions: false, bluffQuestions: true });
-        const bq = qs.find((x) => x.type === 'bluffQuestions');
-        if (bq) found = bq;
-      }
+      for (const q of buildPreActQuestions(hand, { rangeQuestions: false, perceivedQuestions: false, equityQuestions: false }, { rng })) seen.push(q);
       const spot = toSpot(hand);
       applyHeroAction(hand, { id: spot.toCall > 0 ? 'call' : 'check' });
       advance(hand);
     }
   }
-  assert.ok(found, 'found a turn/river bluff or bluff-catch question');
-  assert.equal(found.options.length, 3);
-  const askHtml = renderAsk([found]);
-  assert.match(askHtml, /pq-bluff-options/);
-  assert.equal((askHtml.match(/class="pq-bluff-title"/g) ?? []).length, 3);
-  assert.doesNotMatch(askHtml, /pq-band|pq-caption|showdown equity|\d+%/);
-  assert.equal(answerQuestion([found], `bluffQuestions:${found.correctId}`), true);
-  const revHtml = renderReview([found]);
-  assert.match(revHtml, /is-correct/);
-  assert.match(revHtml, /card removal/);
+  const kinds = seen.map((q) => q.kind);
+  assert.ok(new Set(kinds).size >= 6, `only ${[...new Set(kinds)].join(', ')}`);
+  kinds.slice(1).forEach((k, i) => assert.notEqual(k, kinds[i], 'same concept twice in a row'));
+  assert.ok(new Set(seen.map((q) => q.correctId)).size === 3, 'the right answer is not always the same letter');
+  for (const q of seen) {
+    assert.equal(q.type, 'bluffQuestions');
+    assert.equal(q.options.length, 3);
+    assert.equal(q.options.filter((o) => o.correct).length, 1);
+    const askHtml = renderAsk([q]);
+    assert.equal((askHtml.match(/class="pq-bluff-title"/g) ?? []).length, 3);
+    const wrong = q.options.find((o) => o.id !== q.correctId);
+    const missed = structuredClone(q);
+    answerQuestion([missed], `bluffQuestions:${wrong.id}`);
+    assert.match(renderReview([missed]), /is-wrong/);
+    assert.match(renderRangeFeedback(missed), new RegExp(`Answer: ${q.options.find((o) => o.id === q.correctId).label.replace(/[()]/g, '.')}`));
+    assert.equal(answerQuestion([q], `bluffQuestions:${q.correctId}`), true);
+    assert.match(renderReview([q]), /is-correct/);
+  }
+  // Blockers are measured from the opponent's combos that hold the hero's cards.
+  const blockers = seen.find((q) => q.kind === 'blockers');
+  assert.ok(blockers, 'a blockers question came up');
+  assert.match(renderReview([blockers]), /Your cards remove about \d+ of/);
 });
-
 test('asking shows no grading; the review grades every answer', () => {
   const s = spots.find((x) => x.questions.length === 2) ?? spots.find((x) => x.questions.length);
   const qs = s.questions.map((q) => ({ ...q, answerId: null }));

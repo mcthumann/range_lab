@@ -2262,7 +2262,7 @@ function decisionBar() {
     const qLabel = question.type === 'equityQuestions'
       ? 'Pot odds & equity question'
       : question.type === 'bluffQuestions'
-        ? 'Bluff & blocker question'
+        ? 'Concept question'
         : 'Range question';
     return `<div class="decision-bar"><button type="button" class="btn btn-primary" data-command="open-preact">
       ${qLabel} →

@@ -15,6 +15,7 @@ import { chenScore, heroDecisionPrice, postflopStrength } from './simulation.js'
 import { equityVsRange, lineClassWeights, lineRange } from './range-recap.js';
 import { preflopOpeningRange } from './preflop-gto.js';
 import { rangeWeightBand, rangeWeightText } from './ranges.js';
+import { buildConceptQuestion, conceptById } from './concept-questions.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const LETTERS = ['A', 'B', 'C'];
@@ -552,89 +553,42 @@ const equityQuestion = {
   },
 };
 
-// ---------- bluff & blocker question: what makes a hand a good bluff or polarized bluff-catcher? ----------
+// ---------- concept question: one strategy idea per hand, picked to fit the spot (concept-questions.js) ----------
 
-const SUIT_NAME = { s: 'spade', h: 'heart', d: 'diamond', c: 'club' };
-const cardShort = (c) => `${c[0] === 'T' ? '10' : c[0]}${{ s: '♠', h: '♥', d: '♦', c: '♣' }[c[1]] ?? ''}`;
-
-function flushSuitOnBoard(board) {
-  const counts = {};
-  for (const c of board) counts[c[1]] = (counts[c[1]] ?? 0) + 1;
-  for (const [s, n] of Object.entries(counts)) if (n >= 3) return s;
-  return null;
-}
-
-const bluffQuestion = {
+const conceptQuestion = {
   id: 'bluffQuestions',
-  label: 'Bluffing & blocker concepts on turn and river',
-  when: 'Turn or river, checked to you with little showdown value, or facing a big river bet with a bluff-catcher. Once per hand.',
-  build(hand, ctx) {
+  label: 'Strategy concepts: blockers, bluffs, sizing, range and nut advantage',
+  when: 'Once per hand after the flop, when an idea fits the spot. The same idea is never asked twice in a row.',
+  build(hand, ctx, { rng = Math.random } = {}) {
     const villain = ctx.villain();
     if (!villain) return null;
     const board = hand.board ?? [];
-    if (board.length < 4) return null; // Turn or River only
+    if (board.length < 3) return null;
     if ((hand._asked ?? {}).bluffQuestions) return null;
     const hero = hand.seats.find((s) => s.isHero);
-    const price = equityPrice(hand, hero, villain);
     const range = ctx.range();
     if (!range?.length) return null;
     const raw = equityVsRange(hero.cards, board, range);
     if (raw == null) return null;
-    const equity = Math.round(raw * 1000) / 10;
-    const fSuit = flushSuitOnBoard(board);
-    const heroFlushBlocker = fSuit && hero.cards.find((c) => c[1] === fSuit && 'AKQJ'.includes(c[0]));
-    const heroHighCard = hero.cards.find((c) => 'AK'.includes(c[0]));
-
-    // Case 1: Facing a large river bet (>= 55% pot) with a bluff-catcher (15%–48% equity)
-    if (hand.street === 'river' && price && price.needed >= 26 && equity >= 14 && equity <= 48) {
-      const blockerText = heroFlushBlocker
-        ? `Your ${cardShort(heroFlushBlocker)} blocks ${villain.position}’s nut-${SUIT_NAME[fSuit]} flushes.`
-        : heroHighCard
-          ? `Your ${cardShort(heroHighCard)} removes top-pair/top-kicker combos from ${villain.position}’s value range.`
-          : `Unblocking ${villain.position}’s missed draws while blocking value combos.`;
-      return {
-        type: 'bluffQuestions',
-        kind: 'bluff-catch',
-        position: villain.position,
-        street: hand.street,
-        blockerNote: blockerText,
-        prompt: `If ${villain.position}’s river bet is polarized, what makes one bluff-catcher better than another?`,
-        options: [
-          { id: 'A', role: 'wrong-odds', label: 'The pot odds alone' },
-          { id: 'B', role: 'correct', label: 'Cards that block value and leave bluffs available' },
-          { id: 'C', role: 'wrong-tier', label: 'The hand’s rank within the bluff-catching range' },
-        ],
-        correctId: 'B',
-        answerId: null,
-      };
-    }
-
-    // Case 2: Checked to Hero on Turn or River with low showdown value (equity <= 40%) — bluff selection.
-    // 40% rather than 32%: high-card hands like K-high on an ace board sit in the mid-30s against a
-    // checking range, and those are exactly the bluff spots this prompt is for.
-    if (!price && equity <= 40) {
-      const blockerText = heroFlushBlocker
-        ? `Holding ${cardShort(heroFlushBlocker)} removes flush combos that would snap-call your bluff.`
-        : heroHighCard
-          ? `Holding ${cardShort(heroHighCard)} blocks top-pair holdings that would call a barrel.`
-          : 'The best bluffs block hands that call and avoid blocking the missed draws you want to fold.';
-      return {
-        type: 'bluffQuestions',
-        kind: 'bluff-select',
-        position: villain.position,
-        street: hand.street,
-        blockerNote: blockerText,
-        prompt: `Which hands make the best bluffs against ${villain.position} here?`,
-        options: [
-          { id: 'A', role: 'correct', label: 'Hands that block calls and leave folds available' },
-          { id: 'B', role: 'wrong-bluff-block', label: 'Hands that block the opponent’s missed draws' },
-          { id: 'C', role: 'wrong-showdown', label: 'Hands with decent showdown value' },
-        ],
-        correctId: 'A',
-        answerId: null,
-      };
-    }
-    return null;
+    let heroRange;
+    let boardOnly;
+    let byStrength;
+    const s = {
+      hand, hero, board, street: hand.street, vp: villain.position,
+      price: equityPrice(hand, hero, villain),
+      equity: Math.round(raw * 1000) / 10,
+      strength: postflopStrength(hero.cards, board).strength,
+      checkedThisStreet: (hand.heroLine ?? []).some((d) => d.street === hand.street && d.kind === 'check'),
+      villainRange: () => range,
+      // Its own cache: the shared one is keyed to the hero's cards as dead cards.
+      villainRangeBoardOnly: () => (boardOnly ??= cachedLine({ ...hand, _pqLines: (hand._pqBoardLines ??= {}) }, villain.position, null, board)),
+      heroRange: () => {
+        heroRange ??= (perceivedRange(hand) ?? []).filter((x) => x.weight > 0);
+        return total(heroRange) >= 1 ? heroRange : null;
+      },
+      topOfRange: (share) => tighten(range, (byStrength ??= strengthFn(board)), share),
+    };
+    return buildConceptQuestion(s, { rng });
   },
   renderAsk(q) {
     return `<div class="pq-options pq-bluff-options" role="radiogroup" aria-label="${esc(q.prompt)}">${q.options.map((o) => `
@@ -643,23 +597,22 @@ const bluffQuestion = {
       </button>`).join('')}</div>`;
   },
   review(q) {
+    const concept = conceptById(q.kind);
+    const right = q.options.find((o) => o.id === q.correctId);
     const correct = q.answerId === q.correctId;
-    const text = q.kind === 'bluff-catch'
-      ? `Against a polarized river bet, every bluff-catcher in your range has similar raw equity (it beats bluffs and loses to value). What separates a call from a fold is card removal: ${q.blockerNote} Hands that block value combos and unblock missed draws make the highest-EV calls.`
-      : `When your hand has too little showdown equity to win by checking, bluff selection comes down to card removal and fold equity. ${q.blockerNote} Medium-strength hands usually prefer checking to reach showdown cheaply.`;
     return {
       correct,
-      title: q.kind === 'bluff-catch' ? 'River bluff-catching & blockers' : 'Bluff selection & blockers',
-      text,
+      title: q.title ?? concept?.title ?? 'Concept',
+      text: `${correct ? '' : `Answer: ${right.label}. `}${concept ? concept.explain(q) : ''}`,
       html: '',
     };
   },
 };
 
-export const QUESTION_TYPES = [rangeQuestion, perceivedQuestion, equityQuestion, bluffQuestion];
+export const QUESTION_TYPES = [rangeQuestion, perceivedQuestion, equityQuestion, conceptQuestion];
 
 /** Ask about a meaningful call price first, or about a range-shaping action. */
-export function buildPreActQuestions(hand, enabled = {}) {
+export function buildPreActQuestions(hand, enabled = {}, { rng = Math.random } = {}) {
   let villain;
   let range;
   const ctx = {
@@ -673,31 +626,35 @@ export function buildPreActQuestions(hand, enabled = {}) {
     },
   };
   // One question per decision, the one that matters most:
-  // 1) A polarized river bluff-catch question when facing a big river bet with a bluff-catcher
+  // 1) A river concept question facing a bet (blockers, bluff-catching, minimum defense)
   // 2) The 2-step pot-odds & equity question when facing a bet
-  // 3) A turn/river bluff-selection question when checked to with low showdown equity
+  // 3) A concept question, once per hand: on the turn and river, and about a third of the time on the flop
+  //    (where the opponent's range question matters most)
   // 4) Otherwise whichever range moved more since it was last asked (opponent's, or perceived).
   const on = (type) => enabled[type.id] !== false;
-  if (on(bluffQuestion)) {
-    const bq = bluffQuestion.build(hand, ctx);
-    if (bq && bq.kind === 'bluff-catch') {
-      (hand._asked ??= {}).bluffQuestions = true;
-      return [bq];
-    }
-    if (on(equityQuestion)) {
-      const eq = equityQuestion.build(hand, ctx);
-      if (eq) return [eq];
-    }
-    if (bq) {
-      (hand._asked ??= {}).bluffQuestions = true;
-      return [bq];
-    }
-  } else if (on(equityQuestion)) {
-    const question = equityQuestion.build(hand, ctx);
-    if (question) return [question];
+  const concept = () => {
+    if (!on(conceptQuestion)) return null;
+    const q = conceptQuestion.build(hand, ctx, { rng });
+    if (q) (hand._asked ??= {}).bluffQuestions = true;
+    return q;
+  };
+  if (hand.street === 'river' && ctx.villain() && heroDecisionPrice(hand).toCall > 0) {
+    const q = concept();
+    if (q) return [q];
+  }
+  if (on(equityQuestion)) {
+    const eq = equityQuestion.build(hand, ctx);
+    if (eq) return [eq];
+  }
+  if (hand.street !== 'flop' || rng() < 0.3) {
+    const q = concept();
+    if (q) return [q];
   }
   const candidates = [perceivedQuestion, rangeQuestion].filter(on).map((type) => type.build(hand, ctx)).filter(Boolean);
-  if (!candidates.length) return [];
+  if (!candidates.length) {
+    const q = hand.street === 'flop' ? concept() : null;
+    return q ? [q] : [];
+  }
   const pick = candidates.reduce((best, q) => (q.change > best.change ? q : best));
   (hand._asked ??= {})[pick.type] = pick.range;
   delete pick.range;
@@ -760,16 +717,17 @@ export function renderAsk(questions) {
 export function renderRangeFeedback(question) {
   const review = questionType(question).review(question);
   const equity = question.type === 'equityQuestions';
-  const estimate = equity ? `Use these numbers for your decision: ${question.equity}% equity against a ${question.needed}% price.`
+  const concept = question.type === 'bluffQuestions';
+  const estimate = concept ? '' : equity ? `Use these numbers for your decision: ${question.equity}% equity against a ${question.needed}% price.`
     : question.type === 'perceivedQuestions'
       ? 'Your answer is graded here; the decision that follows is graded against the trainer’s own estimate of your range.'
       : 'Your answer is graded here; the decision that follows is graded against the trainer’s own estimate of the opponent’s range.';
-  const head = equity ? review.title : `Correct range ${esc(question.correctId)}`;
+  const head = equity || concept ? esc(review.title) : `Correct range ${esc(question.correctId)}`;
   return `<section class="panel pq-review-item pq-immediate-feedback ${review.correct ? 'is-correct' : 'is-wrong'}">
     <header class="pq-review-head" aria-live="polite"><strong>${head}</strong><span class="pq-mark">${review.correct ? '✓ Right' : '✗ Missed'}</span></header>
     <p>${esc(review.text)}</p>
     ${review.html}
-    <p class="pq-feedback-estimate">${estimate}</p>
+    ${estimate ? `<p class="pq-feedback-estimate">${estimate}</p>` : ''}
     <button type="button" class="btn btn-primary" data-command="continue-preact">Continue</button>
   </section>`;
 }

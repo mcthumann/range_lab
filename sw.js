@@ -35,6 +35,7 @@ const PRECACHE_ASSETS = [
   './src/flop-packs.js',
   './src/range-recap.js',
   './src/pre-act-questions.js',
+  './src/concept-questions.js',
   './src/hand-read.js',
   './src/insight.js',
   './src/lesson.js',
