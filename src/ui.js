@@ -22,6 +22,7 @@ const paths = {
   cards: '<rect x="4" y="3" width="12" height="16" rx="2"/><path d="m17 6 3 .8a2 2 0 0 1 1.4 2.5l-3.2 11.2a2 2 0 0 1-2.5 1.4L9 20M8 7h4m-4 4h4"/>',
   chart: '<path d="M4 4v16h16M8 15v-4m4 4V7m4 8V5m4 10v-6"/>',
   hand: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/>',
+  coach: '<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/>',
   graph: '<circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="m7 11 10-5M7 13l10 5"/>',
   sliders: '<path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>',
   shuffle: '<path d="M4 7h2c4 0 6 10 10 10h4m-3 3 3-3-3-3M4 17h2c1.2 0 2.1-.8 3-2m5-6c.7-1.1 1.5-2 2-2h4m-3 3 3-3-3-3"/>',
@@ -98,6 +99,8 @@ export const roomData = {
   hand: { nav:'Full hand', name:'Full-Hand Room', title:'Full Hand', icon:'hand' },
   daily: { nav:'Daily', short:'Daily', name:'Daily Challenge', title:'Daily Challenge', icon:'trophy' },
   profile: { nav:'Player profile', short:'Profile', name:'Player Profile', title:'Player Profile', icon:'user' },
+  coach: { nav:'Coach', short:'Coach', name:'Coach', title:'Coach', icon:'coach' },
+  // Reached from the Coach ("Open the full map"); the Coach replaced its tab.
   graph: { nav:'Decision graph', short:'Graph', name:'Decision Graph', title:'Decision Graph', icon:'graph' },
 };
 
@@ -129,7 +132,7 @@ export function sidebar(mode, players = 9, account = null) {
       <button class="brand" data-mode="preflop" aria-label="RangeLab home"><span class="brand-mark">♠</span><span><strong>RangeLab</strong></span></button>
       <nav aria-label="Training navigation">
         ${roomLink('preflop')}${roomLink('hand')}
-        ${roomLink('daily')}${roomLink('graph')}${roomLink('profile')}
+        ${roomLink('daily')}${roomLink('coach')}${roomLink('profile')}
       </nav>
     </div>
     <div class="sidebar-bottom">

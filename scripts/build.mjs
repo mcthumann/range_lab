@@ -18,6 +18,7 @@ const files = [
   'app-shell.css',
   'polish.css',
   'daily.css',
+  'coach.css',
   'src',
   'data',
   'LICENSE',

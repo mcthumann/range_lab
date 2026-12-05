@@ -13,7 +13,7 @@
  * 8. Unified Document Event Delegation (`click`, `input`, `change`, `submit`, `keydown` listeners)
  *
  * Event Delegation Contract (`data-*` attributes on DOM elements):
- * - `[data-tab]`           : Switch top-level room (`training`, `profile`, `graph`, `ranges`, `study`)
+ * - `[data-tab]`           : Switch top-level room (`training`, `profile`, `coach`, `ranges`, `study`)
  * - `[data-command]`       : Execute controller command (`deal-hand`, `repeat-spot`, `toggle-raise`,
  *                            `submit-raise`, `open-preact`, `open-analysis`, `open-settings`, etc.)
  * - `[data-action]`        : Choose a discrete hero table action (`Fold`, `Check`, `Call`, `Bet …`, `Raise …`)
@@ -22,6 +22,7 @@
  * - `[data-preact-id]`     : Answer an inline or pop-up pre-decision question
  * - `[data-graph-*]`       : Filter, select, or drill nodes in the Decision Graph (`Study` / `My play` / `Map`)
  * - `[data-profile-action]`: Import/clear/filter hand histories or launch personal profile drills
+ * - `[data-coach-*]`      : Coach tab: reply in the lesson (`choice`), open a topic, next lesson, full map
  *
  * Multi-Device & iPhone / iOS Native Packaging Invariants:
  * - Touch-first delegation: All controls use standard `click`/`input`/`change` delegation with
@@ -75,6 +76,9 @@ import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
 import { renderAccountPanel, renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
 import { accountErrorMessage } from './supabase-account.js';
+import { buildCoachProfile } from './coach-profile.js';
+import { advanceLesson, lessonLogEntry, pickNextLesson, startLesson } from './coach-lessons.js';
+import { renderCoach } from './coach-ui.js';
 import {
   DAILY_COUNT, DAILY_EPOCH, dailyActionLog, dailySetForDate, formatDailyShareText,
   isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
@@ -93,6 +97,8 @@ const STORAGE_PROFILE_AI = 'rangelab.profileAiSummary';
 const STORAGE_MISTAKES_KEY = 'rangelab.mistakeBank';
 const STORAGE_ONBOARDING_KEY = 'rangelab.onboarding';
 const STORAGE_DAILY_RUNS_KEY = 'rangelab.dailyRuns.v1';
+// The Coach's lesson log: what was taught and when, so it can follow up on the same spot.
+const STORAGE_COACH_KEY = 'rangelab.coachLog';
 // The UTC puzzle date on which the "play today's Daily" prompt last opened, so it shows once a day.
 const STORAGE_DAILY_PROMPT_KEY = 'rangelab.dailyPrompt.v1';
 
@@ -234,6 +240,8 @@ const S = {
   onboardingStage: null,
   basicsCourse: null,
   drillHistory: readStoredJson(STORAGE_DRILLS_KEY, []),
+  // Coach tab: the open lesson and the lesson log (coach-lessons.js).
+  tutor: { lesson: null, log: readStoredJson(STORAGE_COACH_KEY, []), topicsOpen: false },
   activeSiteGuide: 'pokerstars',
   heroFilter: '',
   uploadNotice: null,
@@ -380,6 +388,7 @@ async function initializeAccount(room) {
       S.trainingHands = readStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), []);
       S.drillHistory = readStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []);
       S.mistakeBank = readStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), []);
+      S.tutor = { lesson: null, log: readStoredJson(localProfileKey(STORAGE_COACH_KEY), []), topicsOpen: false };
       S.profileAiSaved = readStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
       if (S.mode === 'daily' && S.daily.view === 'summary') void loadDailyBoard(S.daily.date, dailyRunFor(S.daily.date));
     }
@@ -459,6 +468,7 @@ function loadGtopenPreflop(stackDepth = S.stackDepth) {
         const spot = S.spot;
         if (spot && !isMixedPractice(spot) && S.gtopenPreflop(spot) && refreshSolvedSpot(spot)) render({ animate: false });
         else refreshGraphStudy();
+        refreshCoachLesson();
         return pack;
       }).catch(() => { gtopenPacks.set(url, null); }));
     }
@@ -2681,6 +2691,69 @@ function analysisModal(revealed) {
   </div>`;
 }
 
+// ---------- Coach tab (coach-profile.js, coach-lessons.js, coach-ui.js) ----------
+// A Socratic conversation built from the player's own records. The lesson engine computes every
+// number with the same solver router the trainer grades with.
+function coachProfile() {
+  return buildCoachProfile({
+    imported: S.profileHands, simulated: S.trainingHands, drills: S.drillHistory, mistakes: S.mistakeBank, log: S.tutor.log,
+  });
+}
+function coachContext(profile, extra = {}) {
+  return {
+    profile,
+    solve: (spot) => { try { return calculateStrategy(spot, SOLVERS.provider); } catch (error) { console.error(error); return null; } },
+    stackDepth: S.stackDepth,
+    ...extra,
+  };
+}
+function openLesson(nodeId = null, { exclude = [] } = {}) {
+  const profile = coachProfile();
+  const pick = nodeId ? { nodeId, reason: '' } : pickNextLesson(profile, { exclude });
+  const node = profile.nodes.find((n) => n.id === pick.nodeId);
+  const why = pick.reason || (node?.lastTaught ? 'We studied this before; let\'s see if it stuck' : '');
+  S.tutor.lesson = startLesson(pick.nodeId, coachContext(profile, { reason: why }));
+  S.tutor.topicsOpen = false;
+}
+// A solver pack that arrives while a lesson is still at its opening question (no numbers shown
+// yet) reopens it, so the lesson teaches from the solve and not from the chart estimate.
+function refreshCoachLesson() {
+  const lesson = S.tutor.lesson;
+  if (S.mode !== 'coach' || !lesson || lesson.step !== 'open' || lesson.messages.length > 2) return;
+  const reason = lesson.messages[0]?.facts?.reason ?? '';
+  S.tutor.lesson = startLesson(lesson.nodeId, coachContext(coachProfile(), { reason }));
+  render({ animate: false });
+}
+function coachWorkspace() {
+  if (!S.tutor.lesson) openLesson();
+  return renderCoach({ profile: coachProfile(), lesson: S.tutor.lesson, topicsOpen: S.tutor.topicsOpen });
+}
+function coachReply(input) {
+  const lesson = S.tutor.lesson;
+  if (!lesson) return;
+  const next = advanceLesson(lesson, input, coachContext(coachProfile()));
+  if (next.step === 'done' && lesson.step !== 'done') {
+    S.tutor.log = [...S.tutor.log.slice(-199), lessonLogEntry(next)];
+    writeStoredJson(localProfileKey(STORAGE_COACH_KEY), S.tutor.log);
+  }
+  const request = next.request;
+  S.tutor.lesson = { ...next, request: null };
+  if (request?.next) openLesson(null, { exclude: [lesson.nodeId] });
+  else if (request?.topic) openLesson(request.topic);
+  else if (request?.topics) S.tutor.topicsOpen = true;
+  else if (request?.practice) {
+    return launchGraphPractice(lesson.spot ?? buildSpotFromGraphNode(request.practice, S.stackDepth), request.practice);
+  }
+  renderCoach_();
+}
+function renderCoach_() {
+  render({ animate: false });
+  const thread = document.querySelector('.coach-thread');
+  const last = thread?.lastElementChild;
+  if (last && thread.children.length > 2) last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (S.tutor.topicsOpen) document.querySelector('.coach-topics')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 function workspace() {
   if (S.mode === 'daily') {
     const today = utcDateString();
@@ -2717,9 +2790,12 @@ function workspace() {
       </div>
       ${analysisModal(revealed)}`;
   }
+  if (S.mode === 'coach') return coachWorkspace();
   if (S.mode === 'graph') {
     const personal = buildPersonalGraph(S.drillHistory, [...S.profileHands, ...S.trainingHands]);
-    const tabs = `<div class="kg-view-switch" role="tablist" aria-label="Decision graph views">
+    // The map now opens from the Coach, which replaced the Graph tab; this leads back to it.
+    const back = `<button type="button" class="coach-link coach-back" data-mode="coach">← Back to Coach</button>`;
+    const tabs = `${back}<div class="kg-view-switch" role="tablist" aria-label="Decision graph views">
       <button type="button" role="tab" class="kg-view-tab${S.graphView === 'learn' ? ' is-active' : ''}" data-graph-view="learn" aria-selected="${S.graphView === 'learn'}">Study</button>
       <button type="button" role="tab" class="kg-view-tab${S.graphView === 'my' ? ' is-active' : ''}" data-graph-view="my" aria-selected="${S.graphView === 'my'}">My play</button>
       <button type="button" role="tab" class="kg-view-tab${S.graphView === 'map' ? ' is-active' : ''}" data-graph-view="map" aria-selected="${S.graphView === 'map'}">Map</button>
@@ -3177,6 +3253,22 @@ function onClick(event) {
   if (el('[data-replay-hand]')) {
     const { replayHand, replaySite } = el('[data-replay-hand]').dataset;
     return replayHandInTrainer(replayHand, replaySite);
+  }
+  if (el('[data-coach-choice]')) {
+    const button = el('[data-coach-choice]');
+    return coachReply({ choice: button.dataset.coachChoice, label: button.textContent.trim() });
+  }
+  if (el('[data-coach-topic]')) {
+    if (S.mode !== 'coach') S.mode = 'coach';
+    openLesson(el('[data-coach-topic]').dataset.coachTopic);
+    syncUrl();
+    render({ animate: false });
+    return window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  if (el('[data-coach-command]')) {
+    const command = el('[data-coach-command]').dataset.coachCommand;
+    if (command === 'next') { openLesson(null, { exclude: [S.tutor.lesson?.nodeId].filter(Boolean) }); return renderCoach_(); }
+    if (command === 'full-map') { S.mode = 'graph'; S.graphView = 'map'; syncUrl(); return render({ animate: false }); }
   }
   if (el('[data-graph-view]')) {
     S.graphView = el('[data-graph-view]').dataset.graphView;
@@ -3804,6 +3896,15 @@ function init() {
   bindSizingSwipe();
   container.addEventListener('change', onChange);
   container.addEventListener('submit', (event) => {
+    if (event.target.matches('[data-coach-form]')) {
+      event.preventDefault();
+      const text = String(new FormData(event.target).get('coach-text') || '').trim();
+      if (text) {
+        coachReply({ text });
+        document.querySelector('[data-coach-form] input')?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (event.target.matches('[data-hand-history-paste]')) {
       event.preventDefault();
       S.pasteText = String(new FormData(event.target).get('history') || '').trim();
@@ -3894,7 +3995,7 @@ function init() {
   if (room === 'daily') {
     S.room = 'preflop';
     openDaily(dailyDateParam || utcDateString());
-  } else if (room === 'graph' || room === 'profile' || !room) {
+  } else if (room === 'graph' || room === 'coach' || room === 'profile' || !room) {
     S.mode = room || 'profile';
     S.room = 'preflop';
     compute(createSpot(getSpots()[0].id));
