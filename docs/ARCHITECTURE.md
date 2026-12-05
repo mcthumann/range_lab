@@ -94,9 +94,13 @@ The training rooms deal random hands at tables of 2 to 10 players. New sessions 
 
 The UI holds `{ state, result, previousResult, deltaReason }`. On every edit it calls `updateSpot`, then `calculateStrategy`, and renders `distributionPanel(result, previousResult, deltaReason)`. The meter segments start at the previous widths and animate to the new ones, and the shift panel lists the largest frequency deltas (for example `+24 pp Bet 75% / −24 pp Check`) with the reason for the change.
 
-## 6. Decision Graph View (`src/explorer.js`)
+## 6. Coach (`src/coach-*.js`) and the Decision Graph View (`src/explorer.js`)
 
-`renderGraph(state, spots)` groups spots by mode, street and situation in a separate tab. `renderRanges` draws the hero and opponent 13×13 matrices. **Edit scenario** opens `renderScenarioEditor` beside the distribution, with the live hand available through **Resume hand**.
+The **Coach tab** replaced the Decision Graph tab. It is a Socratic tutor built in plain code: `coach-profile.js` builds the player's leaks, strengths, trends and lesson history from records already on the device; `coach-lessons.js` picks the next lesson, finds the teaching hand in the player's own play, computes every fact with `calculateStrategy` and the trainer's solver router, and runs the conversation (`startLesson`, `advanceLesson`); `coach-curriculum.js` holds the words for each of the 24 curriculum spots, with no numbers; `coach-voice.js` is where model voices plug in, behind a check that drops any reply with a number the engine did not supply; `coach-ui.js` renders the chat with inline hand, mix, range, comparison and map cards. The lesson log is stored under `rangelab.coachLog`. The design and the plan for model voices are in [COACH.md](COACH.md).
+
+The Decision Graph views below are no longer a tab. The Coach opens the full map ("Open the full decision map", or `?room=graph`), with a link back to the Coach.
+
+`renderGraph(state, spots)` groups spots by mode, street and situation. `renderRanges` draws the hero and opponent 13×13 matrices. **Edit scenario** opens `renderScenarioEditor` beside the distribution, with the live hand available through **Resume hand**.
 
 ## Player Profile (`src/hand-history.js`, `src/profile-ui.js`, `src/profile-practice.js`)
 
@@ -122,7 +126,12 @@ New agents working in this repository can use this map to locate any concern qui
 | `src/table.js` | Stateless overhead table and street-by-street hand-log renderer with diff-driven card deal, chip bet, pot sweep, and showdown animations. |
 | `src/ui.js` | Pure HTML renderers for sidebar, room header, action distribution bars, coaching explanation cards, and decision factor disclosures. |
 | `src/explorer.js` | Pure HTML renderers for the Scenario Editor modal, 13×13 Range Matrix tab, and Decision Graph `Study` / `My play` views. |
-| `src/graph.js` | Compact 30-node SVG Decision Graph (`Map` sub-view) and mini-map renderer. |
+| `src/graph.js` | Compact 30-node SVG Decision Graph (`Map` sub-view, opened from the Coach) and mini-map renderer. |
+| `src/coach-profile.js` | Coach player profile: leaks with samples, strengths, per-spot trends, lesson history (`buildCoachProfile`). |
+| `src/coach-curriculum.js` | Coach curriculum: the idea, common reasoning and Socratic replies for each curriculum spot (`CURRICULUM`). |
+| `src/coach-lessons.js` | Coach lesson engine: `pickNextLesson`, `findTeachingHand`, `spotFacts`, `startLesson`, `advanceLesson`. |
+| `src/coach-voice.js` | Coach voice contract for model voices, `SCRIPTED_VOICE`, `speak()` and the `isGrounded()` number check. |
+| `src/coach-ui.js` | Coach tab renderer (`renderCoach`): chat, inline cards, Your game panel. |
 | `src/knowledge-graph.js` | 30-node NLHE curriculum graph, directed edges, filters, and personal hand-history graph aggregation (`buildPersonalGraph`). |
 | `src/practice.js` | Lookalike candidate generator (`repeatSpot`, `createPracticeMix`, `nextMixedSpot`) that perturbs cards, positions, stacks, or bet sizes. |
 | `src/profile-practice.js` | Connects imported hand-history opportunities (`PROFILE_DRILLS`) to 50/50 practice blocks prioritized by lowest accuracy. |
@@ -136,23 +145,26 @@ New agents working in this repository can use this map to locate any concern qui
 
 ### Stylesheet Cascade Order (`index.html`)
 
-The 6 stylesheets load in a fixed cascade order:
+The stylesheets load in a fixed cascade order:
 1. `styles.css` — Root design tokens (`:root`), base reset, desktop sidebar, Player Profile components.
 2. `explorer.css` — Scenario Editor dialog, 13×13 range matrix grids, Decision Graph (`Study` / `My play`).
 3. `table.css` — Overhead oval table (`container-type: inline-size`), container-query (`cqw`) cards/chips/seats, hand log, verdict burst, and `Map` view.
 4. `training.css` — Action frequency bars, coaching copy, and decision factor disclosures.
 5. `app-shell.css` — Mobile/PWA touch ergonomics (`touch-action: manipulation`), iOS safe-area insets (`env(safe-area-inset-*)`), and the portrait-phone 5-tab bottom navigation bar (`<= 760px`).
 6. `polish.css` — Unified 4-step type scale (`--fs-page`, `--fs-panel`, `--fs-body`, `--fs-small`) and viewport-fitted table geometry across all screen classes.
+7. `daily.css` — Daily Challenge header, scorecard and leaderboard.
+8. `coach.css` — Coach tab: chat, inline cards (hand, mix, range, comparison, map slice) and the Your game panel.
 
 ### Event Delegation Contract (`src/app.js`)
 
 `src/app.js` attaches one set of top-level listeners (`click`, `input`, `change`, `submit`, `keydown`) and routes actions through declarative `data-*` attributes:
-- `[data-tab]`: Switches the active room (`training`, `profile`, `graph`, `ranges`, `study`).
+- `[data-tab]`: Switches the active room (`training`, `profile`, `coach`, `ranges`, `study`).
 - `[data-command]`: Triggers controller commands (`deal-hand`, `repeat-spot`, `toggle-raise`, `submit-raise`, `open-preact`, `open-analysis`, `open-settings`, `open-spot-editor`, etc.).
 - `[data-action]`: Commits a discrete hero table action (`Fold`, `Check`, `Call`, `Bet …`, `Raise …`).
 - `[data-size-stop]`: Snaps the custom bet/raise slider to a pot-% stop or `"all-in"`.
 - `[data-seat-index]` / `[data-seat-profile]`: Opens or assigns a per-seat opponent archetype (`gto`, `nit`, `tag`, `lag`, `station`, `maniac`).
 - `[data-preact-id]` / `[data-preact-choice]`: Records an answer to a pre-decision range or equity prompt.
+- `[data-coach-choice]` / `[data-coach-topic]` / `[data-coach-command]` / `[data-coach-form]`: Replies in a Coach lesson, opens a lesson on a curriculum spot, starts a different lesson or opens the full map, and sends typed text.
 - `[data-graph-*]`: Controls filtering, view switching (`Study`, `My play`, `Map`), node selection, and drill launching in the Decision Graph.
 - `[data-profile-action]`: Handles hand-history import, sample loading, clearing, filtering, and profile drill launching.
 
@@ -177,7 +189,8 @@ RangeLab is designed to run identically across desktop browsers, laptops, tablet
 
 | Decision | Reason |
 | --- | --- |
-| The landing room deals a hand at a 6-max table. The Decision Graph has its own tab. | A first-time player can start at a recognizable cash-game table and explore the grouped spots when ready. |
+| The landing room deals a hand at a 6-max table. The Coach has its own tab and the decision map opens from it. | A first-time player can start at a recognizable cash-game table. The Coach teaches from their own play by conversation, so the map is something it shows, not a screen to navigate. |
+| The Coach asks before it tells, has no timers or scores, and always offers "Just tell me". Every number it states comes from the strategy engine, with the source on each card. | It should feel like a tutor, not another quiz. Keeping the facts in code means a model voice can be added later without being trusted with poker numbers. |
 | Room, graph, and profile headings stand on their own. The profile shows ratings, results, and available drills. | Buttons and current state communicate what to do. Removing repeated subtitles and rating explanations keeps the next action easy to find. |
 | The table and action distribution sit side by side on desktop. On phones, the table and actions precede the chart and hand log. | The player can identify the active seat and act quickly, with the probability bar nearby at either screen size. |
 | The table animates visible changes between replay frames and offers a sound toggle. | Cards, chips, and seat actions show how the hand reached a decision. The player can mute the audio and still follow every event. |

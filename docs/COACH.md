@@ -1,0 +1,58 @@
+# The Coach: a Socratic poker tutor
+
+RangeLab's Coach tab is a tutor that knows your game and teaches by asking. It replaces the Decision Graph tab. The other tabs drill and grade; the Coach talks. It opens with a spot from your own play, asks what you were thinking, lets you reason it out, and only then shows the hand, the strategy and the range. The decision map is still there, but as something the Coach shows inside the conversation, not a screen you navigate.
+
+The full design, with costs and options for the model voices, is in the [RangeLab Coach design doc](https://claude.ai/artifact/9JbXtZcNoykCgeVXVM7Tj6).
+
+## What it should feel like
+
+- **It starts with you.** "13% of your 8 trainer decisions here were in the strategy. Let's look at a spot you missed: BB with K♣ 7♦."
+- **It asks before it tells.** You pick the way you were thinking ("My hand is too weak to call"), and it answers with a question: "Weak against what range, though?"
+- **It measures one thing with you.** The price of the call, how often a bet has to work, how wide their range is, who acts last. Real numbers for this hand, worked out in front of you.
+- **It shows the evidence.** Your cards as tiles, the strategy mix with its source, the opponent's range on a 13×13 grid, and where the spot sits on the map.
+- **It shows what moves the decision.** "If you had K9o, would the strategy call more often?" Then the two hands side by side.
+- **It checks transfer, not memory.** One similar hand, not a ten-question quiz.
+- **It closes the loop.** The takeaway goes in your lesson plan, and the Coach shows your accuracy in that spot before and after.
+
+There are no timers, no scores and no right/wrong badges. Replies are suggestions in a chat, and "Just tell me" is always one of them.
+
+## How it is built
+
+The expertise is plain code. A language model is only ever the voice.
+
+| Part | File | What it does |
+| --- | --- | --- |
+| Player profile | `src/coach-profile.js` | Builds leaks (with sample sizes), strengths, per-spot accuracy trends and the lesson history from imported hands, trainer hands, graded decisions, the mistake bank and the lesson log. |
+| Curriculum | `src/coach-curriculum.js` | For each of the 24 curriculum spots: the idea, the common ways of reasoning, and a Socratic reply to each. No numbers. |
+| Lesson engine | `src/coach-lessons.js` | Picks the next lesson, finds the teaching hand (the player's own hand furthest from the solver), computes every fact, and runs the conversation as a small state machine (`startLesson`, `advanceLesson`). |
+| Voice | `src/coach-voice.js` | The plug-in point for model voices and the number check. Today the voice is the engine's own sentences. |
+| Coach tab | `src/coach-ui.js`, `coach.css` | The chat, inline cards (hand, mix, range, comparison, map slice) and the "Your game" panel. |
+
+### Ground truth
+
+Every frequency, EV, equity and price comes from `calculateStrategy` with the same solver router the trainer grades with (preflop solver packs, flop packs, the live solver or the labelled estimate). Each card says which source it used. Every coach message carries the `facts` it was written from, and `isGrounded()` checks that a reply's numbers are among them. A model reply that adds a number of its own is dropped and the engine's sentence is shown instead.
+
+### A lesson
+
+1. **Open.** The leak and the evidence, then the teaching hand as a card. "What were you weighing?"
+2. **Concept.** The player's line of thought picks one measurable concept: `price`, `strength`, `position` or `foldEquity`. The Coach asks, then works it out with the hand's numbers.
+3. **Show.** The strategy mix with `lesson.js`'s reason sentence, and the opponent's range for preflop spots facing a raise.
+4. **Contrast.** One card changed (suitedness or the second card), solved, with a "more, less or the same?" question first.
+5. **Transfer.** A similar hand: "What do you do?" The answer is the strategy's mix, not a grade.
+6. **Close.** The takeaway is logged (`rangelab.coachLog`), and the Coach offers the next lesson, practice of the spot, the map slice, or any topic.
+
+Typed text works without a model for plain intents ("just tell me", "why", "next lesson", "teach me 3-bet pots").
+
+## Next: model voices (step 4)
+
+All voices implement the contract at the top of `src/coach-voice.js` and go through `speak()`:
+
+1. **Chrome's built-in model** (Prompt API, desktop Chrome and Edge), on the device and free. RangeLab already uses it for the Profile summary.
+2. **Apple's on-device model** in the iOS app, through a small Swift plugin with no network access.
+3. **An opt-in hosted small model** (Claude Haiku) for phone browsers, labelled, sending only the current lesson's facts and chat, never the hand history.
+
+A voice can rephrase a message and answer free text from the lesson's facts. It never grades and never adds numbers.
+
+## Privacy
+
+Everything above runs on the device and makes no network requests. Hands, the profile and the lesson log stay in the browser's storage. The hosted voice, when it exists, will be off until the player turns it on and will say what it sends.

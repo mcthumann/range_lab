@@ -28,7 +28,7 @@ Every training room is played at an overhead poker table: seats around an oval, 
 | **Preflop Room** | Simple on purpose. You get a random seat and hand, the players before you act, and you make one preflop decision. You're graded against the live distribution, and the room shows the rest of the preflop action. |
 | **Postflop Room** | You watch the preflop action play out with your seat taking the model's best line (assumed optimal, marked *optimal* in the log), then you take over from the flop to the end of the hand. |
 | **Full-Hand Room** | A full random hand from your first preflop decision to showdown. Every one of your decisions is graded. |
-| **Decision Graph** | A separate tab. It maps how spots connect across positions, actions and streets. |
+| **Coach** | A Socratic tutor that knows your game. It opens with your biggest leak and a hand from your own play, asks what you were thinking before it shows anything, works out the numbers with you, then shows the strategy, the range and where the spot sits on the decision map. No timers or scores. It replaces the Decision Graph tab; the full map opens from the Coach. See [docs/COACH.md](docs/COACH.md). |
 | **Player Profile** | First visits start with hand-history import from PokerStars, GGPoker, ACR, Ignition, 888, PartyPoker or PokerNow. Files are parsed locally. Imported hands can suggest a 50/50 drill and show the hands that prompted it. Practice first and a separate sample session are also available. |
 
 The **Action distribution** shows frequency, EV, and the change from the previous decision. **Why this strategy** explains the action trade-off. Expand **Decision factors** to inspect context and tested shifts. **Edit scenario** opens a live preview for changing cards, bets, or ranges. **Similar spot** repeats the situation with a nearby hand and names the card that changed. **50/50 mix** blends the original pattern and lookalikes whose best line or size changes. **Compare the change** opens a comparison from the same strategy source when one flips the most-used action. The [training review](docs/POKER_TRAINING_REVIEW.md) records playtest findings and follow-up priorities.
@@ -49,7 +49,7 @@ npm run build        # copies the static site into dist/
 node --test tests/*.test.mjs   # runs the test suite
 ```
 
-The app is plain ES modules, so you can also open it from any static file server. Use `?room=preflop|postflop|hand|graph|profile` to open a room. Add `&speed=0` for instant replay in the opening room.
+The app is plain ES modules, so you can also open it from any static file server. Use `?room=preflop|postflop|hand|coach|profile` to open a room (`graph` still opens the full decision map). Add `&speed=0` for instant replay in the opening room.
 
 ## Project layout
 
@@ -61,6 +61,7 @@ table.css                                Overhead table, container-query (cqw) c
 training.css                             Action frequency bars, coaching copy, decision factor disclosures
 app-shell.css                            Mobile/PWA touch ergonomics, iOS safe areas, 5-tab bottom bar
 polish.css                               Unified type scale & fixed-rect table geometry across device tiers
+coach.css                                Coach tab: chat, inline cards, Your game panel
 src/
   app.js                                 Main controller, state S, live simulator playback, event delegator
   ranges.js                              13×13 hand grid, 2–10 seat action order, seat-adjusted presets
@@ -76,10 +77,15 @@ src/
   table.js                               Overhead table & hand-log renderer (diff-driven card/chip animations)
   ui.js                                  Pure HTML renderers for sidebar, headers, distribution, coaching
   explorer.js                            Scenario Editor modal, Range Matrix tab, Decision Graph Study/My play
-  graph.js                               Compact 30-node SVG Decision Graph Map view & mini-map renderer
+  graph.js                               Decision map (opened from the Coach) & mini-map renderer
   knowledge-graph.js                     30-node NLHE curriculum graph, edges, personal hand-history overlay
   practice.js                            Lookalike drill generator & 50/50 mixed-practice queue builder
   profile-practice.js                    Personal leak-targeted drill selector for imported hand histories
+  coach-profile.js                       Coach: player profile (leaks, strengths, trends, lesson history)
+  coach-curriculum.js                    Coach: idea, ways of reasoning and Socratic replies per spot
+  coach-lessons.js                       Coach: next lesson, teaching hand, solver facts, lesson state machine
+  coach-voice.js                         Coach: plug-in point for model voices and the number check
+  coach-ui.js                            Coach tab renderer
   pre-act-questions.js                   Pre-decision range & pot-odds/equity prompts and grading
   range-recap.js                         End-of-hand street-by-street range narrowing recap
   verdict.js                             On-felt verdict burst badge & compact coaching verdict card
