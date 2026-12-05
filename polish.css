@@ -2820,3 +2820,79 @@ html, body {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
 }
+/* ---------- Portrait tablets (an iPad held upright): a tall oval that fills the screen (Claude) ----------
+   The wide desktop oval left the bottom half of an upright tablet empty. Here the table is 4:5,
+   as large as the height left over after the controls allows, centred. Seats keep their angles
+   around the oval (table.js), so they spread out down the long sides as on phones. */
+@media (min-width: 761px) and (orientation: portrait) and (min-height: 900px) {
+  #app .training-grid { --table-w: min(100%, calc((100dvh - 160px) * .8)) !important; }
+  #app .training-grid .table-shell > #table-host { width: var(--table-w); margin-inline: auto; }
+  #app .training-grid .table-shell .poker-table { aspect-ratio: 4 / 5 !important; --ar: 1.25; }
+  #app .training-grid .poker-table .rail { inset: 8% 11% 8.5%; }
+}
+@media (min-width: 761px) and (max-width: 920px) and (orientation: portrait) and (min-height: 900px) {
+  #app .training-grid { --table-w: min(100%, calc((100dvh - 300px) * .8)) !important; }
+  #app .workspace:has(> .training-grid) { padding-top: 12px; padding-bottom: 12px; }
+  #app .workspace:has(> .training-grid) > .room-header { margin-bottom: 0; }
+  #app .workspace:has(> .training-grid) > .room-header h1 { display: none; }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions { margin-left: auto; }
+  #app .training-grid .table-shell { padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+  #app .training-grid .table-shell .poker-table { margin: 0 auto 6px; }
+}
+
+/* ---------- Screen-size polish pass (Claude, 2026-12-05) ---------- */
+
+/* Upright small tablets (761–920 px): the top bar keeps everything on one row; the Settings
+   button is icon-only, as on phones. */
+@media (min-width: 761px) and (max-width: 920px) {
+  #app .sidebar .sidebar-bottom .nav-settings > span { display: none; }
+  #app .sidebar .sidebar-bottom .nav-settings { padding-inline: 9px; }
+}
+
+/* Phone tab bar: one height, icon size and label size on every page, so it no longer jumps
+   between the table rooms (48 px) and Graph or Profile (65 px). Solid, so page text never
+   shows through it. */
+@media (max-width: 760px) {
+  #app .sidebar nav,
+  #app .app-shell:has(.training-grid) > .sidebar nav {
+    padding: 4px calc(4px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left)) !important;
+    background: #0e0a17 !important;
+  }
+  #app .sidebar nav .nav-link,
+  #app .app-shell:has(.training-grid) > .sidebar nav .nav-link {
+    min-height: 46px !important; padding: 4px 2px !important; gap: 3px !important; font-size: .66rem !important;
+  }
+  #app .sidebar nav .nav-link svg,
+  #app .app-shell:has(.training-grid) > .sidebar nav .nav-link svg { width: 18px !important; height: 18px !important; }
+}
+
+/* Analysis popup on phones: the confidence chip shows only its bars (its label stays for
+   screen readers), so "Edit spot" fits on the title row; footer buttons share their rows. */
+@media (max-width: 560px) {
+  #app .analysis-modal-head .solver-confidence > summary > span:not(.solver-confidence-bars) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  #app .analysis-modal-actions > .btn { flex: 1 1 auto; justify-content: center; }
+}
+/* The closed "Ranges" row is one line, not a tall empty box. */
+#app .analysis-modal details.panel.ranges-collapsible { padding: 0 !important; }
+#app .analysis-modal details.panel.ranges-collapsible > summary { padding: 11px 16px; }
+
+/* Graph › Study: the Study / My play / Map tabs line up with the centred lesson below them. */
+#app .kg-view-switch:has(+ .kg-learn) { max-width: 980px; margin-inline: auto; width: 100%; }
+
+/* Graph › Map: pot, stack and position values stay on one line in their tiles. */
+#app .map-stats div { padding: 8px 8px; min-width: 0; }
+#app .map-stats dd { white-space: nowrap; font-size: .84rem; }
+
+/* Profile: the guest note sits right under the title; the experience picker and the basics
+   button share one height and baseline. */
+#app .profile-page > .account-note { margin: -8px 0 0; }
+#app .profile-page > .profile-learning { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+#app .profile-page > .profile-learning select,
+#app .profile-page > .profile-learning > .button { height: 40px; }
+
+/* Daily results: your own score comes first, the leaderboard after it. */
+#app .daily-summary-page > .daily-result-panel { order: -1; }
+/* Daily puzzle pips still to come stay readable. */
+#app .daily-pip:disabled { opacity: .6; }
