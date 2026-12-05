@@ -127,7 +127,7 @@ export function sidebar(mode, players = 9, account = null) {
     <div class="sidebar-top">
       <button class="brand" data-mode="preflop" aria-label="RangeLab home"><span class="brand-mark">♠</span><span><strong>RangeLab</strong></span></button>
       <nav aria-label="Training navigation">
-        ${roomLink('preflop')}${roomLink('postflop')}${roomLink('hand')}
+        ${roomLink('preflop')}${roomLink('hand')}
         ${roomLink('daily')}${roomLink('graph')}${roomLink('profile')}
       </nav>
     </div>
