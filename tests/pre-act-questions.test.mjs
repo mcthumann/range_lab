@@ -371,3 +371,16 @@ test('nothing asked before acting names the player\'s hand or its strength', () 
   }
   assert.ok(asked > 0);
 });
+
+test('a concept answer gets the same result card before acting, without naming what the hero holds', () => {
+  const q = {
+    type: 'bluffQuestions', kind: 'bluffCandidates', vp: 'BB', draw: 'a flush draw', answerId: 'B', correctId: 'A',
+    options: [{ id: 'A', label: 'Ones that can still improve on the river' }, { id: 'B', label: 'Ones that might win at showdown' }],
+  };
+  const before = renderRangeFeedback(q);
+  assert.match(before, /pq-immediate-feedback/);
+  assert.match(before, /✗ Missed/);
+  assert.match(before, /data-command="continue-preact"/);
+  assert.doesNotMatch(before, /This hand has/);
+  assert.match(renderReview([q]), /This hand has a flush draw/);
+});

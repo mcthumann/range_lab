@@ -589,14 +589,15 @@ const conceptQuestion = {
         <span class="pq-bluff-key">${o.id}</span><span class="pq-bluff-title">${esc(o.label)}</span>
       </button>`).join('')}</div>`;
   },
-  review(q) {
+  review(q, { beforeAct = false } = {}) {
     const concept = conceptById(q.kind);
     const right = q.options.find((o) => o.id === q.correctId);
     const correct = q.answerId === q.correctId;
     return {
       correct,
       title: q.title ?? concept?.title ?? 'Concept',
-      text: `${correct ? '' : `Answer: ${right.label}. `}${concept ? concept.explain(q) : ''}`,
+      // Before acting the result leaves out what the hero's own cards hold; the verdict adds it.
+      text: `${correct ? '' : `Answer: ${right.label}. `}${concept ? concept.explain(q, { beforeAct }) : ''}`,
       html: '',
     };
   },
@@ -706,9 +707,9 @@ export function renderAsk(questions) {
   }).join('');
 }
 
-/** Range feedback is shown before the player makes their poker decision. */
+/** Every question's result is shown before the player makes their poker decision. */
 export function renderRangeFeedback(question) {
-  const review = questionType(question).review(question);
+  const review = questionType(question).review(question, { beforeAct: true });
   const equity = question.type === 'equityQuestions';
   const concept = question.type === 'bluffQuestions';
   const estimate = concept || equity ? ''

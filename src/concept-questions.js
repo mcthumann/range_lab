@@ -279,9 +279,9 @@ export const CONCEPTS = [
         draw: drawWords(s),
       };
     },
-    explain(q) {
-      const mine = q.draw ? `This hand has ${q.draw}, so it can win either way.` : 'This hand has no clean draw, so a bluff here wins only when they fold.';
-      return `Semi-bluffs win when they fold and sometimes when they call and you hit. Hands with showdown value would rather check, and hopeless hands give up the river. ${mine}`;
+    explain(q, { beforeAct = false } = {}) {
+      const mine = beforeAct ? '' : q.draw ? ` This hand has ${q.draw}, so it can win either way.` : ' This hand has no clean draw, so a bluff here wins only when they fold.';
+      return `Semi-bluffs win when they fold and sometimes when they call and you hit. Hands with showdown value would rather check, and hopeless hands give up the river.${mine}`;
     },
   },
   {
@@ -346,9 +346,9 @@ export const CONCEPTS = [
         draw: drawWords(s),
       };
     },
-    explain(q) {
-      const mine = q.draw ? `This hand has ${q.draw}.` : 'This hand has no strong draw, so it is not a natural check-raise bluff.';
-      return `Strong draws win when ${q.vp} folds and still have outs when called, so they are the best check-raise bluffs. Hands good enough to call lose value by raising, and hopeless hands have nothing when called. ${mine}`;
+    explain(q, { beforeAct = false } = {}) {
+      const mine = beforeAct ? '' : q.draw ? ` This hand has ${q.draw}.` : ' This hand has no strong draw, so it is not a natural check-raise bluff.';
+      return `Strong draws win when ${q.vp} folds and still have outs when called, so they are the best check-raise bluffs. Hands good enough to call lose value by raising, and hopeless hands have nothing when called.${mine}`;
     },
   },
   {
