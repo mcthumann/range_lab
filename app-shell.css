@@ -1426,3 +1426,38 @@ body {
     color: #56b389 !important;
   }
 }
+
+/* Challenge a friend: desktop share panel (phones use the native share sheet). See src/share.js. */
+.challenge-btn { display: inline-flex; align-items: center; gap: 6px; }
+.share-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 1000;
+  display: grid; place-items: center; padding: 16px;
+  background: rgba(8, 9, 11, 0.62);
+}
+.share-sheet {
+  position: relative; width: min(100%, 380px);
+  padding: 20px 18px 18px; border-radius: 14px;
+  background: #1e2125; border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45); color: #eceef0;
+}
+.share-sheet h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.share-sheet-preview {
+  margin: 0 0 14px; padding: 10px 12px; border-radius: 10px;
+  background: #24282d; color: #c9ced6; font-size: 0.86rem; line-height: 1.4;
+}
+.share-sheet-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.share-sheet-option {
+  display: flex; align-items: center; justify-content: center; min-height: 42px;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #17191c; color: #eceef0; font: inherit; font-size: 0.9rem; font-weight: 600;
+  text-decoration: none; cursor: pointer;
+}
+.share-sheet-option:hover, .share-sheet-option:focus-visible { border-color: #3d9970; outline: none; }
+.share-sheet-option.is-whatsapp { color: #6fdc8c; }
+.share-sheet-option.is-sms { color: #7cc4ff; }
+.share-sheet-close {
+  position: absolute; top: 8px; right: 10px; width: 32px; height: 32px;
+  border: 0; border-radius: 8px; background: transparent; color: #9aa4b2;
+  font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.share-sheet-close:hover { color: #eceef0; }

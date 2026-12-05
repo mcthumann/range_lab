@@ -68,6 +68,7 @@ import { VERDICT_WORD, verdictCard } from './verdict.js';
 import { play as sfx, setSound, soundOn } from './sound.js';
 import { analyzeProfile, classifyDrillDomain, decodeHandHistory, HAND_HISTORY_IMPORT_VERSION, handToProfileRecord, parseHandHistory, PROFILE_MIN_SAMPLES } from './hand-history.js';
 import { renderProfile } from './profile-ui.js';
+import { shareChallenge } from './share.js';
 import { isSampleHand, nextProfileDrill, profileDrillSpot } from './profile-practice.js';
 import { buildProfileSummary, generateProfileSummary, onDeviceAiAvailability } from './profile-summary.js';
 import { createAccountClient } from './account.js';
@@ -1855,6 +1856,15 @@ function advanceDailyPuzzle() {
   }
 }
 
+// The Daily results page adds the day's number and total score to the challenge (never the hands).
+function challengeDailyScore() {
+  if (S.mode !== 'daily' || S.daily.view !== 'summary' || !S.daily.set) return null;
+  const run = dailyRunFor(S.daily.set.date);
+  if (!run?.completed) return null;
+  const summary = summarizeDailyRun(run.entries);
+  return { number: S.daily.set.number, points: summary.totalPoints, maxPoints: summary.maxPoints };
+}
+
 async function copyDailyShare() {
   const set = S.daily.set;
   if (!set) return;
@@ -3343,6 +3353,7 @@ function onClick(event) {
       void loadDailyBoard(S.daily.date, dailyRunFor(S.daily.date));
       break;
     case 'daily-copy-share': void copyDailyShare(); break;
+    case 'share-challenge': void shareChallenge({ daily: challengeDailyScore() }); break;
     case 'dismiss-analysis': S.analysisDismissed = true; render({ animate: false }); break;
     case 'open-analysis': S.analysisDismissed = false; render({ animate: false }); break;
     case 'dismiss-preact': S.preActDismissed = true; render({ animate: false }); break;

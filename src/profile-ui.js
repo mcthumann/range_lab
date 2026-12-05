@@ -476,6 +476,9 @@ export function renderProfile(profile, uiState = {}) {
   return `<div class="profile-page">
     <div class="room-header">
       <h1>Player Profile</h1>
+      <div class="heading-actions">
+        <button type="button" class="button button-ghost challenge-btn" data-command="share-challenge">${icon('share', 15)} Challenge a friend</button>
+      </div>
     </div>
 
     ${renderAccountPanel(uiState)}

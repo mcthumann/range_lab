@@ -159,7 +159,10 @@ export function renderDailyScorecard({
     <section class="panel daily-result-panel" aria-labelledby="daily-result-heading">
       <div class="daily-result-head">
         <h2 id="daily-result-heading">Your score <strong>${summary.totalPoints}</strong><small>/${MAX_DAILY_POINTS}</small></h2>
-        <button type="button" class="btn btn-ghost daily-share-btn" data-command="daily-copy-share">${icon('copy', 15)} ${shareCopied ? 'Copied ✓' : 'Copy result'}</button>
+        <div class="daily-share-actions">
+          <button type="button" class="btn btn-ghost daily-share-btn" data-command="daily-copy-share">${icon('copy', 15)} ${shareCopied ? 'Copied ✓' : 'Copy result'}</button>
+          <button type="button" class="btn btn-ghost challenge-btn" data-command="share-challenge">${icon('share', 15)} Challenge a friend</button>
+        </div>
       </div>
       <ol class="daily-rows">${rows}</ol>
     </section>
