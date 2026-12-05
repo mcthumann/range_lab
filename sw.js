@@ -61,6 +61,7 @@ const PRECACHE_ASSETS = [
   './src/profile-summary.js',
   './src/pwa.js',
   './src/privacy.js',
+  './src/build-features.js',
   './solver/rangelab_solver.wasm',
   './data/spot-template.json',
   './data/solver-examples/example-dataset.json',

@@ -19,6 +19,12 @@ export function iosAccountConfig(env) {
   return config;
 }
 
+// The iOS app ships without the AGPL-3.0 postflop-solver, whose license terms conflict with
+// App Store distribution. Heads-up turn and river spots use precomputed packs and estimates.
+export function iosBuildFeatures() {
+  return `// Written by scripts/build.mjs --ios. See src/build-features.js.\nexport const buildFeatures = ${JSON.stringify({ liveSolver: false })};\n`;
+}
+
 // The commit the app was built from. It is written into index.html (meta rangelab-build), so anyone
 // can unpack the App Store app and compare its files with a build of that exact commit.
 export function iosRelease(cwd) {

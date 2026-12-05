@@ -11,7 +11,7 @@ RangeLab ships to iOS as the same open-source web app, packaged with [Capacitor]
 | PWABuilder or similar generated wrapper | Produces a one-off Xcode project that is harder to rebuild and review from source. |
 | React Native or SwiftUI rewrite | Months of work, two codebases to keep in step, and a second implementation of every privacy promise. |
 
-Apple's guideline 4.2 rejects apps that are only a website in a frame. RangeLab is not: the whole trainer, the solver (WebAssembly) and all data run from files inside the app with no network.
+Apple's guideline 4.2 rejects apps that are only a website in a frame. RangeLab is not: the whole trainer and all its data run from files inside the app with no network.
 
 ## Layout
 
@@ -60,10 +60,9 @@ After any change to the web app, run `npm run build:ios` again (Xcode can stay o
 - [ ] **Privacy Policy URL:** use the public link to [docs/PRIVACY.md](PRIVACY.md) on GitHub.
 - [ ] **Age rating:** answer the "Simulated Gambling" question honestly (poker without real money). Expect an 18+ rating under Apple's current age-rating system.
 - [ ] Add screenshots for 6.9-inch iPhone and 13-inch iPad (the simulator's **File → Save Screen** works).
-- [ ] Settle the license question below before the first submission.
 
 ## Open decisions
 
-**Solver license.** RangeLab includes [postflop-solver](https://github.com/b-inary/postflop-solver), which is AGPL-3.0. Apple's standard App Store terms add usage limits that the GPL family does not allow, which is why some GPL apps were removed in the past. The safe options are to get the solver author's written OK for App Store distribution, or to publish the app under a custom EULA that grants the AGPL's rights. RangeLab's own code is yours, so this only concerns the solver. The app already links its full source (`rangelab-source.tar.gz`), which now includes the iOS project.
+**Solver license (decided: left out on iOS).** RangeLab's live turn and river solver is [postflop-solver](https://github.com/b-inary/postflop-solver), which is AGPL-3.0. Apple's standard App Store terms add usage limits that the GPL family does not allow, so the App Store build ships without it: no `rangelab_solver.wasm`, no solver wrapper source in the in-app source archive, and `src/build-features.js` is rewritten with `liveSolver: false`. Heads-up turn and river spots then use the bundled precomputed packs (solver output, not solver code) and the training estimates, as browsers without WebAssembly workers already do. The website keeps the live solver. `tests/ios-privacy.test.mjs` checks the solver stays out.
 
 **Accounts.** The iOS build is guest-only for now, so the Daily leaderboard and settings sync are off in the app. Apple requires in-app account deletion (guideline 5.1.1(v)) for apps that create accounts, and Google sign-in would also require Sign in with Apple (guideline 4.8). `scripts/ios-config.mjs` refuses an iOS build with accounts until `RANGELAB_IOS_ACCOUNT_DELETION=true` is set, which should only happen once deletion exists. Turning accounts on also changes the App Privacy answer: username and Daily scores become "Data Linked to You" (never hands).

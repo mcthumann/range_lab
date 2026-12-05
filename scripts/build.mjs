@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pagesAccountConfig, writePagesAccounts } from './pages-accounts.mjs';
-import { iosAccountConfig, iosRelease } from './ios-config.mjs';
+import { iosAccountConfig, iosBuildFeatures, iosRelease } from './ios-config.mjs';
 
 const files = [
   'index.html',
@@ -49,10 +49,13 @@ async function readBuildAsset(name) {
   return Buffer.from(source.replace(marker, marker.replace('development', release)));
 }
 
+// The App Store app leaves out the AGPL postflop-solver (binary and wrapper source); see docs/IOS.md.
+const solverFiles = ['solver/rangelab_solver.wasm', 'solver/LICENSE'];
+const shippedFiles = isIosBuild ? files.filter((file) => !solverFiles.includes(file)) : files;
 const sources = [
-  ...files.filter((file) => !file.endsWith('.wasm')),
+  ...shippedFiles.filter((file) => !file.endsWith('.wasm')),
   'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle', 'supabase', '.github/workflows/pages.yml',
-  'solver/Cargo.toml', 'solver/Cargo.lock', 'solver/src', 'solver/examples',
+  ...(isIosBuild ? [] : ['solver/Cargo.toml', 'solver/Cargo.lock', 'solver/src', 'solver/examples']),
   // The iOS app's own source, so the archive is the complete source of the App Store build too.
   'capacitor.config.json', 'package-lock.json', 'ios',
 ];
@@ -123,7 +126,7 @@ if (isSiteBuild) {
   await clearBuildOutput();
   await mkdir(dist, { recursive: true });
   await Promise.all([
-    ...files.map(async (file) => {
+    ...shippedFiles.map(async (file) => {
       const destination = new URL(file, dist);
       if (releaseAssets[file]) await writeFile(destination, await readBuildAsset(file));
       else await cp(new URL(file, root), destination, { recursive: true });
@@ -131,5 +134,6 @@ if (isSiteBuild) {
     writeFile(new URL('rangelab-source.tar.gz', dist), archive),
   ]);
   if (pagesConfig) await writePagesAccounts(dist, pagesConfig);
+  if (isIosBuild) await writeFile(new URL('src/build-features.js', dist), iosBuildFeatures());
   console.log(`Static build is ready in ${outName}/.`);
 }

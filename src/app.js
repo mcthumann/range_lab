@@ -37,6 +37,7 @@ import {
 } from './game.js';
 import { betSizeBounds, calculateStrategy, createDatasetProvider, evaluateCustomSizing, leadingAction, sizeGrade, sizingGuide, actionTone } from './strategy.js';
 import { createRealSolver, workerRunner } from './real-solver.js';
+import { buildFeatures } from './build-features.js';
 import { actionLabel, actionTones, coachingPanel, distributionPanel, icon, roomData, roomHeader, safe, scenarioButton, sidebar, solverConfidenceBadge, strategyStudyContent, titleCase } from './ui.js';
 import { createSolverRouter } from './solver-routing.js';
 import { createGtopenPreflopProvider, GTOPEN_PACKS } from './gtopen-preflop.js';
@@ -428,7 +429,7 @@ async function clearImportedHands() {
 // ---------- real solver: b-inary/postflop-solver (AGPL-3.0) as WebAssembly in a worker ----------
 // Work through the sources available for the actual decision, with the estimate as a final fallback.
 export const SOURCE_CODE_URL = './rangelab-source.tar.gz';
-const REAL = typeof Worker === 'function' && typeof WebAssembly === 'object'
+const REAL = buildFeatures.liveSolver && typeof Worker === 'function' && typeof WebAssembly === 'object'
   ? createRealSolver({ runAsync: workerRunner(new URL('./solver-worker.js', import.meta.url)) })
   : null;
 const SOLVERS = createSolverRouter([
@@ -2845,14 +2846,14 @@ function settingsDialog() {
         <summary>Advanced &amp; solver</summary>
         <div class="settings-advanced-body">
           <fieldset class="explorer-fields"><legend>Solver dataset</legend>
-            <p class="settings-copy">${S.solver ? `${safe(S.solverName)} loaded` : 'Live heads-up solves, saved references, and training estimates'}</p>
+            <p class="settings-copy">${S.solver ? `${safe(S.solverName)} loaded` : buildFeatures.liveSolver ? 'Live heads-up solves, saved references, and training estimates' : 'Saved solver references and training estimates'}</p>
             <div class="settings-row">
               <label class="btn btn-ghost">${icon('plus', 14)} Import JSON<input type="file" accept=".json,application/json" data-solver-file hidden></label>
               <button type="button" class="btn btn-ghost" data-command="load-example">Load example</button>
               ${S.solver ? '<button type="button" class="btn btn-ghost" data-command="clear-solver">Reset</button>' : ''}
             </div>
           </fieldset>
-          <p class="settings-copy">GNU AGPL v3 · Built on <a href="https://github.com/b-inary/postflop-solver" target="_blank" rel="noopener">postflop-solver</a> · <a href="${SOURCE_CODE_URL}" download>Source</a></p>
+          <p class="settings-copy">GNU AGPL v3${buildFeatures.liveSolver ? ' · Built on <a href="https://github.com/b-inary/postflop-solver" target="_blank" rel="noopener">postflop-solver</a>' : ''} · <a href="${SOURCE_CODE_URL}" download>Source</a></p>
         </div>
       </details>
       ${S.settingsNote ? `<p class="explorer-editor-message" role="status">${safe(S.settingsNote)}</p>` : ''}
