@@ -91,6 +91,8 @@ const STORAGE_PROFILE_AI = 'rangelab.profileAiSummary';
 const STORAGE_MISTAKES_KEY = 'rangelab.mistakeBank';
 const STORAGE_ONBOARDING_KEY = 'rangelab.onboarding';
 const STORAGE_DAILY_RUNS_KEY = 'rangelab.dailyRuns.v1';
+// The UTC puzzle date on which the "play today's Daily" prompt last opened, so it shows once a day.
+const STORAGE_DAILY_PROMPT_KEY = 'rangelab.dailyPrompt.v1';
 
 function readStoredJson(key, fallback) {
   try {
@@ -254,6 +256,7 @@ const S = {
     handleDraft: '',
     handleSaving: false,
     handleNotice: '',
+    promptOpen: false,
   },
 };
 // Imported hands must never leave the device, so no remote coaching endpoint is used.
@@ -1619,6 +1622,36 @@ function openDaily(requestedDate = S.daily.date) {
   syncUrl();
 }
 
+// The first time the app opens on a new puzzle day, it asks the player to play today's Daily unless
+// they already finished it. Onboarding and the basics course come first; the prompt waits for them.
+function maybePromptDaily() {
+  const today = utcDateString();
+  if (S.mode === 'daily' || S.daily.promptOpen || S.onboardingStage || S.basicsCourse || today < DAILY_EPOCH) return;
+  if (readStoredJson(STORAGE_DAILY_PROMPT_KEY, null) === today) return;
+  const run = S.daily.runs[today];
+  if (run?.completed || (Array.isArray(run?.entries) && run.entries.length && run.entries.every(Boolean))) return;
+  writeStoredJson(STORAGE_DAILY_PROMPT_KEY, today);
+  S.daily.promptOpen = true;
+  render({ animate: false });
+}
+
+function dailyPromptDialog() {
+  const run = S.daily.runs[utcDateString()];
+  const done = Array.isArray(run?.entries) ? run.entries.filter(Boolean).length : 0;
+  const line = done ? `You have ${DAILY_COUNT - done} of ${DAILY_COUNT} hands left.` : `${DAILY_COUNT} hands, one try each. Everyone gets the same hands.`;
+  return `<dialog class="explorer-dialog daily-prompt-dialog" id="daily-prompt" aria-labelledby="daily-prompt-title" style="width:min(440px, calc(100vw - 24px))">
+    <header class="explorer-dialog-header">
+      <h2 id="daily-prompt-title">${icon('trophy', 18)} Today’s Daily is ready</h2>
+      <button class="explorer-close" type="button" data-command="close-daily-prompt" aria-label="Close">×</button>
+    </header>
+    <div class="explorer-dialog-content"><p class="settings-copy">${line}</p></div>
+    <footer class="explorer-dialog-footer">
+      <button class="button button-muted" type="button" data-command="close-daily-prompt">Not now</button>
+      <button class="button button-primary" type="button" data-command="daily-prompt-play" autofocus>${done ? 'Finish' : 'Play'} today’s Daily</button>
+    </footer>
+  </dialog>`;
+}
+
 function loadDailyPuzzle(index, { openReview = false } = {}) {
   const set = S.daily.set ?? dailySetForDate(S.daily.date);
   S.daily.set = set;
@@ -2846,7 +2879,7 @@ function render({ animate = true } = {}) {
       <main id="workspace" class="workspace" tabindex="-1">${workspace()}</main>
     </div>
   </div>
-  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}${S.account.dialogOpen ? accountDialog() : ''}`;
+  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}${S.account.dialogOpen ? accountDialog() : ''}${S.daily.promptOpen ? dailyPromptDialog() : ''}`;
   window.scrollTo(0, y);
   if (S.settingsOpen) el.querySelector('#settings-dialog')?.showModal();
   if (S.account.dialogOpen) {
@@ -2855,6 +2888,11 @@ function render({ animate = true } = {}) {
     dialog?.addEventListener('close', () => { S.account.dialogOpen = false; });
   }
   if (S.leaksOpen) el.querySelector('#leaks-dialog')?.showModal();
+  if (S.daily.promptOpen && !S.settingsOpen && !S.account.dialogOpen && !S.leaksOpen) {
+    const prompt = el.querySelector('#daily-prompt');
+    prompt?.showModal();
+    prompt?.addEventListener('close', () => { S.daily.promptOpen = false; });
+  }
   el.querySelector('#leaks-dialog')?.addEventListener('close', () => { S.leaksOpen = false; });
   for (const group of closedGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.removeAttribute('open');
   for (const group of openGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.setAttribute('open', '');
@@ -3263,6 +3301,15 @@ function onClick(event) {
     }
     case 'drill-mistakes': S.leaksOpen = true; render({ animate: false }); break;
     case 'close-leaks': S.leaksOpen = false; document.getElementById('leaks-dialog')?.close(); break;
+    case 'close-daily-prompt': S.daily.promptOpen = false; document.getElementById('daily-prompt')?.close(); break;
+    case 'daily-prompt-play': {
+      S.daily.promptOpen = false;
+      document.getElementById('daily-prompt')?.close();
+      if (S.mode === 'hand' && S.hand && !S.hand.complete && !S.practice
+        && !window.confirm('Leaving Full Hand will end this hand. Leave the room?')) break;
+      S.daily.date = utcDateString();
+      return setRoom('daily');
+    }
     case 'practice-leak': launchMistakeDrill(el('[data-command]').dataset.leak); break;
     case 'next-mistake': launchMistakeDrill(); break;
     case 'toggle-exploit-mode': {
@@ -3843,7 +3890,9 @@ function init() {
   } else {
     setRoom(roomData[room] && ROOMS.includes(room) ? room : 'preflop', { initial: true });
   }
-  void initializeAccount(room);
+  // Ask once the account (and so onboarding) has settled, and again when the app comes back on a new day.
+  void initializeAccount(room).finally(maybePromptDaily);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybePromptDaily(); });
   loadGtopenPreflop();
   for (const load of [loadBundledReference]) {
     void load().then((provider) => {
