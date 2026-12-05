@@ -52,11 +52,11 @@ export function handWords(hero, board) {
   return base === 'no pair' ? 'no pair and no draw' : `${base} with no draw`;
 }
 
-/** "the paired 10-10-4 flop", "this dry Q-7-2 flop". */
+/** "a paired 10♠ 10♦ 4♣ flop", "a dry Q♥ 7♣ 2♦ flop": the real cards, drawn as tiles in the write-up. */
 export function boardWords(board, street) {
   if (board.length < 3) return '';
   const texture = getBoardTexture(board);
-  const shown = board.map(rankText).join('-');
+  const shown = board.map(cardText).join(' ');
   const word = { paired: 'paired', monotone: 'monotone', wet: 'wet', dry: 'dry' }[texture] ?? '';
   return `${word ? `a ${word} ` : 'a '}${shown} ${street}`;
 }

@@ -12,7 +12,8 @@ import { blockerEffect, comboFeatures, createReasoner, neighborCombos, rangeComb
 const wasm = readFileSync(new URL('../solver/rangelab_solver.wasm', import.meta.url));
 const { instance } = await WebAssembly.instantiate(wasm, {});
 const run = wasmRunner(instance);
-const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'");
+// Tags and the text-style selector after card-tile suits (card-tiles.js) are dropped.
+const text = (html) => html.replace(/<[^>]+>/g, '').replace(/\uFE0E/g, '').replace(/&#39;/g, "'");
 
 async function reasoned(spot) {
   const record = solveWith(run, spot);

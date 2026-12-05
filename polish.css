@@ -1907,6 +1907,31 @@ html, body {
 @keyframes gl-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (max-width: 700px) { .decision-insight p { font-size: 15.5px; } }
 
+/* ---------- Card tiles in the write-up (src/card-tiles.js) ----------
+   Cards named in the explanation text drawn as small card faces that scale with the text (em
+   units), so they fit the key line, the "Why?" body and the question results on any screen.
+   Specific cards carry their suit; hand classes ("J-10 offsuit", "AKs") are plain rank tiles. */
+.ct-hand, .ct-phrase { white-space: nowrap; }
+.ct-hand { display: inline-flex; align-items: center; gap: .16em; margin: 0 .08em; vertical-align: -.22em; }
+.ct {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 1.5em; height: 1.36em; padding: 0 .26em; border-radius: .3em;
+  background: #f6f7f9; color: #15181c; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1), 0 1px 1.5px rgba(0, 0, 0, .45);
+  font-size: .9em; font-weight: 800; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+  text-decoration: none; text-transform: none;
+}
+.ct-suit { margin-left: .06em; font-size: .95em; font-weight: 400; }
+.ct-h, .ct-d { color: #c62f3a; }
+#app .four-color-deck .ct[data-suit="d"] { color: #1d4ed8 !important; }
+#app .four-color-deck .ct[data-suit="c"] { color: #15803d !important; }
+/* Suitless: a muted face, so it never reads as a particular card. */
+.ct.ct-rank { background: #d9dde6; color: #2a3140; min-width: 1.36em; }
+.ct-mark {
+  margin-left: .06em; font-size: .86em; font-weight: 800; line-height: 1; transform: translateY(-.1em);
+  color: #c4b2ff; letter-spacing: 0;
+}
+.ct-mark-offsuit { color: #b9c2d4; }
+
 /* ---------- What drove it: the few factors that moved the play (Claude) ----------
    Replaces the ranked factor list: at most three tested factors, one plain line each. */
 .coach-factors.is-drivers { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .08); }

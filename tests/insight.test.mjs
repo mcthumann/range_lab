@@ -17,7 +17,8 @@ const read = {
   close: { share: 0.05, kinds: [] },
   behind: { share: 0.25, kinds: ['sets'] },
 };
-const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'");
+// Tags and the text-style selector after card-tile suits (card-tiles.js) are dropped.
+const text = (html) => html.replace(/<[^>]+>/g, '').replace(/\uFE0E/g, '').replace(/&#39;/g, "'");
 
 const all = (out) => [out.key, out.support ?? '', ...out.paragraphs].map(text).join(' ');
 
@@ -26,7 +27,7 @@ test('the key line is the lesson: hand, board, mechanism, and the pick that was 
   assert.equal(out.heading, 'Why calling');
   // Reason-first: it names the hand, the board and why raising is worse, not just the EV table.
   assert.match(text(out.key), /^Raising with an overpair folds out the worse hands you beat and gets called by the better ones/);
-  assert.match(text(out.key), /An overpair on a dry J-7-2 flop is good enough to call/);
+  assert.match(text(out.key), /An overpair on a dry J♦7♣2♥ flop is good enough to call/);
   assert.doesNotMatch(text(out.key), /BB worse than/);
   // The specific cost of the pick stays visible under it.
   assert.match(text(out.support), /^Raising puts more money in while 25% of their range \(sets\) already beats you\.$/);
@@ -39,7 +40,7 @@ test('the key line is the lesson: hand, board, mechanism, and the pick that was 
 
 test('a spot played right gets the same reason-first note as a miss; an obvious miss names the error', () => {
   const good = decisionInsight({ spot, result, read, chosen: result.actions[1], tone: 'good' });
-  assert.match(text(good.key), /^An overpair on a dry J-7-2 flop is good enough to call/);
+  assert.match(text(good.key), /^An overpair on a dry J♦7♣2♥ flop is good enough to call/);
   assert.ok(good.rule);
   const out = decisionInsight({ spot, result, read, chosen: result.actions[0], full: false });
   assert.match(text(out.key), /^Folding gives up a profitable call/);
@@ -96,7 +97,7 @@ test('hands of your own kind are named higher or lower, and the board texture is
   const r = { actions: [{ id: 'check', frequency: 20, ev: 1 }, { id: 'bet-small', frequency: 80, ev: 1.2 }], factors: [] };
   const rd = { position: 'BB', ahead: { share: 0.68, kinds: ['no pair'] }, close: { share: 0.06, kinds: [] }, behind: { share: 0.26, kinds: ['underpairs', 'top pair'] } };
   const t = all(decisionInsight({ spot: s, result: r, read: rd, chosen: r.actions[0], tone: 'miss' }));
-  assert.match(t, /on a (dry|wet|paired|monotone) Q-6-5 flop/);
+  assert.match(t, /on a (dry|wet|paired|monotone) Q♥6♣5♠ flop/);
   assert.match(t, /mostly higher underpairs and top pair/);
 });
 

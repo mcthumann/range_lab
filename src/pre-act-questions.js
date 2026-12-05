@@ -16,6 +16,7 @@ import { equityVsRange, lineClassWeights, lineRange } from './range-recap.js';
 import { preflopOpeningRange } from './preflop-gto.js';
 import { rangeWeightBand, rangeWeightText } from './ranges.js';
 import { buildConceptQuestion, conceptById } from './concept-questions.js';
+import { cardTiles } from './card-tiles.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const LETTERS = ['A', 'B', 'C'];
@@ -738,13 +739,13 @@ export function renderReview(questions, { compact = false } = {}) {
     if (compact) {
       return `<details class="panel pq-review-item is-compact ${r.correct ? 'is-correct' : 'is-wrong'}">
       <summary class="pq-review-head"><strong>${esc(r.title)}</strong><span class="pq-mark">${r.correct ? '✓ Right' : '✗ Missed'}</span></summary>
-      <p>${esc(r.text)}</p>
+      <p>${cardTiles(esc(r.text))}</p>
       ${r.html}
     </details>`;
     }
     return `<section class="panel pq-review-item ${r.correct ? 'is-correct' : 'is-wrong'}" aria-label="${esc(r.title)}">
       <header class="pq-review-head"><strong>${esc(r.title)}</strong><span class="pq-mark">${r.correct ? '✓ Right' : '✗ Missed'}</span></header>
-      <p>${esc(r.text)}</p>
+      <p>${cardTiles(esc(r.text))}</p>
       ${r.html}
     </section>`;
   }).join('');

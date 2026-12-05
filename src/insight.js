@@ -7,6 +7,7 @@ import { decidingFactor, handKind, relativeKinds } from './hand-read.js';
 import { getBoardTexture } from './game.js';
 import { boardChangeLine, openRangeLine } from './reasoning.js';
 import { lessonFor } from './lesson.js';
+import { cardTiles } from './card-tiles.js';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]] ?? ''}`;
@@ -394,7 +395,10 @@ function keyFor(word) {
   return null;
 }
 
-/** Escapes each paragraph and links the first use of each glossary term across them all. */
+/**
+ * Escapes each paragraph, links the first use of each glossary term across them all, and draws the
+ * cards it names as small card tiles (card-tiles.js).
+ */
 export function glossify(paragraphs) {
   const used = new Set();
   return paragraphs.map((text) => safe(text).replace(TERM_RE, (word) => {
@@ -403,7 +407,7 @@ export function glossify(paragraphs) {
     if (!key || used.has(key) || ((key === 'EV' || key === 'SPR') && word !== key)) return word;
     used.add(key);
     return `<button type="button" class="gl-term" data-gloss="${safe(key)}" aria-expanded="false">${word}</button>`;
-  }));
+  })).map(cardTiles);
 }
 
 export function glossaryDefinition(key) { return DEF.get(key) ?? ''; }
