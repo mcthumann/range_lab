@@ -1,0 +1,569 @@
+/**
+ * @module coach-lessons
+ * The Coach's lesson engine: plain code that decides what to teach, finds the hand from the
+ * player's own play that shows it best, and runs a short Socratic conversation about it.
+ *
+ * The engine owns every fact. Frequencies, EVs, equities and prices come from the strategy engine
+ * (`solve(spot)`, the same solver router the trainer grades with); the words come from
+ * `coach-curriculum.js`. A language model (step 4, `coach-voice.js`) may later rephrase a message,
+ * but only from the `facts` the engine attached to it.
+ *
+ * A lesson is a plain object. `startLesson()` opens one and `advanceLesson()` takes the player's
+ * reply (a tapped choice id or typed text) and returns the next lesson object, with the new
+ * messages appended to `messages` and the replies on offer in `choices`.
+ */
+import { isInPosition, rangeMatrix, updateSpot } from './game.js';
+import { GRAPH_NODES, buildSpotFromGraphNode, connectedPath, getGraphNode } from './knowledge-graph.js';
+import { lessonFor } from './lesson.js';
+import { CURRICULUM, curriculumFor } from './coach-curriculum.js';
+
+const RANKS = '23456789TJQKA';
+const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const DAY = 24 * 60 * 60 * 1000;
+const round = (x, d = 0) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
+const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]] ?? ''}`;
+const cardsText = (cards = []) => cards.map(cardText).join(' ');
+const rankWord = (r) => ({ A: 'ace', K: 'king', Q: 'queen', J: 'jack', T: '10' }[r] ?? r);
+const rankShown = (r) => (r === 'T' ? '10' : r);
+
+/** "K7o", "QJs", "88": the hand class of two hole cards. */
+export function handClass(cards = []) {
+  if (cards.length !== 2) return '';
+  const [a, b] = [...cards].sort((x, y) => RANKS.indexOf(y[0]) - RANKS.indexOf(x[0]));
+  if (a[0] === b[0]) return a[0] + b[0];
+  return `${a[0]}${b[0]}${a[1] === b[1] ? 's' : 'o'}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Facts: every number a message may use, computed from the spot and the engine's result.
+// ---------------------------------------------------------------------------------------------
+
+const COMBOS = (hand) => (hand.length === 2 ? 6 : hand.endsWith('s') ? 4 : 12);
+
+/** Share of all 1,326 starting hands in a range (weights or a preset), in percent. */
+export function rangeWidth(spot) {
+  const weights = spot.opponentRangeWeights && Object.keys(spot.opponentRangeWeights).length ? spot.opponentRangeWeights : null;
+  const rows = rangeMatrix(weights ?? spot.opponentRange ?? 'balanced', spot.opponentPosition, {}, spot.players ?? 6).flat();
+  const combos = rows.reduce((total, { hand, weight }) => total + COMBOS(hand) * (weights ? (weights[hand] ?? 0) : weight), 0);
+  return round((combos / 1326) * 100);
+}
+
+const actionFamily = (id) => (id.startsWith('bet') ? 'bet' : id);
+const AGGRESSIVE = new Set(['bet', 'raise', 'all-in']);
+
+/** The strategy's mix for a spot as rounded, labelled rows, largest first. */
+export function mixOf(result) {
+  return (result?.actions ?? [])
+    .map((a) => ({ id: a.id, label: a.label, frequency: round(a.frequency), ev: round(a.ev, 2), size: a.size }))
+    .sort((a, b) => b.frequency - a.frequency);
+}
+
+/** How often the strategy takes one family of play ('fold', 'check', 'call', 'bet', 'raise', 'all-in'). */
+export function familyRate(result, family) {
+  return round((result?.actions ?? []).filter((a) => actionFamily(a.id) === family).reduce((t, a) => t + a.frequency, 0));
+}
+
+/** The family of the strategy's most frequent play. */
+export function leadFamily(result) {
+  const totals = new Map();
+  for (const a of result?.actions ?? []) totals.set(actionFamily(a.id), (totals.get(actionFamily(a.id)) ?? 0) + a.frequency);
+  return [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+const VERB = { fold: ['fold', 'folds'], check: ['check', 'checks'], call: ['call', 'calls'], bet: ['bet', 'bets'], raise: ['raise', 'raises'], 'all-in': ['go all-in', 'goes all-in'] };
+
+export function spotFacts(spot, result) {
+  const mix = mixOf(result);
+  const best = mix[0] ?? null;
+  const aggressive = mix.filter((a) => AGGRESSIVE.has(actionFamily(a.id)) && a.id !== 'all-in')
+    .sort((a, b) => b.frequency - a.frequency)[0] ?? mix.find((a) => a.id === 'all-in') ?? null;
+  const invested = Math.max(0, (spot.stackDepth ?? 0) - (spot.effectiveStack ?? spot.stackDepth ?? 0));
+  const risk = aggressive ? round(Math.max(0, aggressive.size - (spot.street === 'preflop' ? invested : 0)), 2) : null;
+  // First in preflop nobody has bet yet: the "call" amount is the open's cost, not a price.
+  const firstIn = spot.street === 'preflop' && spot.spotType === 'rfi';
+  const facing = (spot.toCall ?? 0) > 0 && !firstIn;
+  return {
+    firstIn,
+    facing,
+    foldPlural: firstIn && spot.heroPosition !== 'SB',
+    foldWho: firstIn ? (spot.heroPosition === 'SB' ? 'the big blind' : 'the players behind you') : spot.opponentPosition,
+    hand: cardsText(spot.heroCards),
+    handClass: handClass(spot.heroCards),
+    board: cardsText(spot.board),
+    street: spot.street,
+    hero: spot.heroPosition,
+    opponent: spot.opponentPosition,
+    pot: round(spot.pot, 2),
+    toCall: round(spot.toCall ?? 0, 2),
+    final: facing ? round(spot.pot + spot.toCall, 2) : null,
+    needed: facing ? round((spot.toCall / (spot.pot + spot.toCall)) * 100) : null,
+    equity: round(result?.equity),
+    width: rangeWidth(spot),
+    inPosition: isInPosition(spot),
+    mix,
+    best,
+    bet: aggressive && risk > 0 ? { label: aggressive.label, risk, breakEven: round((risk / (risk + spot.pot)) * 100) } : null,
+    source: result?.source ?? 'Training estimate',
+    exact: Boolean(result?.exact),
+    bars: result?.confidence?.bars ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// What to teach next
+// ---------------------------------------------------------------------------------------------
+
+const ORDER = GRAPH_NODES.map((n) => n.id);
+
+/**
+ * The next lesson: the strongest leak the player has not just been taught, else the next spot
+ * they have played but not studied, else the next spot in curriculum order.
+ * @returns {{ nodeId, kind: 'leak'|'played'|'new', reason }}
+ */
+export function pickNextLesson(profile, { now = Date.now(), exclude = [] } = {}) {
+  const skip = new Set(exclude);
+  const node = (id) => profile.nodes.find((n) => n.id === id);
+  const fixed = (id) => {
+    const entry = profile.taught.find((t) => t.nodeId === id);
+    return entry && entry.after.n >= 4 && entry.after.accuracy >= 75;
+  };
+  const leaks = profile.leaks
+    .filter((leak) => !skip.has(leak.nodeId) && !fixed(leak.nodeId))
+    .map((leak) => {
+      const taught = node(leak.nodeId)?.lastTaught;
+      const recent = taught && now - taught < 2 * DAY;
+      return { ...leak, rank: recent ? leak.score * 0.3 : leak.score };
+    })
+    .sort((a, b) => b.rank - a.rank);
+  if (leaks[0]) {
+    const top = leaks[0].reasons[0];
+    return { nodeId: leaks[0].nodeId, kind: 'leak', reason: top.text };
+  }
+  const untaught = profile.nodes.filter((n) => !n.lastTaught && !skip.has(n.id));
+  const played = untaught.filter((n) => n.seen > 0).sort((a, b) => b.seen - a.seen)[0];
+  if (played) return { nodeId: played.id, kind: 'played', reason: `You have played this ${played.seen} ${played.seen === 1 ? 'time' : 'times'} and we have not studied it yet` };
+  const next = ORDER.find((id) => untaught.some((n) => n.id === id)) ?? ORDER.filter((id) => !skip.has(id))
+    .sort((a, b) => (node(a)?.lastTaught ?? 0) - (node(b)?.lastTaught ?? 0))[0] ?? ORDER[0];
+  return { nodeId: next, kind: 'new', reason: '' };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The teaching hand
+// ---------------------------------------------------------------------------------------------
+
+const BUCKET_WORDS = {
+  open: { agg: 'raised', passive: 'limped', fold: 'folded' },
+  facing: { agg: 'raised', passive: 'called', fold: 'folded' },
+  first: { agg: 'bet', passive: 'checked', fold: 'folded' },
+};
+const BUCKET_OF = (id) => (id === 'fold' ? 'fold' : AGGRESSIVE.has(actionFamily(id)) ? 'agg' : 'passive');
+
+function handSpot(template, hand) {
+  if (hand.heroCards?.length !== 2) return null;
+  try {
+    const patch = { heroCards: hand.heroCards };
+    const need = template.board.length;
+    if (need && hand.board?.length >= need) patch.board = hand.board.slice(0, need);
+    const spot = updateSpot(template, patch);
+    if (spot.heroCards.join() !== hand.heroCards.join()) return null;
+    return spot;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Candidate teaching hands for a spot from the player's own records, best first: saved mistakes
+ * (full spots), then played hands with their cards, then the curriculum's own example.
+ */
+export function teachingCandidates(profile, nodeId, { stackDepth = 100, limit = 6 } = {}) {
+  const template = buildSpotFromGraphNode(nodeId, stackDepth);
+  const mistakes = [...(profile.examples?.mistakesByNode?.get(nodeId) ?? [])]
+    .sort((a, b) => (b.loss || 0) - (a.loss || 0))
+    .map((entry) => ({ spot: entry.spot, origin: 'mistake', loss: entry.loss || 0, ts: entry.ts ?? null }));
+  const played = [...(profile.examples?.handsByNode?.get(nodeId) ?? [])]
+    .filter(({ hand }) => hand.heroCards?.length === 2)
+    .sort((a, b) => (b.hand.ts ?? 0) - (a.hand.ts ?? 0))
+    .map(({ hand, bucket }) => ({ spot: handSpot(template, hand), origin: hand.source === 'training' ? 'trainer' : 'imported', bucket, ts: hand.ts ?? null, site: hand.site }))
+    .filter((c) => c.spot);
+  const seen = new Set();
+  const unique = [...mistakes, ...played].filter((c) => {
+    const key = handClass(c.spot.heroCards) + c.spot.board.join('');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [...unique.slice(0, limit), { spot: template, origin: 'example', ts: null }];
+}
+
+/**
+ * The hand to teach from: among the player's own candidates, the one where what they did was
+ * furthest from the solver (a saved mistake counts by its loss). Falls back to the example.
+ */
+export function findTeachingHand(profile, nodeId, solve, options = {}) {
+  const street = getGraphNode(nodeId)?.street;
+  const candidates = teachingCandidates(profile, nodeId, { ...options, limit: street === 'preflop' ? 6 : 3 });
+  let best = null;
+  for (const candidate of candidates) {
+    const result = solve(candidate.spot);
+    let gap = 0;
+    if (candidate.origin === 'mistake') gap = 100 + candidate.loss;
+    else if (candidate.bucket) {
+      gap = 100 - (result?.actions ?? []).filter((a) => BUCKET_OF(a.id) === candidate.bucket).reduce((t, a) => t + a.frequency, 0);
+    } else if (candidate.origin === 'example') gap = -1;
+    if (!best || gap > best.gap) best = { ...candidate, result, gap };
+  }
+  const kind = spotFacts(best.spot, best.result);
+  const words = kind.firstIn ? BUCKET_WORDS.open : kind.facing ? BUCKET_WORDS.facing : BUCKET_WORDS.first;
+  return { ...best, did: best.bucket ? words[best.bucket] : null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contrasts: one card changed, solved, so the player can see what moves the decision.
+// ---------------------------------------------------------------------------------------------
+
+function variant(spot, cards, change) {
+  const used = new Set(spot.board);
+  if (cards.some((c) => !c || used.has(c)) || cards[0] === cards[1]) return null;
+  try {
+    const next = updateSpot(spot, { heroCards: cards });
+    return next.heroCards.join() === cards.join() ? { spot: next, change } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Nearby hands: the other suitedness, and the lower card a little higher or lower. */
+export function contrastSpots(spot) {
+  const [a, b] = [...spot.heroCards].sort((x, y) => RANKS.indexOf(y[0]) - RANKS.indexOf(x[0]));
+  const taken = new Set([...spot.board, a, b]);
+  const out = [];
+  const pair = a[0] === b[0];
+  if (!pair) {
+    const suited = a[1] === b[1];
+    const suit = suited ? 'shdc'.split('').find((s) => s !== a[1] && !taken.has(b[0] + s)) : (!taken.has(b[0] + a[1]) ? a[1] : null);
+    if (suit) out.push(variant(spot, [a, b[0] + suit], { kind: 'suit', words: suited ? 'offsuit instead of suited' : 'suited instead of offsuit', to: handClass([a, b[0] + suit]) }));
+  }
+  for (const step of [2, -2, 3, -3]) {
+    const r = RANKS[RANKS.indexOf(b[0]) + step];
+    if (!r) continue;
+    if (pair) {
+      const cards = [r + a[1], r + b[1]];
+      if (cards.some((c) => taken.has(c))) continue;
+      out.push(variant(spot, cards, { kind: 'pair', words: `${rankShown(r)}s instead of ${rankShown(a[0])}s`, from: rankShown(a[0]), to: handClass(cards) }));
+      continue;
+    }
+    if (r === a[0] || RANKS.indexOf(r) > RANKS.indexOf(a[0])) continue;
+    const card = r + b[1];
+    if (taken.has(card)) continue;
+    out.push(variant(spot, [a, card], { kind: 'kicker', words: `a ${rankWord(r)} instead of the ${rankWord(b[0])}`, from: rankShown(b[0]), to: handClass([a, card]) }));
+  }
+  return out.filter(Boolean);
+}
+
+/** The most instructive contrast: one that changes the leading play, else the biggest shift. */
+export function bestContrast(spot, result, solve) {
+  const family = leadFamily(result);
+  if (!family) return null;
+  const base = familyRate(result, family);
+  let pick = null;
+  for (const candidate of contrastSpots(spot).slice(0, 5)) {
+    const r = solve(candidate.spot);
+    const rate = familyRate(r, family);
+    const flips = leadFamily(r) !== family;
+    const score = (flips ? 1000 : 0) + Math.abs(rate - base);
+    if (!pick || score > pick.score) pick = { ...candidate, result: r, family, rate, base, score };
+  }
+  return pick;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The conversation
+// ---------------------------------------------------------------------------------------------
+
+const say = (text, facts = null, card = null) => ({ from: 'coach', text, ...(facts ? { facts } : {}), ...(card ? { card } : {}) });
+const you = (text) => ({ from: 'you', text });
+const choice = (id, text) => ({ id, text });
+const TELL = choice('tell', 'Just tell me');
+const MORE = (play) => [choice('more', `More often`), choice('less', `Less often`), choice('same', `About the same`), TELL];
+
+function bucketOfPercent(p) {
+  return p < 33 ? 'low' : p <= 50 ? 'mid' : 'high';
+}
+const PERCENT_CHOICES = [choice('low', 'Under a third'), choice('mid', 'A third to a half'), choice('high', 'Over half'), choice('walk', 'Walk me through it')];
+
+function mapCard(nodeId, profile) {
+  const path = connectedPath(nodeId);
+  const status = (id) => profile?.nodes?.find((n) => n.id === id)?.status ?? 'unseen';
+  const leak = new Set(profile?.leaks?.map((l) => l.nodeId) ?? []);
+  const item = (n) => ({ id: n.id, title: n.title, status: leak.has(n.id) ? 'leak' : status(n.id) });
+  return {
+    type: 'map',
+    focus: item(getGraphNode(nodeId)),
+    before: (path.parents ?? []).map((p) => item(p.node)).slice(0, 3),
+    after: (path.children ?? []).map((c) => item(c.node)).slice(0, 3),
+  };
+}
+
+function lineWords(node) {
+  return node.actionHistory.join(', ').replace(/, ([^,]*)$/, ' and $1').toLowerCase();
+}
+
+/** Opens a lesson on a curriculum spot. `ctx = { profile, solve, now, stackDepth, reason }`. */
+export function startLesson(nodeId, ctx) {
+  const node = getGraphNode(nodeId) ?? GRAPH_NODES[0];
+  const course = curriculumFor(node.id);
+  const teach = findTeachingHand(ctx.profile, node.id, ctx.solve, { stackDepth: ctx.stackDepth });
+  const facts = spotFacts(teach.spot, teach.result);
+  const lesson = {
+    nodeId: node.id, title: node.title, step: 'open', startedAt: ctx.now ?? Date.now(),
+    spot: teach.spot, origin: teach.origin, facts, messages: [], choices: [],
+  };
+  const evidence = ctx.reason ? `${ctx.reason.replace(/\.$/, '')}. ` : '';
+  const where = node.street === 'preflop' ? `${facts.hero} with ${facts.hand}` : `${facts.hand} on ${facts.board}`;
+  const opener = {
+    mistake: `${evidence}Let's look at a spot you missed in the trainer: ${where}. It cost about ${round(teach.loss, 1)} BB against the strategy.`,
+    trainer: `${evidence}Let's look at one of your hands from the trainer: ${where}.${teach.did ? ` You ${teach.did}.` : ''}`,
+    imported: `${evidence}Let's look at one of your own hands${teach.site ? ` from ${teach.site}` : ''}: ${where}.${teach.did ? ` You ${teach.did}.` : ''}`,
+    example: `${evidence}${evidence ? 'Let\'s work through' : 'Let\'s start with'} a standard spot: ${where}.`,
+  }[teach.origin];
+  const handCard = { type: 'hand', heroCards: teach.spot.heroCards, board: teach.spot.board, line: lineWords(node), hero: facts.hero, opponent: facts.opponent, pot: facts.pot, toCall: facts.facing ? facts.toCall : 0 };
+  const ask = teach.did
+    ? `Before I show you anything: what were you weighing when you ${teach.did}?`
+    : 'Before I show you anything: what would you be weighing here?';
+  lesson.messages = [
+    say(opener, { pot: facts.pot, toCall: facts.toCall, loss: round(teach.loss, 1), reason: ctx.reason ?? '' }, handCard),
+    say(ask),
+  ];
+  lesson.choices = [...course.thoughts.map((t, i) => choice(`thought:${i}`, t.text)), choice('unsure', "I'm not sure"), TELL];
+  return lesson;
+}
+
+function conceptQuestion(concept, f) {
+  if (concept === 'price' && f.needed != null) {
+    return { text: `You put in ${f.toCall} BB to win a pot of ${round(f.pot + f.toCall, 2)} BB. How often does that call need to win?`, choices: PERCENT_CHOICES };
+  }
+  if (concept === 'foldEquity' && f.bet) {
+    return { text: `Say you ${f.bet.label.toLowerCase()}, risking ${f.bet.risk} BB to win the ${f.pot} BB pot. How often ${f.foldPlural ? 'do' : 'does'} ${f.foldWho} need to fold for that to profit with no help from your cards?`, choices: PERCENT_CHOICES };
+  }
+  if (concept === 'position') {
+    return { text: `So on the next streets, who acts last: you or ${f.opponent}?`, choices: [choice('me', 'I do'), choice('them', `${f.opponent} does`), TELL] };
+  }
+  if (f.street !== 'preflop') {
+    return { text: `Against everything ${f.opponent} can have here, how often do you think ${f.hand} wins at showdown?`, choices: PERCENT_CHOICES };
+  }
+  return { text: `How wide do you think ${f.opponent}'s range is here?`, choices: [choice('narrow', 'Mostly strong hands'), choice('wide', 'A wide mix'), choice('unsure', 'Not sure')] };
+}
+
+function conceptAnswer(concept, f, picked) {
+  if (concept === 'price' && f.needed != null) {
+    const right = bucketOfPercent(f.needed);
+    const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `It's ${picked === 'high' || (picked === 'mid' && right === 'low') ? 'less' : 'more'} than that. `;
+    const verdict = f.equity == null ? '' : f.equity >= f.needed
+      ? ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, so the raw price is covered. What is left is whether you can realize that equity.`
+      : ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, short of the price before anything else counts.`;
+    return say(`${lead}${f.toCall} ÷ (${f.pot} + ${f.toCall}) is about ${f.needed}%. That is the share of the time a call has to win.${verdict}`, { toCall: f.toCall, pot: f.pot, final: f.final, needed: f.needed, equity: f.equity });
+  }
+  if (concept === 'foldEquity' && f.bet) {
+    const right = bucketOfPercent(f.bet.breakEven);
+    const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `It's ${picked === 'high' || (picked === 'mid' && right === 'low') ? 'less' : 'more'} than that. `;
+    return say(`${lead}${f.bet.risk} ÷ (${f.bet.risk} + ${f.pot}) is about ${f.bet.breakEven}%. If ${f.foldWho} ${f.foldPlural ? 'fold' : 'folds'} more often than that, the bet profits even when you never win at showdown, and your hand's equity is a bonus on top.`, { risk: f.bet.risk, pot: f.pot, breakEven: f.bet.breakEven });
+  }
+  if (concept === 'position') {
+    const lead = (picked === 'me') === f.inPosition ? 'Yes. ' : picked === 'tell' ? '' : 'Other way round. ';
+    return say(f.inPosition
+      ? `${lead}You act last, so you see what ${f.opponent} does before you decide. Hands realize more of their equity in position.`
+      : `${lead}${f.opponent} acts last, so you decide first on every later street. That costs you some of your equity, and the strategy plays fewer marginal hands because of it.`);
+  }
+  if (f.street !== 'preflop') {
+    const right = bucketOfPercent(f.equity);
+    const lead = picked === 'walk' ? '' : picked === right ? 'About right. ' : `It's ${picked === 'high' || (picked === 'mid' && right === 'low') ? 'less' : 'more'} than that. `;
+    return say(`${lead}Against the range the strategy gives ${f.opponent} here, ${f.hand} wins about ${f.equity}% at showdown. That counts every hand they can have, not only the ones that will call a bet.`, { equity: f.equity });
+  }
+  const lead = picked === 'narrow' && f.width > 25 ? 'Wider than that. ' : picked === 'wide' && f.width <= 25 ? 'Narrower than that. ' : '';
+  return say(`${lead}${f.opponent} plays about ${f.width}% of all hands here, and ${f.hand} wins about ${f.equity}% at showdown against that range.`, { width: f.width, equity: f.equity });
+}
+
+function showStep(lesson, ctx) {
+  const f = lesson.facts;
+  const result = ctx.solve(lesson.spot);
+  const best = result?.actions?.length ? [...result.actions].sort((a, b) => b.frequency - a.frequency)[0] : null;
+  const why = best ? lessonFor({ spot: lesson.spot, result, best })?.text : null;
+  const mixWords = f.mix.filter((a) => a.frequency >= 1).map((a) => `${a.label.toLowerCase()} ${a.frequency}%`).join(', ');
+  const messages = [
+    // `why` is lesson.js's own sentence from the same result, so its numbers are engine facts too.
+    say(`Here is what the strategy does with ${f.hand}: ${mixWords}.${why ? ` ${why}` : ''}`, { ...f, why }, {
+      type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand,
+    }),
+  ];
+  if (f.street === 'preflop' && f.facing) {
+    messages.push(say(`${f.opponent}'s range is drawn below, with your hand marked.`, null, { type: 'range', spot: lesson.spot, title: `${f.opponent} range`, mark: f.handClass }));
+  }
+  const contrast = bestContrast(lesson.spot, result, ctx.solve);
+  if (!contrast) return { ...lesson, step: 'transfer-ask', messages: [...lesson.messages, ...messages] };
+  messages.push(say(`Now a question about what drives it. If you had ${contrast.change.to}, ${contrast.change.words}, would the strategy ${VERB[contrast.family][0]} more often, less often, or about the same?`, { change: contrast.change }));
+  return { ...lesson, step: 'contrast', contrast, messages: [...lesson.messages, ...messages], choices: MORE() };
+}
+
+function contrastReply(lesson, picked) {
+  const c = lesson.contrast;
+  const verb = VERB[c.family][1];
+  const diff = c.rate - c.base;
+  const actual = Math.abs(diff) < 5 ? 'same' : diff > 0 ? 'more' : 'less';
+  const lead = picked === 'tell' ? '' : picked === actual ? 'Yes. ' : 'Not quite. ';
+  const cf = spotFacts(c.spot, c.result);
+  const why = {
+    suit: 'Suited hands make flushes and so win bigger pots when they hit; that extra playability is often what moves a borderline hand.',
+    kicker: 'A higher second card wins more often when you pair, and is dominated by fewer of the hands that continue.',
+    pair: 'Bigger pairs are ahead of more of the range and face fewer overcards later.',
+  }[c.change.kind] ?? '';
+  const other = leadFamily(c.result);
+  const instead = other && other !== c.family ? ` and ${VERB[other][1]} ${familyRate(c.result, other)}% instead` : '';
+  return say(`${lead}With ${lesson.facts.hand} the strategy ${verb} ${c.base}% of the time; with ${c.change.to} it ${verb} ${c.rate}%${instead}. Equity against the range goes from ${lesson.facts.equity}% to ${cf.equity}%. ${lesson.spot.street === 'preflop' ? why : ''}`.trim(), {
+    change: c.change, hand: lesson.facts.handClass, base: c.base, rate: c.rate, insteadRate: other && other !== c.family ? familyRate(c.result, other) : null, equity: lesson.facts.equity, contrastEquity: cf.equity,
+  }, { type: 'compare', rows: [
+    { hand: lesson.facts.hand, handClass: lesson.facts.handClass, rate: c.base, best: lesson.facts.best?.label },
+    { hand: cardsText(c.spot.heroCards), handClass: c.change.to, rate: c.rate, best: cf.best?.label },
+  ], verb });
+}
+
+function transferAsk(lesson, ctx) {
+  const options = contrastSpots(lesson.spot).filter((c) => !lesson.contrast || c.spot.heroCards.join() !== lesson.contrast.spot.heroCards.join());
+  const pick = options[Math.floor((ctx.random ?? Math.random)() * options.length)] ?? null;
+  if (!pick) return closeLesson(lesson);
+  const result = ctx.solve(pick.spot);
+  const facts = spotFacts(pick.spot, result);
+  const actions = facts.mix.map((a) => choice(`act:${a.id}`, a.label));
+  return {
+    ...lesson,
+    step: 'transfer',
+    transfer: { spot: pick.spot, facts },
+    messages: [...lesson.messages, say(`One more, so it sticks. Same spot, but now you hold ${facts.hand}. What do you do?`, facts, {
+      type: 'hand', heroCards: pick.spot.heroCards, board: pick.spot.board, hero: facts.hero, opponent: facts.opponent, pot: facts.pot, toCall: facts.facing ? facts.toCall : 0,
+    })],
+    choices: [...actions, TELL],
+  };
+}
+
+function transferReply(lesson, picked) {
+  const f = lesson.transfer.facts;
+  const mine = f.mix.find((a) => `act:${a.id}` === picked);
+  const mixWords = f.mix.filter((a) => a.frequency >= 1).map((a) => `${a.label.toLowerCase()} ${a.frequency}%`).join(', ');
+  const verdict = !mine ? '' : mine.id === f.best?.id ? ' That is its main play.'
+    : mine.frequency >= 10 ? ` ${mine.label} is part of the mix.` : ` ${mine.label} is rare here (${mine.frequency}%).`;
+  return say(`The strategy with ${f.hand}: ${mixWords}.${verdict}`, f, { type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand });
+}
+
+function closeLesson(lesson) {
+  const course = curriculumFor(lesson.nodeId);
+  return {
+    ...lesson,
+    step: 'done',
+    takeaway: course.idea,
+    messages: [...lesson.messages, say(`The takeaway: ${course.idea}`), say(`I've added this to your lesson plan. I'll watch this spot in your next hands and tell you if it improves.`)],
+    choices: [choice('next', 'Next lesson'), choice('practice', 'Practice this spot'), choice('map', 'Show me where this fits'), choice('topics', 'Pick a topic')],
+  };
+}
+
+/** Typed text without a language model: a few plain intents, nothing guessed. */
+export function readIntent(text = '') {
+  const t = text.toLowerCase().trim();
+  if (!t) return { intent: 'empty' };
+  if (/\b(just tell|tell me|skip|answer|show me)\b/.test(t)) return { intent: 'tell' };
+  if (/\b(next|another|new) (lesson|one|topic)\b/.test(t)) return { intent: 'next' };
+  if (/\bwhy\b/.test(t)) return { intent: 'why' };
+  const topic = findTopic(t);
+  if (topic) return { intent: 'topic', nodeId: topic };
+  return { intent: 'unknown' };
+}
+
+const TOPIC_WORDS = [
+  [/big blind|bb defen|defend/, 'pf-bb-defend'],
+  [/small blind|blind vs blind|bvb/, 'pf-bvb-open'],
+  [/4-?bet|four.?bet/, 'pf-4bet-oop'],
+  [/3-?bet|three.?bet|squeeze/, 'pf-3bet-ip'],
+  [/open|rfi|steal/, 'pf-rfi'],
+  [/check.?raise/, 'fl-srp-hu-xr'],
+  [/c-?bet|continuation/, 'fl-srp-hu-dry'],
+  [/probe/, 'tn-probe-oop'],
+  [/barrel|turn/, 'tn-double-barrel'],
+  [/bluff.?catch|hero call|river call/, 'rv-bluff-catch'],
+  [/thin value|value bet/, 'rv-thin-value'],
+  [/jam|shove|all.?in/, 'rv-3bp-jam'],
+  [/multiway|three.?way|3.?way/, 'fl-srp-3way-cbet'],
+];
+function findTopic(t) {
+  return TOPIC_WORDS.find(([re]) => re.test(t))?.[1] ?? null;
+}
+
+/**
+ * The player's reply: `{ choice: id, label }` for a tapped reply or `{ text }` for typed text.
+ * Returns the next lesson object. `ctx` as in `startLesson`.
+ */
+export function advanceLesson(lesson, input, ctx) {
+  const typed = typeof input?.text === 'string';
+  const intent = typed ? readIntent(input.text) : null;
+  const picked = typed ? (intent.intent === 'tell' ? 'tell' : null) : input?.choice;
+  const echo = typed ? input.text.trim() : (input?.label ?? lesson.choices.find((c) => c.id === picked)?.text ?? '');
+  let next = { ...lesson, messages: [...lesson.messages, ...(echo ? [you(echo)] : [])] };
+
+  if (typed && !picked) {
+    if (intent.intent === 'why') {
+      return { ...next, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
+    }
+    if (intent.intent === 'topic' || intent.intent === 'next') {
+      return { ...next, request: intent.intent === 'topic' ? { topic: intent.nodeId } : { next: true } };
+    }
+    return { ...next, messages: [...next.messages, say("I can't read free text on this device yet, so tap a reply, or say \"just tell me\", \"why\", or a topic like \"teach me 3-bet pots\".")] };
+  }
+
+  const f = lesson.facts;
+  switch (lesson.step) {
+    case 'open': {
+      if (picked === 'tell') return showStep(next, ctx);
+      const thought = picked?.startsWith('thought:') ? curriculumFor(lesson.nodeId).thoughts[Number(picked.split(':')[1])] : null;
+      const concept = thought?.concept ?? (f.toCall > 0 ? 'price' : 'strength');
+      // First in there is no price and no single opponent range yet: every line of thought leads to fold equity.
+      const usable = f.firstIn && f.bet ? 'foldEquity'
+        : (concept !== 'price' || f.needed != null) && (concept !== 'foldEquity' || f.bet) ? concept : 'strength';
+      const q = conceptQuestion(usable, f);
+      const lead = thought ? `${thought.reply} ` : 'That is fine, it is what we are here for. Let\'s start from one thing we can measure. ';
+      return { ...next, step: 'concept', concept: usable, messages: [...next.messages, say(`${lead}${q.text}`, f)], choices: q.choices };
+    }
+    case 'concept': {
+      next = { ...next, messages: [...next.messages, conceptAnswer(lesson.concept, f, picked)] };
+      return { ...next, step: 'show-ask', choices: [choice('show', 'Show me the strategy'), choice('why', 'Why does that matter?')] };
+    }
+    case 'show-ask': {
+      if (picked === 'why') next = { ...next, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
+      return showStep(next, ctx);
+    }
+    case 'contrast': {
+      next = { ...next, messages: [...next.messages, contrastReply(lesson, picked)] };
+      return transferAsk(next, ctx);
+    }
+    case 'transfer-ask':
+      return transferAsk(next, ctx);
+    case 'transfer': {
+      if (picked !== 'tell') next = { ...next, messages: [...next.messages, transferReply(lesson, picked)] };
+      else next = { ...next, messages: [...next.messages, transferReply(lesson, null)] };
+      return closeLesson(next);
+    }
+    case 'done': {
+      if (picked === 'map') return { ...next, messages: [...next.messages, say(`This is where ${lesson.title.toLowerCase()} sits among the spots around it. Tap one to study it next.`, null, mapCard(lesson.nodeId, ctx.profile))] };
+      return { ...next, request: picked === 'next' ? { next: true } : picked === 'practice' ? { practice: lesson.nodeId } : picked === 'topics' ? { topics: true } : null };
+    }
+    default:
+      return next;
+  }
+}
+
+/** The lesson log entry for a finished lesson. */
+export function lessonLogEntry(lesson, now = Date.now()) {
+  return { nodeId: lesson.nodeId, ts: now, takeaway: lesson.takeaway ?? curriculumFor(lesson.nodeId).idea, hand: lesson.facts.hand, origin: lesson.origin };
+}
+
+/** A map card for any spot, for the Coach's opening view. */
+export { mapCard };
+
+/** Every curriculum spot has teaching content. */
+export const TEACHABLE = Object.freeze(GRAPH_NODES.filter((n) => CURRICULUM[n.id]).map((n) => n.id));

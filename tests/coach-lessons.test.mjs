@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GRAPH_NODES, buildSpotFromGraphNode } from '../src/knowledge-graph.js';
+import { calculateStrategy } from '../src/strategy.js';
+import { updateSpot } from '../src/game.js';
+import { CURRICULUM, CONCEPTS } from '../src/coach-curriculum.js';
+import { buildCoachProfile } from '../src/coach-profile.js';
+import {
+  TEACHABLE, advanceLesson, contrastSpots, findTeachingHand, handClass, lessonLogEntry, pickNextLesson,
+  rangeWidth, readIntent, spotFacts, startLesson,
+} from '../src/coach-lessons.js';
+import { SCRIPTED_VOICE, isGrounded, numbersIn, speak } from '../src/coach-voice.js';
+
+const solve = (spot) => calculateStrategy(spot);
+const ctx = (profile, extra = {}) => ({ profile, solve, random: () => 0.4, now: 10_000, ...extra });
+
+test('every curriculum spot has teaching content with known concepts', () => {
+  assert.equal(TEACHABLE.length, GRAPH_NODES.length);
+  for (const node of GRAPH_NODES) {
+    const entry = CURRICULUM[node.id];
+    assert.ok(entry.idea.length > 40, node.id);
+    assert.equal(entry.thoughts.length, 3, node.id);
+    for (const t of entry.thoughts) assert.ok(CONCEPTS.includes(t.concept), `${node.id}: ${t.concept}`);
+    // Curriculum words carry no numbers: numbers come from the solver at lesson time.
+    assert.deepEqual(numbersIn([entry.idea, ...entry.thoughts.map((t) => t.reply)].join(' ').replace(/\d-bet/g, '')), [], node.id);
+  }
+});
+
+test('the next lesson is the strongest leak, else a played spot, else the course order', () => {
+  const empty = buildCoachProfile({});
+  assert.deepEqual(pickNextLesson(empty), { nodeId: 'pf-rfi', kind: 'new', reason: '' });
+  const spot = buildSpotFromGraphNode('rv-bluff-catch');
+  const leaky = buildCoachProfile({ mistakes: [{ key: 'r', spot, loss: 3 }] });
+  const pick = pickNextLesson(leaky);
+  assert.equal(pick.nodeId, 'rv-bluff-catch');
+  assert.equal(pick.kind, 'leak');
+  assert.match(pick.reason, /1 saved mistake here, 3 BB lost/);
+  // Taught a moment ago: another leak or spot comes first when there is one.
+  const taught = buildCoachProfile({ mistakes: [{ key: 'r', spot, loss: 3 }], log: [{ nodeId: 'rv-bluff-catch', ts: 9_000 }] });
+  assert.equal(pickNextLesson(taught, { now: 10_000, exclude: ['rv-bluff-catch'] }).nodeId, 'pf-rfi');
+});
+
+test('the teaching hand comes from the player when they have one, with what they did', () => {
+  const hand = {
+    id: 'h1', site: 'RangeLab Training', source: 'training', ts: 5, players: 6, heroPosition: 'BB', opponentPosition: 'BTN',
+    heroCards: ['Kc', '7d'], board: [], bbDefendOpp: true, threeBetOpp: true, bbFolded: true, potBB: 2.5,
+  };
+  const profile = buildCoachProfile({ simulated: [hand] });
+  const teach = findTeachingHand(profile, 'pf-bb-defend', solve);
+  assert.equal(teach.origin, 'trainer');
+  assert.deepEqual(teach.spot.heroCards, ['Kc', '7d']);
+  assert.equal(teach.did, 'folded');
+  const fallback = findTeachingHand(buildCoachProfile({}), 'pf-bb-defend', solve);
+  assert.equal(fallback.origin, 'example');
+});
+
+test('facts are the engine numbers: price, equity, range width and the mix', () => {
+  const spot = updateSpot(buildSpotFromGraphNode('pf-bb-defend'), { heroCards: ['Jh', '9h'] });
+  const result = solve(spot);
+  const f = spotFacts(spot, result);
+  assert.equal(f.needed, Math.round((1.5 / 5.5) * 100));
+  assert.equal(f.equity, Math.round(result.equity));
+  assert.equal(f.handClass, 'J9s');
+  assert.ok(f.width > 20 && f.width < 80);
+  assert.equal(rangeWidth({ ...spot, opponentRangeWeights: { AA: 1 } }), 0);
+  assert.equal(f.mix.reduce((t, a) => t + a.frequency, 0) >= 99, true);
+  assert.equal(handClass(['7d', 'Kc']), 'K7o');
+});
+
+test('contrasts change one card and keep the rest of the spot', () => {
+  const spot = updateSpot(buildSpotFromGraphNode('pf-bb-defend'), { heroCards: ['Kc', '7d'] });
+  const contrasts = contrastSpots(spot);
+  assert.ok(contrasts.some((c) => c.change.kind === 'suit' && c.change.to === 'K7s'));
+  assert.ok(contrasts.some((c) => c.change.kind === 'kicker' && c.change.to === 'K9o'));
+  for (const c of contrasts) {
+    assert.equal(c.spot.pot, spot.pot);
+    assert.equal(c.spot.heroCards[0], 'Kc');
+  }
+});
+
+test('a lesson asks before it tells and walks to a takeaway the player can log', () => {
+  const profile = buildCoachProfile({});
+  let lesson = startLesson('pf-bb-defend', ctx(profile));
+  assert.equal(lesson.step, 'open');
+  assert.equal(lesson.messages.at(-1).text.startsWith('Before I show you anything'), true);
+  assert.ok(lesson.choices.some((c) => c.id === 'tell'));
+  // No strategy numbers before the player has answered.
+  assert.ok(!lesson.messages.some((m) => m.card?.type === 'mix'));
+
+  lesson = advanceLesson(lesson, { choice: 'thought:2' }, ctx(profile));
+  assert.equal(lesson.step, 'concept');
+  assert.equal(lesson.concept, 'price');
+  lesson = advanceLesson(lesson, { choice: 'low' }, ctx(profile));
+  assert.match(lesson.messages.at(-1).text, /^Right\. 1\.5 ÷ \(4 \+ 1\.5\) is about 27%/);
+  lesson = advanceLesson(lesson, { choice: 'show' }, ctx(profile));
+  assert.ok(lesson.messages.some((m) => m.card?.type === 'mix'));
+  assert.ok(lesson.messages.some((m) => m.card?.type === 'range'));
+  assert.equal(lesson.step, 'contrast');
+  lesson = advanceLesson(lesson, { choice: 'less' }, ctx(profile));
+  assert.ok(lesson.messages.some((m) => m.card?.type === 'compare'));
+  assert.equal(lesson.step, 'transfer');
+  lesson = advanceLesson(lesson, { choice: lesson.choices[0].id }, ctx(profile));
+  assert.equal(lesson.step, 'done');
+  assert.match(lesson.messages.at(-2).text, /^The takeaway: /);
+  const entry = lessonLogEntry(lesson, 123);
+  assert.deepEqual(Object.keys(entry).sort(), ['hand', 'nodeId', 'origin', 'takeaway', 'ts']);
+  assert.equal(entry.nodeId, 'pf-bb-defend');
+  const done = advanceLesson(lesson, { choice: 'next' }, ctx(profile));
+  assert.deepEqual(done.request, { next: true });
+});
+
+test('every number a coach message states is one of its facts or the engine sentence', () => {
+  const profile = buildCoachProfile({});
+  for (const nodeId of ['pf-rfi', 'fl-srp-hu-xr', 'rv-bluff-catch']) {
+    let lesson = startLesson(nodeId, ctx(profile));
+    for (let i = 0; i < 8 && lesson.step !== 'done'; i += 1) lesson = advanceLesson(lesson, { choice: lesson.choices[0].id }, ctx(profile));
+    assert.equal(lesson.step, 'done', nodeId);
+    // Checked against the message's own facts only, not against its own sentence.
+    for (const m of lesson.messages.filter((x) => x.from === 'coach')) {
+      assert.ok(isGrounded(m.text, m.facts ?? {}), m.text);
+    }
+  }
+});
+
+test('typed text without a model: plain intents only, never a guess', () => {
+  assert.equal(readIntent('just tell me').intent, 'tell');
+  assert.deepEqual(readIntent('teach me 3-bet pots'), { intent: 'topic', nodeId: 'pf-3bet-ip' });
+  assert.equal(readIntent('why?').intent, 'why');
+  assert.equal(readIntent('next lesson').intent, 'next');
+  assert.equal(readIntent('hmm what about my aunt').intent, 'unknown');
+  const profile = buildCoachProfile({});
+  const lesson = startLesson('pf-rfi', ctx(profile));
+  const replied = advanceLesson(lesson, { text: 'hmm what about my aunt' }, ctx(profile));
+  assert.equal(replied.step, 'open');
+  assert.match(replied.messages.at(-1).text, /can't read free text/);
+  assert.deepEqual(advanceLesson(lesson, { text: 'teach me river bluff catching' }, ctx(profile)).request, { topic: 'rv-bluff-catch' });
+});
+
+test('a voice may rephrase but not add numbers', async () => {
+  const message = { from: 'coach', text: 'A call needs about 27% equity.', facts: { needed: 27, equity: 50 } };
+  assert.equal(await speak(SCRIPTED_VOICE, message), message.text);
+  const honest = { id: 'test', phrase: async () => 'You need to win 27% of the time, and you win 50%.' };
+  assert.equal(await speak(honest, message), 'You need to win 27% of the time, and you win 50%.');
+  const inventive = { id: 'test', phrase: async () => 'You need 27%, and solvers defend 64% here.' };
+  assert.equal(await speak(inventive, message), message.text);
+  const broken = { id: 'test', phrase: async () => { throw new Error('offline'); } };
+  assert.equal(await speak(broken, message), message.text);
+  assert.ok(isGrounded('Your 10♠ blocks two of their flushes', {}));
+});
