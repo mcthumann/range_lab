@@ -106,6 +106,10 @@ RangeLab is built as a zero-dependency, offline-capable ES module web applicatio
 - **Laptops & Desktops (`>= 921px × 561px` and `>= 1100px`)**: Fullscreen borderless table (`100dvh`-fitted) with floating corner HUD/log and a 3-column non-scrolling `Hand Analysis` modal.
 - **iOS WebKit & Native WebView Compatibility**: Uses `viewport-fit=cover`, `100dvh` dynamic viewport sizing, user-activation-gated WebAudio (`src/sound.js`), `ArrayBuffer`-based WASM instantiation (`src/solver-worker.js`), and `try/catch`-guarded `localStorage` persistence.
 
+## iPhone and iPad app
+
+The App Store app is this same web app, bundled with Capacitor so it runs offline and collects no data. See [docs/IOS.md](docs/IOS.md) to build it (needs a Mac with Xcode) and [docs/PRIVACY.md](docs/PRIVACY.md) for how hand privacy is enforced and how to check it yourself.
+
 ## Solver
 
 Heads-up **turn and river** decisions are solved live by [postflop-solver](https://github.com/b-inary/postflop-solver) (Wataru Inariba, discounted CFR, no card abstraction), compiled to WebAssembly (`solver/rangelab_solver.wasm`, 1.5 MB) and run in a background worker (`src/solver-worker.js`). A turn solve takes about a second, a river well under one. Grading, the probability bar and the bet/raise size guide read its output through `solverProvider` (`src/real-solver.js`). If you act before a solve finishes, grading waits up to 8 s for it.
@@ -127,5 +131,7 @@ RangeLab is licensed under the **GNU Affero General Public License v3 or later**
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the layers, how data flows between them, and the module contracts.
 - [docs/SPOT_TEMPLATE.md](docs/SPOT_TEMPLATE.md): every field of the JSON spot template, with validation rules and examples.
 - [docs/SOLVER_DATA.md](docs/SOLVER_DATA.md): plugging in PioSolver / GTO+ outputs and a live LLM coaching endpoint.
+- [docs/IOS.md](docs/IOS.md): the App Store build, release steps, and open decisions.
+- [docs/PRIVACY.md](docs/PRIVACY.md): the hand-privacy promise, how it is enforced, and how to verify it.
 - [docs/EXTENDING.md](docs/EXTENDING.md): recipes for adding opponent profiles, spots, solver datasets, actions and UI panels.
 - [COLLABORATION.md](COLLABORATION.md): who owns which files while several agents work in this folder.

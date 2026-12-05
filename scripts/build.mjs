@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pagesAccountConfig, writePagesAccounts } from './pages-accounts.mjs';
+import { iosAccountConfig, iosRelease } from './ios-config.mjs';
 
 const files = [
   'index.html',
@@ -24,11 +25,16 @@ const files = [
   'solver/LICENSE',
 ];
 const root = new URL('../', import.meta.url);
-const dist = new URL('dist/', root);
 const isSiteBuild = process.argv.includes('--site');
 const isPagesBuild = process.argv.includes('--pages');
-const pagesConfig = isPagesBuild ? pagesAccountConfig(process.env) : null;
-const release = /^[0-9a-f]{40}$/i.test(process.env.GITHUB_SHA ?? '') ? process.env.GITHUB_SHA.toLowerCase() : 'development';
+// --ios builds the files the App Store app bundles (see docs/IOS.md). They go to dist-ios/,
+// which Capacitor copies into the Xcode project, so the app never loads code from a website.
+const isIosBuild = process.argv.includes('--ios');
+const outName = isIosBuild ? 'dist-ios' : 'dist';
+const dist = new URL(`${outName}/`, root);
+const pagesConfig = isPagesBuild ? pagesAccountConfig(process.env) : isIosBuild ? iosAccountConfig(process.env) : null;
+const release = isIosBuild ? iosRelease(fileURLToPath(root))
+  : /^[0-9a-f]{40}$/i.test(process.env.GITHUB_SHA ?? '') ? process.env.GITHUB_SHA.toLowerCase() : 'development';
 const releaseAssets = {
   'index.html': '<meta name="rangelab-build" content="development">',
   'sw.js': "const BUILD_REVISION = 'development';",
@@ -47,8 +53,14 @@ const sources = [
   ...files.filter((file) => !file.endsWith('.wasm')),
   'README.md', 'package.json', 'scripts', 'tools', 'tests', 'docs', 'worker', 'drizzle', 'supabase', '.github/workflows/pages.yml',
   'solver/Cargo.toml', 'solver/Cargo.lock', 'solver/src', 'solver/examples',
+  // The iOS app's own source, so the archive is the complete source of the App Store build too.
+  'capacitor.config.json', 'package-lock.json', 'ios',
 ];
-const archive = execFileSync('tar', ['-czf', '-', ...sources], {
+// Leave out what Xcode and Capacitor generate inside ios/ (the copied web build, build products).
+const generated = ['ios/App/App/public', 'ios/App/App/capacitor.config.json', 'ios/App/App/config.xml',
+  'ios/App/build', 'ios/App/output', 'ios/App/Pods', 'ios/capacitor-cordova-ios-plugins',
+  'ios/App/CapApp-SPM/.build', '*/xcuserdata', '*/DerivedData', '.DS_Store'];
+const archive = execFileSync('tar', ['-czf', '-', ...generated.map((path) => `--exclude=${path}`), ...sources], {
   cwd: fileURLToPath(root),
   maxBuffer: 8 * 1024 * 1024,
 });
@@ -74,12 +86,12 @@ async function addWorkerAsset(name, assets) {
 
 async function clearBuildOutput() {
   const outputPath = resolve(fileURLToPath(dist));
-  if (outputPath !== resolve(fileURLToPath(root), 'dist')) throw new Error('Invalid build output path.');
+  if (outputPath !== resolve(fileURLToPath(root), outName)) throw new Error('Invalid build output path.');
   const output = await lstat(outputPath).catch(error => {
     if (error.code !== 'ENOENT') throw error;
   });
   if (output && !output.isDirectory()) throw new Error('Build output must be a regular directory.');
-  if (output && await realpath(outputPath) !== resolve(await realpath(root), 'dist')) {
+  if (output && await realpath(outputPath) !== resolve(await realpath(root), outName)) {
     throw new Error('Build output must stay inside the workspace.');
   }
   await rm(outputPath, { recursive: true, force: true });
@@ -119,5 +131,5 @@ if (isSiteBuild) {
     writeFile(new URL('rangelab-source.tar.gz', dist), archive),
   ]);
   if (pagesConfig) await writePagesAccounts(dist, pagesConfig);
-  console.log('Static build is ready in dist/.');
+  console.log(`Static build is ready in ${outName}/.`);
 }

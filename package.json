@@ -7,6 +7,13 @@
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "build:pages": "node scripts/build.mjs --pages",
-    "build:site": "node scripts/build.mjs --site"
+    "build:site": "node scripts/build.mjs --site",
+    "build:ios": "node scripts/build.mjs --ios && cap sync ios",
+    "ios": "npm run build:ios && cap open ios"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.0",
+    "@capacitor/core": "9.1.0",
+    "@capacitor/ios": "9.1.0"
   }
 }

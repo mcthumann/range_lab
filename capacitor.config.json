@@ -1,0 +1,15 @@
+{
+  "appId": "io.github.mcthumann.rangelab",
+  "appName": "RangeLab",
+  "webDir": "dist-ios",
+  "loggingBehavior": "none",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#111214",
+    "webContentsDebuggingEnabled": true
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false },
+    "CapacitorCookies": { "enabled": false }
+  }
+}
