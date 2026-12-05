@@ -381,9 +381,9 @@ export function equityBucket(equity, needed) {
 }
 
 const BUCKETS = [
-  { id: 'below', label: 'Below the price', short: 'below' },
-  { id: 'about', label: 'Near the price', short: 'about' },
-  { id: 'above', label: 'Above the price', short: 'above' },
+  { id: 'below', label: 'Below', short: 'below' },
+  { id: 'about', label: 'Close', short: 'about' },
+  { id: 'above', label: 'Above', short: 'above' },
 ];
 
 /** The three answer bands around the price, as text: "under 31%", "31–39%", "over 39%". */
@@ -424,30 +424,26 @@ export function equityPrice(hand, hero, villain) {
   };
 }
 
-/** "1.82 BB ÷ 9.14 BB = 19.9%": the pot-odds calculation, shown on both steps. */
+/** "1.82 ÷ 9.14 BB = 19.9%": call ÷ final pot, shown on both steps. */
 export function potOddsFormula(q) {
   const final = Math.round(((q.pot ?? 0) + (q.toCall ?? 0)) * 100) / 100;
-  return `${q.toCall} BB ÷ ${final} BB = ${q.needed}%`;
+  return `${q.toCall} ÷ ${final} BB = ${q.needed}%`;
 }
 
 function explainEquityAnswer(q, bucket) {
   const relation = bucket === 'about' ? 'close to' : bucket;
-  const modeled = q.position ? `${q.position}’s modeled range` : 'the modeled range';
-  const priceStepNote = q.priceAnswerId && q.priceOptions
-    ? `${q.priceAnswerId === q.priceCorrectId ? 'Step 1 right' : 'Step 1 wrong'}: required equity = call ÷ final pot = ${potOddsFormula(q)}. `
-    : '';
+  const vs = q.position ? ` vs ${q.position}` : '';
+  const pickedPrice = q.priceOptions?.find((o) => o.id === q.priceAnswerId);
+  const priceNote = pickedPrice && q.priceAnswerId !== q.priceCorrectId ? `You need ${q.needed}%, not ~${pickedPrice.pct}%. ` : '';
   const picked = q.options.find((o) => o.id === q.answerId);
-  const stepTwo = picked ? `Step 2 ${q.answerId === q.correctId ? 'right' : 'wrong'}: your equity is ${q.equity}%${q.answerId === q.correctId ? '' : ` (you picked ${equityBands(q.needed)[picked.bucket].toLowerCase()})`}. ` : '';
-  const price = `${priceStepNote}${stepTwo}Against ${modeled}, your estimated showdown equity sits ${relation} the call price.`;
+  const missed = picked && q.answerId !== q.correctId ? ` (not ${equityBands(q.needed)[picked.bucket].toLowerCase()})` : '';
+  const have = `You have ${q.equity}%${vs}${missed}, ${relation} the ${q.needed}% you need.`;
   if (q.closesHand) {
-    const outcome = bucket === 'about' ? 'A small change to the modeled range could tip the decision.'
-      : bucket === 'below' ? 'At this price, folding saves chips compared with calling.'
-        : 'At this price, calling earns more than folding.';
-    return `${price} The call ends the betting. ${outcome}`;
+    const outcome = bucket === 'about' ? 'Too close to call on equity alone.'
+      : bucket === 'below' ? 'Folding saves chips.' : 'Calling wins more than folding.';
+    return `${priceNote}${have} ${outcome}`;
   }
-  const future = q.street === 'turn' ? 'A river bet can change how often you get to showdown.'
-    : 'Later bets can change how often you get to showdown.';
-  return `${price} ${future} Improving can also win you an extra bet.`;
+  return `${priceNote}${have} More betting can follow, so this is only a guide.`;
 }
 
 const equityQuestion = {
@@ -473,9 +469,9 @@ const equityQuestion = {
       position: villain.position,
       street: hand.street,
       // Step 1 asks for the break-even call price; Step 2 asks where hero's equity sits vs that price.
-      pricePrompt: `How much equity do you need to call ${toCall} BB here?`,
-      equityPrompt: `Now, where is your equity against ${villain.position}’s range?`,
-      prompt: `How much equity do you need to call ${toCall} BB here?`,
+      pricePrompt: `Equity needed to call ${toCall} BB?`,
+      equityPrompt: `Your equity vs ${villain.position}?`,
+      prompt: `Equity needed to call ${toCall} BB?`,
       closesHand,
       toCall,
       pot,
@@ -494,15 +490,12 @@ const equityQuestion = {
   // Step 2 (priceAnswerId != null): reveal the exact pot-odds threshold and ask where hero's equity sits.
   renderAsk(q) {
     if (q.priceOptions && q.priceAnswerId == null) {
-      const potBefore = Math.round(((q.pot ?? 0) - (q.toCall ?? 0)) * 10) / 10;
-      const potHint = potBefore > 0
-        ? `Calling <b>${esc(q.toCall)} BB</b> into a <b>${esc(q.pot)} BB</b> pot (total pot after call: <b>${Math.round((q.pot + q.toCall) * 10) / 10} BB</b>).`
-        : `Calling <b>${esc(q.toCall)} BB</b>.`;
-      return `<p class="pq-price"><span class="pq-substep">Step 1 of 2 · Pot odds</span> ${potHint}</p>
+      const finalPot = Math.round(((q.pot ?? 0) + (q.toCall ?? 0)) * 100) / 100;
+      return `<p class="pq-price"><span class="pq-substep">1 of 2</span> Call <b>${esc(q.toCall)} BB</b>, pot after call <b>${finalPot} BB</b>.</p>
         <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.pricePrompt ?? q.prompt)}">${q.priceOptions.map((o) => `
         <button type="button" class="pq-option pq-band is-neutral" role="radio" aria-checked="false" data-preact-answer="${esc(q.type)}:P${o.id}" title="~${o.pct}% equity needed (key ${o.id})">
           <span class="pq-band-range">~${o.pct}%</span>
-          <span class="pq-caption"><b>${o.id}</b> Break-even call equity</span>
+          <span class="pq-caption"><b>${o.id}</b></span>
         </button>`).join('')}</div>`;
     }
     const bands = equityBands(q.needed);
@@ -518,9 +511,9 @@ const equityQuestion = {
     const priceRight = q.priceAnswerId === q.priceCorrectId;
     // Step 1 is graded on the spot, with the formula, so the calculation is learned, not just the answer.
     const stepOne = pickedPrice
-      ? `<p class="pq-step-result ${priceRight ? 'is-right' : 'is-wrong'}" role="status"><span class="pq-mark">${priceRight ? '✓ Right' : '✗ Wrong'}</span> ${priceRight ? '' : `You picked ~${pickedPrice.pct}%. `}Required equity = call ÷ final pot = ${potOddsFormula(q)}.</p>`
+      ? `<p class="pq-step-result ${priceRight ? 'is-right' : 'is-wrong'}" role="status"><span class="pq-mark">${priceRight ? '✓ Right' : '✗ Wrong'}</span> ${priceRight ? '' : `Not ~${pickedPrice.pct}%. `}${potOddsFormula(q)}.</p>`
       : '';
-    return `${stepOne}<p class="pq-price">${pickedPrice ? '<span class="pq-substep">Step 2 of 2 · Your equity</span> ' : ''}Calling ${esc(q.toCall)} BB needs <b>${q.needed}%</b> equity.</p>
+    return `${stepOne}<p class="pq-price">${pickedPrice ? '<span class="pq-substep">2 of 2</span> ' : ''}You need <b>${q.needed}%</b>.</p>
       ${scale}
       <div class="pq-options pq-buckets" role="radiogroup" aria-label="${esc(q.equityPrompt ?? q.prompt)}">${q.options.map((o) => `
       <button type="button" class="pq-option pq-band is-${o.bucket} ${q.answerId === o.id ? 'is-picked' : ''}" role="radio" aria-checked="${q.answerId === o.id}" data-preact-answer="${esc(q.type)}:${o.id}" title="${esc(o.label)} (key ${o.id})">
@@ -541,7 +534,7 @@ const equityQuestion = {
       text,
       html: `<div class="pq-eq">
         <div class="pq-eq-stats"><span><small>Your equity</small><strong>${q.equity}%</strong></span><span><small>Needed to call</small><strong>${q.needed}%</strong></span></div>
-        <p class="pq-eq-formula">Required equity = call ÷ final pot = ${esc(potOddsFormula(q))}</p>
+        <p class="pq-eq-formula">Call ÷ pot after call = ${esc(potOddsFormula(q))}</p>
         <div class="pq-meter" aria-hidden="true">
           <i class="pq-meter-band" style="--a:${pct(q.needed - EQUITY_MARGIN)}%;--b:${pct(q.needed + EQUITY_MARGIN)}%"></i>
           <i class="pq-meter-eq is-${right.bucket}" style="--p:${pct(q.equity)}%"></i>
@@ -718,7 +711,7 @@ export function renderRangeFeedback(question) {
   const review = questionType(question).review(question);
   const equity = question.type === 'equityQuestions';
   const concept = question.type === 'bluffQuestions';
-  const estimate = concept ? '' : equity ? `Use these numbers for your decision: ${question.equity}% equity against a ${question.needed}% price.`
+  const estimate = concept || equity ? ''
     : question.type === 'perceivedQuestions'
       ? 'Your answer is graded here; the decision that follows is graded against the trainer’s own estimate of your range.'
       : 'Your answer is graded here; the decision that follows is graded against the trainer’s own estimate of the opponent’s range.';

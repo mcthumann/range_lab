@@ -133,25 +133,26 @@ test('2-step equity question asks for pot odds first, then equity vs range', () 
   const eqSpot = spots.find((x) => x.questions.some((q) => q.type === 'equityQuestions'));
   assert.ok(eqSpot, 'found an equity question spot');
   const q = structuredClone(eqSpot.questions.find((x) => x.type === 'equityQuestions'));
-  assert.match(q.prompt, /How much equity do you need to call/);
+  assert.match(q.prompt, /Equity needed to call/);
   const step1Html = renderAsk([q]);
-  assert.match(step1Html, /Step 1 of 2 · Pot odds/);
+  assert.match(step1Html, /1 of 2/);
   assert.equal(allAnswered([q]), false);
 
   // Answer Step 1 (pot odds) -> advances to Step 2 without finishing the question yet
   assert.equal(answerQuestion([q], `equityQuestions:P${q.priceCorrectId}`), true);
   assert.equal(q.priceAnswerId, q.priceCorrectId);
   assert.equal(allAnswered([q]), false);
-  assert.match(q.prompt, /where is your equity against/);
+  assert.match(q.prompt, /Your equity vs /);
   const step2Html = renderAsk([q]);
-  assert.match(step2Html, /Step 2 of 2/);
+  assert.match(step2Html, /2 of 2/);
 
   // Answer Step 2 (equity vs price) -> question is now fully answered
   assert.equal(answerQuestion([q], `equityQuestions:${q.correctId}`), true);
   assert.equal(allAnswered([q]), true);
   const reviewHtml = renderReview([q]);
   assert.match(reviewHtml, /is-correct/);
-  assert.match(reviewHtml, /Step 1 right: required equity = call ÷ final pot = [\d.]+ BB ÷ [\d.]+ BB = [\d.]+%/);
+  assert.match(reviewHtml, /[\d.]+ ÷ [\d.]+ BB = [\d.]+%/);
+  assert.doesNotMatch(reviewHtml, /You need [\d.]+%, not/);
 });
 
 test('concept questions vary by spot, never repeat back to back, and grade from the hand', () => {
@@ -237,10 +238,10 @@ test('equity answer review distinguishes a closing call from a turn call with be
     options: [{ id: 'A', bucket: 'below' }, { id: 'B', bucket: 'about' }, { id: 'C', bucket: 'above' }],
   };
   const turn = renderReview([question]);
-  assert.match(turn, /estimated showdown equity sits below the call price\. A river bet/);
-  assert.doesNotMatch(turn, /folding saves chips/);
+  assert.match(turn, /below the 30% you need\. More betting can follow/);
+  assert.doesNotMatch(turn, /Folding saves chips/);
   const river = renderReview([{ ...question, street: 'river', closesHand: true }]);
-  assert.match(river, /The call ends the betting\. At this price, folding saves chips/);
+  assert.match(river, /below the 30% you need\. Folding saves chips/);
 });
 
 test('range distance', () => {
@@ -345,15 +346,14 @@ test('a wrong equity answer is marked wrong on each step, with the formula and t
   answerQuestion([q], `equityQuestions:P${wrongPrice.id}`);
   const step2 = renderAsk([q]);
   assert.match(step2, /✗ Wrong/);
-  assert.match(step2, new RegExp(`You picked ~${wrongPrice.pct}%`));
-  assert.match(step2, /Required equity = call ÷ final pot = /);
+  assert.match(step2, new RegExp(`Not ~${wrongPrice.pct}%`));
+  assert.match(step2, /[\d.]+ ÷ [\d.]+ BB = [\d.]+%/);
   const wrongBand = q.options.find((o) => o.id !== q.correctId);
   answerQuestion([q], `equityQuestions:${wrongBand.id}`);
   const shown = renderRangeFeedback(q);
   assert.match(shown, /✗ Missed/);
-  assert.match(shown, /Step 1 wrong/);
-  assert.match(shown, /Step 2 wrong: your equity is [\d.]+%/);
-  assert.match(shown, new RegExp(`${q.equity}% equity against a ${q.needed}% price`));
+  assert.match(shown, new RegExp(`You need ${q.needed}%, not ~${wrongPrice.pct}%`));
+  assert.match(shown, /You have [\d.]+% vs \w+ \(not /);
   assert.match(shown, /data-command="continue-preact"/);
 });
 
