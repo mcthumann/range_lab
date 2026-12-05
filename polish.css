@@ -2793,7 +2793,9 @@ html, body {
 .nav-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 @media (max-width: 760px) {
   #app .app-shell:has(.training-grid) > .sidebar .sidebar-bottom .nav-account { display: none !important; }
-  .sidebar .sidebar-bottom .nav-account { width: 36px; height: 36px; padding: 0; justify-content: center; }
+  .sidebar .sidebar-bottom .nav-account { width: auto; height: 36px; padding: 0 10px; gap: 6px; justify-content: center; }
+  .sidebar .sidebar-bottom .nav-account .nav-account-name { display: inline !important; max-width: 110px; }
+  #app .sidebar nav .nav-link .nav-short-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 /* ---------- Phone practice bar (Claude) ----------

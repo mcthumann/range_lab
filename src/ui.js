@@ -118,7 +118,11 @@ function accountLinkButton(account) {
 }
 
 export function sidebar(mode, players = 9, account = null) {
-  const roomLink = key => `<button class="nav-link ${mode === key ? 'selected' : ''}" data-mode="${key}" aria-label="${roomData[key].nav}" ${mode === key ? 'aria-current="page"' : ''}>${icon(roomData[key].icon, 17)}<span>${roomData[key].nav}</span>${roomData[key].short ? `<span class="nav-short" aria-hidden="true">${roomData[key].short}</span>` : ''}</button>`;
+  // On phones the account button has no room in the table rooms' header, so the Profile tab carries
+  // the signed-in player's name instead of the word "Profile".
+  const signedInName = account?.status !== 'loading' ? account?.user?.name : '';
+  const shortLabel = key => (key === 'profile' && signedInName ? safe(signedInName) : roomData[key].short);
+  const roomLink = key => `<button class="nav-link ${mode === key ? 'selected' : ''}" data-mode="${key}" aria-label="${roomData[key].nav}" ${mode === key ? 'aria-current="page"' : ''}>${icon(roomData[key].icon, 17)}<span>${roomData[key].nav}</span>${shortLabel(key) ? `<span class="nav-short${shortLabel(key) !== roomData[key].short ? ' nav-short-name' : ''}" aria-hidden="true">${shortLabel(key)}</span>` : ''}</button>`;
   return `<aside class="sidebar">
     <div class="sidebar-top">
       <button class="brand" data-mode="preflop" aria-label="RangeLab home"><span class="brand-mark">♠</span><span><strong>RangeLab</strong></span></button>
