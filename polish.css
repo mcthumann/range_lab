@@ -2896,3 +2896,10 @@ html, body {
 #app .daily-summary-page > .daily-result-panel { order: -1; }
 /* Daily puzzle pips still to come stay readable. */
 #app .daily-pip:disabled { opacity: .6; }
+
+/* Phone tab bar: however many tabs there are (five since Postflop left the bar), they share the
+   full width evenly. The old six-column grid left an empty sixth column on the right. (Claude) */
+@media (max-width: 760px) {
+  #app .sidebar nav { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  #app .sidebar nav .nav-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
