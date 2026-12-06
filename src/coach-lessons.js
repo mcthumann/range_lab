@@ -15,6 +15,7 @@
 import { isInPosition, rangeMatrix, updateSpot } from './game.js';
 import { GRAPH_NODES, buildSpotFromGraphNode, connectedPath, getGraphNode } from './knowledge-graph.js';
 import { lessonFor } from './lesson.js';
+import { GLOSSARY } from './insight.js';
 import { CURRICULUM, curriculumFor } from './coach-curriculum.js';
 
 const RANKS = '23456789TJQKA';
@@ -280,8 +281,24 @@ export function bestContrast(spot, result, solve) {
 // The conversation
 // ---------------------------------------------------------------------------------------------
 
+// A few ways to say the scripted lines, so twenty lessons in a row don't read like one. The choice
+// is fixed per lesson (from its spot and start time), so undo and re-renders never change a line.
+const REVEAL_LEADS = ['Here is what the strategy does with', 'Here is the strategy with', 'The numbers for', 'What the strategy does with'];
+const TRANSFER_LEADS = ['One more, so it sticks. Same spot, but now you hold', 'Your turn. Same spot, now with', 'Try this one: same spot, but you hold', 'Last one. Same spot with'];
+const CLOSE_LINES = [
+  "I've added this to your lesson plan. I'll watch this spot in your next hands and tell you if it improves.",
+  "That's on your lesson plan now. Play a few hands and I'll tell you if this spot gets better.",
+  "Logged. Next time this spot comes up in your hands, I'll check how it went.",
+];
+function vary(lesson, lines) {
+  const key = `${lesson.nodeId}:${lesson.startedAt ?? 0}:${lines[0]}`;
+  let h = 0;
+  for (let i = 0; i < key.length; i += 1) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return lines[h % lines.length];
+}
+
 const say = (text, facts = null, card = null) => ({ from: 'coach', text, ...(facts ? { facts } : {}), ...(card ? { card } : {}) });
-const you = (text) => ({ from: 'you', text });
+const you = (text, meant = '') => ({ from: 'you', text, ...(meant ? { meant } : {}) });
 const choice = (id, text) => ({ id, text });
 const TELL = choice('tell', 'Just tell me');
 const MORE = (play) => [choice('more', `More often`), choice('less', `Less often`), choice('same', `About the same`), TELL];
@@ -297,10 +314,31 @@ const PERCENT_CHOICES = [...BUCKETS, HINT, WALK];
 /** How a picked action sits in a strategy mix: its main play, part of the mix, or rare. */
 function actionVerdict(f, id, who = 'That') {
   const mine = f.mix.find((a) => a.id === id && a.frequency >= 1);
-  if (!mine) return { text: `The strategy never ${id === 'fold' ? 'folds' : id === 'check' ? 'checks' : 'takes that line'} here.`, right: false };
+  // A one-bar estimate is a chart or tree guess, so the Coach says so instead of "never".
+  const rough = !f.exact && (f.bars ?? 3) <= 1;
+  if (!mine) {
+    const label = f.mix.find((a) => a.id === id)?.label ?? choiceLabel(f, id);
+    return { text: `${rough ? 'By this estimate, the strategy almost never' : 'The strategy never'} ${playVerb(id, label)} here.`, right: false };
+  }
   if (mine.id === f.best?.id) return { text: `${who} is its main play.`, right: true };
   if (mine.frequency >= 10) return { text: `${mine.label} is part of the mix (${mine.frequency}%), not its main play.`, right: mine.frequency >= 30 };
   return { text: `${mine.label} is rare here (${mine.frequency}%).`, right: false };
+}
+/** "folds", "limps", "bets 75%", "goes all-in": what the strategy does, from a play's id and label. */
+function playVerb(id, label = '') {
+  const family = actionFamily(id);
+  if (/^limp/i.test(label)) return 'limps';
+  if (family === 'all-in') return 'goes all-in';
+  const size = label.match(/\d+(?:\.\d+)?%|\d+(?:\.\d+)?\s?BB|\d+(?:\.\d+)?x/i)?.[0];
+  return `${VERB[family]?.[1] ?? 'takes that line'}${size ? ` ${size}` : ''}`;
+}
+function choiceLabel(f, id) {
+  return actionChoices(f).find((c) => c.id === `act:${id}`)?.text ?? id;
+}
+/** A strategy mix in words, frequency first so sizes and frequencies don't run together: "78% bet 75% pot". */
+export function mixWords(mix) {
+  return mix.filter((a) => a.frequency >= 1)
+    .map((a) => `${a.frequency}% ${a.label.toLowerCase().replace(/(\d+(?:\.\d+)?)%/, '$1% pot')}`).join(', ');
 }
 const tally = (lesson, right) => ({ ...lesson, reads: { right: (lesson.reads?.right ?? 0) + (right ? 1 : 0), total: (lesson.reads?.total ?? 0) + 1 } });
 // Every play the spot allows, in table order, so neither the list nor its order gives the answer away.
@@ -363,6 +401,20 @@ export function startLesson(nodeId, ctx) {
   return lesson;
 }
 
+const MEASURE_LEADS = ["Let's check that with a number.", "Let's put a number on it.", 'Worth testing.'];
+/** The statements in a curriculum reply, without its own question: the concept question asks it once. */
+function statements(reply = '') {
+  return (reply.match(/[^.?!]+[.?!]+/g) ?? [reply]).map((x) => x.trim()).filter((x) => !x.endsWith('?')).join(' ');
+}
+/** The play a line of thought names ("…so I call" → call), or null. */
+export function playInText(text = '') {
+  const t = text.toLowerCase();
+  if (/\btoo weak\b|\bso i fold\b/.test(t)) return 'fold';
+  const named = t.match(/\bso i ([\w-]+)/)?.[1] ?? t.match(/^(?:a |i )?((?:[34]-?)?bet\w*|c-?bet\w*|rais\w+|call\w*|check-?raise|check\w*|fold\w*|jam\w*|shov\w+)\b/)?.[1];
+  if (!named) return null;
+  return ACTION_WORDS.find(([, re]) => re.test(named))?.[0] ?? null;
+}
+
 function conceptQuestion(concept, f) {
   if (concept === 'price' && f.needed != null) {
     return { text: `You put in ${f.toCall} BB to win a pot of ${round(f.pot + f.toCall, 2)} BB. How often does that call need to win?`, choices: PERCENT_CHOICES };
@@ -404,9 +456,13 @@ function conceptAnswer(concept, f, picked) {
   if (concept === 'price' && f.needed != null) {
     const right = bucketOfPercent(f.needed);
     const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `${picked === 'high' || (picked === 'mid' && right === 'low') ? 'Lower' : 'Higher'} than that. `;
-    const verdict = f.equity == null ? '' : f.equity >= f.needed
-      ? ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, so the raw price is covered. What is left is whether you can realize that equity.`
-      : ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, short of the price before anything else counts.`;
+    const facingBet = f.facing && f.street !== 'preflop';
+    const verdict = f.equity == null ? ''
+      : facingBet
+        ? ` Against everything ${f.opponent} can have here you win about ${f.equity}% at showdown, but ${f.opponent} bets the stronger part of that range, so against the hands that bet you win less. What decides it is whether enough of those bets are bluffs.`
+        : f.equity >= f.needed
+          ? ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, so the raw price is covered. What is left is whether you can realize that equity.`
+          : ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, short of the price before anything else counts.`;
     return say(`${lead}${f.toCall} ÷ (${f.pot} + ${f.toCall}) is about ${f.needed}%. That is the share of the time a call has to win.${verdict}`, { toCall: f.toCall, pot: f.pot, final: f.final, needed: f.needed, equity: f.equity });
   }
   if (concept === 'foldEquity' && f.bet) {
@@ -423,7 +479,7 @@ function conceptAnswer(concept, f, picked) {
   if (f.street !== 'preflop') {
     const right = bucketOfPercent(f.equity);
     const lead = picked === 'walk' ? '' : picked === right ? 'About right. ' : `${picked === 'high' || (picked === 'mid' && right === 'low') ? 'Lower' : 'Higher'} than that. `;
-    return say(`${lead}Against the range the strategy gives ${f.opponent} here, ${f.hand} wins about ${f.equity}% at showdown. That counts every hand they can have, not only the ones that will call a bet.`, { equity: f.equity });
+    return say(`${lead}Against the range the strategy gives ${f.opponent} here, ${f.hand} wins about ${f.equity}% at showdown.${f.facing ? ` That counts every hand they can have; the hands that bet are stronger than that.` : ' That counts every hand they can have, not only the ones that will call a bet.'}`, { equity: f.equity });
   }
   const lead = picked === 'narrow' && f.width > 25 ? 'Wider than that. ' : picked === 'wide' && f.width <= 25 ? 'Narrower than that. ' : '';
   return say(`${lead}${f.opponent} plays about ${f.width}% of all hands here, and ${f.hand} wins about ${f.equity}% at showdown against that range.`, { width: f.width, equity: f.equity });
@@ -434,13 +490,21 @@ function showStep(lesson, ctx) {
   const result = ctx.solve(lesson.spot);
   const best = result?.actions?.length ? [...result.actions].sort((a, b) => b.frequency - a.frequency)[0] : null;
   const why = best ? lessonFor({ spot: lesson.spot, result, best })?.text : null;
-  const mixWords = f.mix.filter((a) => a.frequency >= 1).map((a) => `${a.label.toLowerCase()} ${a.frequency}%`).join(', ');
   const guess = lesson.guess ? actionVerdict(f, lesson.guess, 'That') : null;
   if (guess) lesson = tally(lesson, guess.right);
+  // A first read that already names a play ("top pair, so I call") gets its credit at the reveal.
+  const readPlay = !guess && lesson.readPlay ? f.mix.find((a) => actionFamily(a.id) === lesson.readPlay) : null;
+  const readRight = lesson.readPlay && !guess ? actionFamily(f.best?.id ?? '') === lesson.readPlay : null;
+  if (readRight != null) lesson = tally(lesson, readRight);
+  const readLine = readRight == null ? null
+    : readRight ? `Your first read said ${VERB[lesson.readPlay][0]}, and that is the strategy's main play here.`
+      : readPlay?.frequency >= 1 ? `Your first read said ${VERB[lesson.readPlay][0]}. That is part of the mix (${readPlay.frequency}%), not the main play.`
+        : `Your first read said ${VERB[lesson.readPlay][0]}, but the strategy doesn't ${VERB[lesson.readPlay][0]} here.`;
   const messages = [
-    ...(guess ? [say(`You went with ${(f.mix.find((a) => a.id === lesson.guess)?.label ?? lesson.guess).toLowerCase()}. ${guess.text}`, f)] : []),
+    ...(guess ? [say(`You went with ${(f.mix.find((a) => a.id === lesson.guess)?.label ?? choiceLabel(f, lesson.guess)).toLowerCase()}. ${guess.text}`, f)] : []),
+    ...(readLine ? [say(readLine, f)] : []),
     // `why` is lesson.js's own sentence from the same result, so its numbers are engine facts too.
-    say(`Here is what the strategy does with ${f.hand}: ${mixWords}.${why ? ` ${why}` : ''}`, { ...f, why }, {
+    say(`${vary(lesson, REVEAL_LEADS)} ${f.hand}: ${mixWords(f.mix)}.${why ? ` ${why}` : ''}`, { ...f, why }, {
       type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand,
     }),
   ];
@@ -490,7 +554,7 @@ function transferAsk(lesson, ctx) {
     ...lesson,
     step: 'transfer',
     transfer: { spot: pick.spot, facts },
-    messages: [...lesson.messages, say(`One more, so it sticks. Same spot, but now you hold ${facts.hand}. What do you do?`, facts, {
+    messages: [...lesson.messages, say(`${vary(lesson, TRANSFER_LEADS)} ${facts.hand}. What do you do?`, facts, {
       type: 'hand', heroCards: pick.spot.heroCards, board: pick.spot.board, hero: facts.hero, opponent: facts.opponent, pot: facts.pot, toCall: facts.facing ? facts.toCall : 0,
     })],
     choices: [...actions, TELL],
@@ -500,20 +564,21 @@ function transferAsk(lesson, ctx) {
 function transferReply(lesson, picked) {
   const f = lesson.transfer.facts;
   const id = picked?.startsWith('act:') ? picked.slice(4) : null;
-  const mixWords = f.mix.filter((a) => a.frequency >= 1).map((a) => `${a.label.toLowerCase()} ${a.frequency}%`).join(', ');
   const verdict = id ? ` ${actionVerdict(f, id).text}` : '';
-  return say(`The strategy with ${f.hand}: ${mixWords}.${verdict}`, f, { type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand });
+  return say(`The strategy with ${f.hand}: ${mixWords(f.mix)}.${verdict}`, f, { type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand });
 }
 
 function closeLesson(lesson) {
   const course = curriculumFor(lesson.nodeId);
+  // When the idea was already said in full (the player asked why), the close keeps to its first line.
+  const idea = lesson.ideaShown ? course.idea.split(/(?<=[.:;])\s/)[0].replace(/[:;]$/, '.') : course.idea;
   return {
     ...lesson,
     step: 'done',
     takeaway: course.idea,
     messages: [...lesson.messages,
-      say(`The takeaway: ${course.idea}`, null, { type: 'summary', title: lesson.title, reads: lesson.reads ?? { right: 0, total: 0 }, hand: lesson.facts.hand }),
-      say(`I've added this to your lesson plan. I'll watch this spot in your next hands and tell you if it improves.`)],
+      say(`The takeaway: ${idea}`, null, { type: 'summary', title: lesson.title, reads: lesson.reads ?? { right: 0, total: 0 }, hand: lesson.facts.hand }),
+      say(vary(lesson, CLOSE_LINES))],
     choices: [choice('next', 'Next lesson'), choice('practice', 'Practice this spot'), choice('map', 'Show me where this fits'), choice('topics', 'Pick a topic')],
   };
 }
@@ -524,13 +589,40 @@ export function readIntent(text = '') {
   if (!t) return { intent: 'empty' };
   if (/\b(just tell|tell me|skip|answer|show me)\b/.test(t)) return { intent: 'tell' };
   if (/\b(next|another|new) (lesson|one|topic)\b/.test(t)) return { intent: 'next' };
+  if (/^(undo|go back|back|take (?:that|it) back|oops|wait,? no)\b/.test(t)) return { intent: 'undo' };
+  const term = /^(what(?:'?s| is| are| does)|define|meaning of|explain)\b/.test(t) ? findTerm(t) : null;
+  if (term) return { intent: 'define', term };
+  if (/\b(how (much|big)|what size|which size|sizing)\b/.test(t)) return { intent: 'size' };
   const topic = findTopic(t);
   if (topic && STUDY_WORDS.test(t)) return { intent: 'topic', nodeId: topic };
   if (/\bwhy\b/.test(t)) return { intent: 'why' };
   if (topic) return { intent: 'topic', nodeId: topic };
+  if (UNSURE.test(t)) return { intent: 'unsure' };
+  if (/\b(hint|clue|nudge)\b/.test(t)) return { intent: 'hint' };
   return { intent: 'unknown' };
 }
 
+const UNSURE = /\b(idk|i ?d(?:o|u)n'?t know|dont know|not sure|no idea|no clue|unsure|confused|lost|help|don'?t (?:get|understand)|dont (?:get|understand)|what\?*$)/;
+// Terms the Coach can define in a line: the trainer's glossary plus the words lessons lean on.
+const TERMS = [
+  ...GLOSSARY.map(([pattern, key, def]) => [new RegExp(`\\b(?:${pattern})\\b`, 'i'), key, def]),
+  [/\bc-?bet|continuation bet/i, 'c-bet', 'A continuation bet: the preflop raiser bets again on the flop.'],
+  [/\b3-?bet|three.?bet/i, '3-bet', 'The first re-raise before the flop (the blinds count as the first bet and the open as the second).'],
+  [/\b4-?bet|four.?bet/i, '4-bet', 'A re-raise of a 3-bet.'],
+  [/fold equity/i, 'fold equity', 'The extra value a bet gets from the times the opponent folds.'],
+  [/out of position|\boop\b/i, 'out of position', 'Acting first on each street after the flop, before you see what the opponent does.'],
+  [/in position|\bip\b/i, 'in position', 'Acting last on each street after the flop, so you see what the opponent does first.'],
+  [/check.?raise/i, 'check-raise', 'Checking, then raising after the opponent bets.'],
+  [/\bbluff.?catch/i, 'bluff-catcher', 'A hand that beats only bluffs: it calls to catch them, not to beat value bets.'],
+  [/\bmix(ed)?\b|\bfrequenc/i, 'mixed strategy', 'Playing the same hand more than one way at set frequencies, so the opponent cannot exploit one fixed line.'],
+  [/\bgto\b|game theory/i, 'GTO', 'Game-theory optimal: a strategy that cannot be exploited. The Coach compares your plays with it.'],
+];
+function findTerm(t) {
+  // Longest match first, so "pot odds" beats "pot" and "fold equity" beats "equity".
+  const hits = TERMS.map(([re, key, def]) => ({ key, def, at: t.match(re) })).filter((x) => x.at);
+  hits.sort((a, b) => b.at[0].length - a.at[0].length);
+  return hits[0] ? { key: hits[0].key, def: hits[0].def } : null;
+}
 const STUDY_WORDS = /\b(teach|study|learn|lesson|switch|topic|work on|practi[cs]e|go over|let'?s do)\b/;
 const TOPIC_WORDS = [
   [/big blind|bb defen|defend/, 'pf-bb-defend'],
@@ -605,8 +697,13 @@ export function matchTyped(text = '', choices = []) {
   }
   const acts = choices.filter((c) => c.id.startsWith('act:'));
   if (acts.length) {
+    // Nothing to call or fold against means the free option: "fold" or "call" there reads as check.
+    const offered = (family) => acts.some((c) => actionFamily(c.id.slice(4)) === family);
+    const free = (family) => (['fold', 'call'].includes(family) && !offered(family) && offered('check') ? acts.find((c) => c.id === 'act:check').id : null);
+    if (/\b(too weak|give up|not good enough|nothing)\b/.test(t)) return offered('fold') ? acts.find((c) => actionFamily(c.id.slice(4)) === 'fold').id : free('fold');
     for (const [family, re] of ACTION_WORDS) {
       if (!re.test(t)) continue;
+      if (free(family)) return free(family);
       const matches = acts.filter((c) => actionFamily(c.id.slice(4)) === family
         || (family === 'raise' && actionFamily(c.id.slice(4)) === 'bet' && !acts.some((a) => a.id.slice(4) === 'raise'))
         || (family === 'bet' && c.id.slice(4) === 'raise' && !acts.some((a) => actionFamily(a.id.slice(4)) === 'bet')));
@@ -635,7 +732,7 @@ function typingHelp(choices) {
       : ids.includes('more') ? '"more", "less" or "same"'
         : ids.includes('me') ? '"me" or "them"'
           : ids.includes('narrow') ? '"strong" or "wide"' : '';
-  return `I didn't catch that one. Tap a reply${example ? `, or type ${example}` : ''}. You can also type "hint", "just tell me", or a topic like "teach me 3-bet pots".`;
+  return `I didn't catch that one. Tap a reply${example ? `, or type ${example}` : ''}. You can also type "idk", "just tell me", "undo", "what is equity?" or a topic like "teach me 3-bet pots".`;
 }
 
 /** The five parts of a lesson, for the progress strip. */
@@ -661,23 +758,46 @@ export function advanceLesson(lesson, input, ctx) {
   const intent = typed ? readIntent(input.text) : null;
   const has = (id) => lesson.choices.some((c) => c.id === id);
   let picked = input?.choice;
-  if (typed) {
+  if (typed && intent.intent === 'undo') return { ...lesson, request: { undo: true } };
+  if (typed && !picked) {
     const study = intent.intent === 'topic' && STUDY_WORDS.test(input.text.toLowerCase());
-    picked = study ? null
+    const aside = ['define', 'size'].includes(intent.intent);
+    picked = study || aside ? null
       : intent.intent === 'tell' ? (['tell', 'show', 'walk', 'go'].find(has) ?? matchTyped(input.text, lesson.choices))
         : matchTyped(input.text, lesson.choices);
+    // "idk", "help", "hint": whatever on offer helps most at this step, so these words always work.
+    if (!picked && intent.intent === 'unsure') picked = ['unsure', 'hint', 'walk', 'why', 'tell', 'show', 'go'].find(has) ?? null;
+    if (!picked && intent.intent === 'hint') picked = ['hint', 'unsure', 'why', 'walk', 'tell', 'show', 'go'].find(has) ?? null;
   }
-  const echo = typed ? input.text.trim() : (input?.label ?? lesson.choices.find((c) => c.id === picked)?.text ?? '');
-  let next = { ...lesson, messages: [...lesson.messages, ...(echo ? [you(echo)] : [])] };
+  const label = lesson.choices.find((c) => c.id === picked)?.text ?? '';
+  const echo = typed ? input.text.trim() : (input?.label ?? label);
+  // A typed reply that was read as one of the replies shows which one, so a misreading is visible.
+  const meant = typed && picked && label && label.toLowerCase() !== echo.toLowerCase() ? label : '';
+  let next = { ...lesson, messages: [...lesson.messages, ...(echo ? [you(echo, meant)] : [])] };
 
   if (typed && !picked) {
     if (intent.intent === 'why') {
-      return { ...next, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
+      return { ...next, ideaShown: true, messages: [...next.messages, say(lesson.ideaShown ? `As I said: ${curriculumFor(lesson.nodeId).idea}` : curriculumFor(lesson.nodeId).idea)] };
     }
-    if (intent.intent === 'topic' || intent.intent === 'next') {
+    if (intent.intent === 'define') {
+      return { ...next, messages: [...next.messages, say(`${intent.term.key[0].toUpperCase()}${intent.term.key.slice(1)}: ${intent.term.def}`)] };
+    }
+    if (intent.intent === 'size') {
+      const sized = lesson.facts.mix.filter((a) => /\d/.test(a.label) && a.frequency >= 1);
+      const shown = ['contrast', 'transfer-ask', 'transfer', 'done'].includes(lesson.step);
+      return { ...next, messages: [...next.messages, say(shown && sized.length
+        ? `The sizes the strategy uses here: ${mixWords(sized)}.`
+        : shown ? 'The strategy uses one size here, so sizing is not the question in this spot.'
+          : 'We will see the sizes the strategy uses when it is revealed. First, the question above.', lesson.facts)] };
+    }
+    // A topic word alone ("raising steals the blinds") is an answer, not a request to switch:
+    // switching mid-lesson takes a study word ("teach me…") or a finished lesson.
+    const switching = intent.intent === 'next' || (intent.intent === 'topic'
+      && (STUDY_WORDS.test(input.text.toLowerCase()) || lesson.step === 'done') && intent.nodeId !== lesson.nodeId);
+    if (switching) {
       return { ...next, request: intent.intent === 'topic' ? { topic: intent.nodeId, said: echo } : { next: true } };
     }
-    return { ...next, messages: [...next.messages, say(typingHelp(lesson.choices))] };
+    return { ...next, unmatched: true, messages: [...next.messages, say(typingHelp(lesson.choices))] };
   }
 
   const f = lesson.facts;
@@ -690,8 +810,9 @@ export function advanceLesson(lesson, input, ctx) {
       const usable = f.firstIn && f.bet ? 'foldEquity'
         : (concept !== 'price' || f.needed != null) && (concept !== 'foldEquity' || f.bet) ? concept : 'strength';
       const q = conceptQuestion(usable, f);
-      const lead = thought ? `${thought.reply} ` : 'That is fine, it is what we are here for. Let\'s start from one thing we can measure. ';
-      return { ...next, step: 'concept', concept: usable, messages: [...next.messages, say(`${lead}${q.text}`, f)], choices: q.choices };
+      const lead = thought ? `${statements(thought.reply) || vary(lesson, MEASURE_LEADS)} ` : 'That is fine, it is what we are here for. Let\'s start from one thing we can measure. ';
+      const readPlay = thought ? playInText(thought.text) : null;
+      return { ...next, step: 'concept', concept: usable, ...(readPlay ? { readPlay } : {}), messages: [...next.messages, say(`${lead}${q.text}`, f)], choices: q.choices };
     }
     case 'concept': {
       if (picked === 'hint') {
@@ -705,7 +826,7 @@ export function advanceLesson(lesson, input, ctx) {
     }
     case 'show-ask': {
       if (picked === 'why') {
-        next = { ...next, askedWhy: true, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
+        next = { ...next, askedWhy: true, ideaShown: true, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
         return { ...next, choices: commitQuestion(next, f).choices };
       }
       if (picked?.startsWith('act:')) next = { ...next, guess: picked.slice(4) };

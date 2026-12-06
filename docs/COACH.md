@@ -46,19 +46,23 @@ Every frequency, EV, equity and price comes from `calculateStrategy` with the sa
 
 **Sending.** Every form in the app sends through one click handler in `app.js` that raises the submit event itself. The published artifact runs in a sandboxed frame that blocks native form submission, which had left the Coach's Send button (and Enter) doing nothing there.
 
-**Answering.** The replies and the text box sit at the foot of the Coach's window while the conversation scrolls above them; a progress strip shows the five parts; the undo button takes back the last answer; number keys 1 to 9 pick a reply on desktop. Typed text is matched to the replies on offer without a model (`matchTyped`): a number or "half" answers a percentage question, "call", "3-bet", "c-bet 75" or "muck" pick a play, "more", "less", "same", "me", "them", "hint", "idk" and a few words from a reply's text pick that reply. Requests still work anywhere: "just tell me", "why", "next lesson", "teach me 3-bet pots". Anything else gets a short note on what to type for the question on screen.
+**Answering.** The replies and the text box sit at the foot of the Coach's window while the conversation scrolls above them; a progress strip shows the five parts; the undo button takes back the last answer; number keys 1 to 9 pick a reply on desktop. When the player answers, their words and a typing indicator appear first and the lesson engine runs on the next frame, so a solve shows as the Coach thinking instead of a frozen page. The Coach's face reacts: it hops on a read that matched the strategy and tilts on a miss.
+
+**Typing.** Typed text is matched to the replies on offer without a model (`matchTyped`): a number or "half" answers a percentage question, "call", "3-bet", "c-bet 75" or "muck" pick a play, "more", "less", "same", "me", "them" and a few words from a reply's text pick that reply. A typed reply that was read as one of the replies shows which one under the player's words ("Read as: Limp"). Some words work at every step: "idk", "not sure", "help" and "hint" pick whatever helps most there (I'm not sure, the hint, the walkthrough, why, or just tell me); "undo" or "go back" takes back the last answer; "what is pot odds?" defines the term from the trainer's glossary plus the Coach's own terms; "how much should I bet?" names the strategy's sizes once they are shown. "Just tell me", "why", "next lesson" and "teach me 3-bet pots" still work anywhere. A topic word alone ("raising steals the blinds") is an answer, not a request to switch. Anything else gets a note that lists only words that work, or goes to the AI voice when it is on.
+
+**Reading the lesson right.** A first read that names a play ("I have top pair, so I call") is credited at the reveal and counts in the summary. The concept question is asked once (the curriculum reply keeps its statements and drops its own question). Mixes read frequency first ("78% bet 75% pot, 22% bet 33% pot"). A one-bar estimate says "by this estimate, the strategy almost never…" instead of "never". Facing a bet after the flop, the equity is labelled as against the whole range, and the Coach says the betting range is stronger. Asking "why" shows the idea once; the takeaway then keeps to its first line. Lines that repeat every lesson (the reveal, the last hand, the close) vary, fixed per lesson. Studying a topic again within six hours says "Same topic again, with a new hand" instead of "let's see if it stuck".
 
 **Study rhythm.** "Your game" shows the day streak and lessons this week from the lesson log (`coachStreak`).
 
-## Next: model voices (step 4)
+## Model voices (step 4)
 
-All voices implement the contract at the top of `src/coach-voice.js` and go through `speak()`:
+All voices implement the contract at the top of `src/coach-voice.js`.
 
-1. **Chrome's built-in model** (Prompt API, desktop Chrome and Edge), on the device and free. RangeLab already uses it for the Profile summary.
-2. **Apple's on-device model** in the iOS app, through a small Swift plugin with no network access.
-3. **An opt-in hosted small model** (Claude Haiku) for phone browsers, labelled, sending only the current lesson's facts and chat, never the hand history.
+1. **Chrome's built-in model** (Prompt API, desktop Chrome and Edge), on the device and free: **started**. `chromeVoice()` handles typed text the engine could not read. The model sees only the conversation as shown (the last eight messages) and the replies on offer, and returns structured JSON: either one of the replies' ids (the lesson then advances with the player's words, shown "Read as: …"), or a one to three sentence answer. `acceptVoiceReply` keeps an answer only when every number in it already appeared on screen, so it can't leak the strategy before the reveal or invent a figure; otherwise the engine's own note is shown. The voice is on by default when the model is already on the device, labelled "AI" in the chat header, and can be switched in Your game → Coach voice. When Chrome would have to download the model first, it waits for the player to pick it and shows download progress. Each reply runs on a fresh clone of the session, with a 12-second limit.
+2. **Apple's on-device model** in the iOS app, through a small Swift plugin with no network access. Not started.
+3. **An opt-in hosted small model** for phone browsers, labelled, sending only the current lesson's chat, never the hand history. Not started.
 
-A voice can rephrase a message and answer free text from the lesson's facts. It never grades and never adds numbers.
+Next for the Chrome voice: `phrase()` (rewording the scripted lines in a warmer voice, kept only when grounded), and short follow-up questions after a reveal ("why does the strategy check AJ here?") answered from the reveal's own sentence.
 
 ## Privacy
 

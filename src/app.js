@@ -79,6 +79,7 @@ import { accountErrorMessage } from './supabase-account.js';
 import { buildCoachProfile, coachStreak } from './coach-profile.js';
 import { advanceLesson, lessonLogEntry, pickNextLesson, startLesson } from './coach-lessons.js';
 import { renderCoach } from './coach-ui.js';
+import { chromeVoice } from './coach-voice.js';
 import {
   DAILY_COUNT, DAILY_EPOCH, dailyActionLog, dailySetForDate, formatDailyShareText,
   isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
@@ -99,6 +100,8 @@ const STORAGE_ONBOARDING_KEY = 'rangelab.onboarding';
 const STORAGE_DAILY_RUNS_KEY = 'rangelab.dailyRuns.v1';
 // The Coach's lesson log: what was taught and when, so it can follow up on the same spot.
 const STORAGE_COACH_KEY = 'rangelab.coachLog';
+// The Coach's voice the player picked: 'scripted' or 'chrome' (Chrome's on-device model).
+const STORAGE_COACH_VOICE = 'rangelab.coachVoice';
 // The UTC puzzle date on which the "play today's Daily" prompt last opened, so it shows once a day.
 const STORAGE_DAILY_PROMPT_KEY = 'rangelab.dailyPrompt.v1';
 
@@ -2711,7 +2714,9 @@ function openLesson(nodeId = null, { exclude = [], said = '' } = {}) {
   const profile = coachProfile();
   const pick = nodeId ? { nodeId, reason: '' } : pickNextLesson(profile, { exclude });
   const node = profile.nodes.find((n) => n.id === pick.nodeId);
-  const why = pick.reason || (node?.lastTaught ? 'We studied this before; let\'s see if it stuck' : '');
+  // "Did it stick?" only means something after a break; straight after the lesson it is just another hand.
+  const recent = node?.lastTaught && Date.now() - node.lastTaught < 6 * 60 * 60 * 1000;
+  const why = pick.reason || (node?.lastTaught ? (recent ? 'Same topic again, with a new hand' : 'We studied this before; let\'s see if it stuck') : '');
   const lesson = startLesson(pick.nodeId, coachContext(profile, { reason: why }));
   // A typed topic request stays in the conversation above the lesson it opened.
   S.tutor.lesson = said ? { ...lesson, messages: [{ from: 'you', text: said }, ...lesson.messages] } : lesson;
@@ -2722,25 +2727,100 @@ function openLesson(nodeId = null, { exclude = [], said = '' } = {}) {
 // yet) reopens it, so the lesson teaches from the solve and not from the chart estimate.
 function refreshCoachLesson() {
   const lesson = S.tutor.lesson;
-  if (S.mode !== 'coach' || !lesson || lesson.step !== 'open' || lesson.messages.some((m, i) => i > 0 && m.from === 'you')) return;
+  if (S.mode !== 'coach' || S.tutor.thinking || !lesson || lesson.step !== 'open' || lesson.messages.some((m, i) => i > 0 && m.from === 'you')) return;
   const reason = lesson.messages.find((m) => m.facts && 'reason' in m.facts)?.facts.reason ?? '';
   S.tutor.lesson = startLesson(lesson.nodeId, coachContext(coachProfile(), { reason }));
   render({ animate: false });
 }
 function coachWorkspace() {
   if (!S.tutor.lesson) openLesson();
+  if (!S.tutor.voice) checkCoachVoice();
   const lesson = S.tutor.lesson;
+  // While the Coach works, the player's words are already on screen with a typing indicator.
+  const shownLesson = S.tutor.thinking && lesson
+    ? { ...lesson, messages: [...lesson.messages, { from: 'you', text: S.tutor.thinking }] } : lesson;
   return renderCoach({
-    profile: coachProfile(), lesson, topicsOpen: S.tutor.topicsOpen, streak: coachStreak(S.tutor.log),
+    profile: coachProfile(), lesson: shownLesson, topicsOpen: S.tutor.topicsOpen, streak: coachStreak(S.tutor.log),
     gameOpen: S.tutor.gameOpen || S.tutor.topicsOpen, minimized: S.tutor.minimized,
     canUndo: S.tutor.history.length > 0 && lesson?.step !== 'done',
+    thinking: Boolean(S.tutor.thinking), mood: S.tutor.mood ?? '', voice: S.tutor.voice,
   });
 }
+
+// ---------- the Coach's voice (coach-voice.js) ----------
+const coachVoiceModel = chromeVoice();
+// Whether Chrome's on-device model is here, and which voice the player wants. The AI voice is on
+// by default when the model is already on the device; a download waits for the player to pick it.
+async function checkCoachVoice() {
+  S.tutor.voice = { id: 'scripted', status: 'checking' };
+  const status = await coachVoiceModel.availability();
+  const wanted = readStoredJson(STORAGE_COACH_VOICE, null);
+  const id = status === 'available' && wanted !== 'scripted' ? 'chrome' : 'scripted';
+  S.tutor.voice = { id, status, progress: null };
+  if (S.mode === 'coach' && status !== 'unavailable') render({ animate: false });
+}
+async function setCoachVoice(id) {
+  writeStoredJson(STORAGE_COACH_VOICE, id);
+  const voice = S.tutor.voice ?? { status: 'unavailable' };
+  if (id === 'scripted' || voice.status === 'unavailable') { S.tutor.voice = { ...voice, id: 'scripted' }; return render({ animate: false }); }
+  if (voice.status === 'available') { S.tutor.voice = { ...voice, id: 'chrome' }; return render({ animate: false }); }
+  // Downloadable: the player asked for it, so the download starts now, with progress in the drawer.
+  S.tutor.voice = { ...voice, id: 'scripted', status: 'downloading', progress: 0 };
+  render({ animate: false });
+  try {
+    await coachVoiceModel.prepare({
+      onDownload(loaded) {
+        const progress = Math.round(loaded * 100);
+        if (S.tutor.voice?.progress === progress) return;
+        S.tutor.voice = { ...S.tutor.voice, progress };
+        if (S.mode === 'coach') render({ animate: false });
+      },
+    });
+    S.tutor.voice = { id: 'chrome', status: 'available', progress: null };
+  } catch (error) {
+    console.error(error);
+    S.tutor.voice = { id: 'scripted', status: await coachVoiceModel.availability(), progress: null };
+  }
+  if (S.mode === 'coach') render({ animate: false });
+}
+async function askCoachVoice(text, lesson) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try { return await coachVoiceModel.reply(text, { lesson, signal: controller.signal }); } catch (error) { if (error?.name !== 'AbortError') console.error(error); return null; } finally { clearTimeout(timer); }
+}
+
+/**
+ * The player's reply. The words and a typing indicator are painted first, then the lesson engine
+ * runs (a solve can take a moment), and typed text it cannot read goes to the AI voice when on.
+ */
 function coachReply(input) {
   const lesson = S.tutor.lesson;
-  if (!lesson) return;
-  const next = advanceLesson(lesson, input, coachContext(coachProfile()));
+  if (!lesson || S.tutor.thinking) return;
+  S.tutor.thinking = typeof input.text === 'string' ? input.text.trim() : (lesson.choices.find((c) => c.id === input.choice)?.text ?? ' ');
+  S.tutor.mood = '';
+  renderCoach_(lesson.messages.length);
+  requestAnimationFrame(() => setTimeout(async () => {
+    let next = advanceLesson(lesson, input, coachContext(coachProfile()));
+    if (next.unmatched && S.tutor.voice?.id === 'chrome') {
+      const heard = await askCoachVoice(input.text, lesson);
+      if (S.tutor.lesson !== lesson) { S.tutor.thinking = false; return; }
+      if (heard?.choice) next = advanceLesson(lesson, { text: input.text, choice: heard.choice }, coachContext(coachProfile()));
+      else if (heard?.text) next = { ...lesson, messages: [...lesson.messages, { from: 'you', text: input.text.trim() }, { from: 'coach', text: heard.text, ai: true }] };
+    }
+    S.tutor.thinking = false;
+    finishCoachReply(lesson, next);
+  }, 0));
+}
+function finishCoachReply(lesson, nextLesson) {
+  let next = nextLesson;
   const shown = lesson.messages.length;
+  if (next.request?.undo) {
+    if (S.tutor.history.length) return undoCoach();
+    next = { ...lesson, request: null, messages: [...lesson.messages, { from: 'coach', text: 'There is nothing to take back yet.' }] };
+  }
+  const before = lesson.reads ?? { right: 0, total: 0 };
+  const after = next.reads ?? before;
+  S.tutor.mood = after.total > before.total ? (after.right > before.right ? 'happy' : 'hmm') : '';
   if (next.step === 'done' && lesson.step !== 'done') {
     S.tutor.log = [...S.tutor.log.slice(-199), lessonLogEntry(next)];
     writeStoredJson(localProfileKey(STORAGE_COACH_KEY), S.tutor.log);
@@ -2765,10 +2845,16 @@ function renderCoach_(from = 0) {
   if (!thread) return;
   if (!from) { thread.scrollTop = 0; return; }
   const first = thread.querySelector(`[data-msg="${from}"]`) ?? thread.lastElementChild;
-  if (!first) return;
+  const last = thread.lastElementChild;
+  if (!first || !last) return;
   const top = first.offsetTop - thread.offsetTop - 8;
   const end = thread.scrollHeight - thread.clientHeight;
-  thread.scrollTo({ top: Math.min(Math.max(0, top), end), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  // When everything new fits, start at the player's reply. When it doesn't, the newest message
+  // (usually the next question) wins: its top, or the very end when it is short enough to fit.
+  const lastTop = last.offsetTop - thread.offsetTop - 8;
+  const fits = top >= end;
+  const target = fits ? end : last.offsetHeight + 16 <= thread.clientHeight ? end : lastTop;
+  thread.scrollTo({ top: Math.max(0, target), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function undoCoach() {
   const previous = S.tutor.history.at(-1);
@@ -3292,10 +3378,11 @@ function onClick(event) {
     syncUrl();
     return renderCoach_();
   }
+  if (el('[data-coach-voice]')) return setCoachVoice(el('[data-coach-voice]').dataset.coachVoice);
   if (el('[data-coach-command]')) {
     const command = el('[data-coach-command]').dataset.coachCommand;
     if (command === 'next') { openLesson(null, { exclude: [S.tutor.lesson?.nodeId].filter(Boolean) }); return renderCoach_(); }
-    if (command === 'undo') return undoCoach();
+    if (command === 'undo') return S.tutor.thinking ? undefined : undoCoach();
     if (command === 'game') {
       const open = !(S.tutor.gameOpen || S.tutor.topicsOpen);
       S.tutor.gameOpen = open;
@@ -3867,7 +3954,7 @@ function replayHandInTrainer(handId, site) {
 
 function onKey(event) {
   // Coach tab: number keys pick a reply when the text box is not in use.
-  if (S.mode === 'coach' && /^[1-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
+  if (S.mode === 'coach' && !S.tutor.thinking && /^[1-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
     && !event.target?.matches?.('input, textarea, select, [contenteditable]')) {
     const reply = document.querySelectorAll('.coach-reply')[Number(event.key) - 1];
     if (reply) { event.preventDefault(); reply.click(); return; }
