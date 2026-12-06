@@ -153,18 +153,31 @@ function gamePanel(profile, { topicsOpen = false, streak = null } = {}) {
   </aside>`;
 }
 
-/** The Coach: a poker chip with a green dealer's visor. Pure decoration; the name is beside it. */
+/** The Coach: a purple poker chip with gold inserts, a dealer's visor and a knowing smirk. */
 export function coachAvatar(size = 48, { mood = '' } = {}) {
   return `<span class="coach-avatar${mood ? ` is-${mood}` : ''}" style="--size:${size}px" aria-hidden="true"><svg viewBox="0 0 64 64" width="${size}" height="${size}">
-    <circle cx="32" cy="34" r="27" fill="#f3efe4"/>
-    <circle cx="32" cy="34" r="27" fill="none" stroke="#c0392b" stroke-width="6" stroke-dasharray="9 5.14"/>
-    <circle cx="32" cy="34" r="19.5" fill="#fbf8f1" stroke="#d9cfba" stroke-width="1.5"/>
-    <g class="coach-eyes"><ellipse cx="25.5" cy="35" rx="2.6" ry="3.4" fill="#1b1424"/><ellipse cx="38.5" cy="35" rx="2.6" ry="3.4" fill="#1b1424"/></g>
-    <path d="M26 42.5q6 4.5 12 0" fill="none" stroke="#1b1424" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="21" cy="41" r="2.4" fill="#f2a3a3" opacity=".55"/><circle cx="43" cy="41" r="2.4" fill="#f2a3a3" opacity=".55"/>
-    <path d="M9 24q23-17 46 0l-3 4q-20-12-40 0Z" fill="#1f8a5b"/>
-    <path d="M12 27.5q20-12 40 0" fill="none" stroke="#0e4f33" stroke-width="2"/>
-    <path d="M10 24.5q22-15.5 44 0" fill="none" stroke="#7fe0b0" stroke-width="1" opacity=".6"/>
+    <defs>
+      <linearGradient id="coach-chip" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a77bff"/><stop offset=".55" stop-color="#7140e0"/><stop offset="1" stop-color="#4a23a6"/></linearGradient>
+      <radialGradient id="coach-face" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#fbf8ff"/><stop offset="1" stop-color="#e4dafb"/></radialGradient>
+    </defs>
+    <circle cx="33.5" cy="36" r="27" fill="#2c1460"/>
+    <circle cx="32" cy="34" r="27" fill="url(#coach-chip)"/>
+    <circle cx="32" cy="34" r="23.2" fill="none" stroke="#f3cf6b" stroke-width="5.6" stroke-dasharray="6.6 8.97" transform="rotate(-8 32 34)"/>
+    <circle cx="32" cy="34" r="27" fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="1"/>
+    <circle cx="32" cy="34" r="17.6" fill="url(#coach-face)"/>
+    <circle cx="32" cy="34" r="15.6" fill="none" stroke="#b79cff" stroke-width="1.2" stroke-dasharray="2.2 2.2"/>
+    <path d="M22.4 29.6q3.4-2.6 6.6-.6" fill="none" stroke="#24123f" stroke-width="2" stroke-linecap="round"/>
+    <path d="M35.6 30.2q3.2-1 6 .8" fill="none" stroke="#24123f" stroke-width="2" stroke-linecap="round"/>
+    <g class="coach-eyes">
+      <path d="M23 35.2q2.8-2.4 5.6 0q-2.8 2.6-5.6 0Z" fill="#24123f"/>
+      <path d="M36 35.2q2.8-2.4 5.6 0q-2.8 2.6-5.6 0Z" fill="#24123f"/>
+      <circle cx="26.6" cy="34.6" r=".8" fill="#fff"/><circle cx="39.6" cy="34.6" r=".8" fill="#fff"/>
+    </g>
+    <path class="coach-mouth" d="M26.5 42.2q5.5 2.6 11-1.6" fill="none" stroke="#24123f" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M6.5 22.5q24-19 50.5-1.2l-2.6 4.6q-22-13.4-45 .8Z" fill="#1d7a52" transform="rotate(-9 32 20)"/>
+    <path d="M9 26.3q22-14 45-.6" fill="none" stroke="#0c3f2a" stroke-width="2.2" transform="rotate(-9 32 20)"/>
+    <path d="M8 22.6q23-17 48.4-1.4" fill="none" stroke="#f3cf6b" stroke-width="1.1" transform="rotate(-9 32 20)"/>
+    <path class="coach-glint" d="M52 8l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="#f3cf6b"/>
   </svg></span>`;
 }
 
