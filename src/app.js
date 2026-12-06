@@ -241,7 +241,7 @@ const S = {
   basicsCourse: null,
   drillHistory: readStoredJson(STORAGE_DRILLS_KEY, []),
   // Coach tab: the open lesson and the lesson log (coach-lessons.js).
-  tutor: { lesson: null, log: readStoredJson(STORAGE_COACH_KEY, []), topicsOpen: false, history: [] },
+  tutor: { lesson: null, log: readStoredJson(STORAGE_COACH_KEY, []), topicsOpen: false, history: [], gameOpen: false, minimized: false },
   activeSiteGuide: 'pokerstars',
   heroFilter: '',
   uploadNotice: null,
@@ -388,7 +388,7 @@ async function initializeAccount(room) {
       S.trainingHands = readStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), []);
       S.drillHistory = readStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []);
       S.mistakeBank = readStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), []);
-      S.tutor = { lesson: null, log: readStoredJson(localProfileKey(STORAGE_COACH_KEY), []), topicsOpen: false, history: [] };
+      S.tutor = { lesson: null, log: readStoredJson(localProfileKey(STORAGE_COACH_KEY), []), topicsOpen: false, history: [], gameOpen: false, minimized: false };
       S.profileAiSaved = readStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
       if (S.mode === 'daily' && S.daily.view === 'summary') void loadDailyBoard(S.daily.date, dailyRunFor(S.daily.date));
     }
@@ -2732,6 +2732,7 @@ function coachWorkspace() {
   const lesson = S.tutor.lesson;
   return renderCoach({
     profile: coachProfile(), lesson, topicsOpen: S.tutor.topicsOpen, streak: coachStreak(S.tutor.log),
+    gameOpen: S.tutor.gameOpen || S.tutor.topicsOpen, minimized: S.tutor.minimized,
     canUndo: S.tutor.history.length > 0 && lesson?.step !== 'done',
   });
 }
@@ -2755,24 +2756,19 @@ function coachReply(input) {
   }
   renderCoach_(request ? 0 : shown);
 }
-// Brings the newest part of the conversation into view: from the player's own reply when it fits,
-// so the question and the replies under it stay on screen.
+// Brings the newest part of the conversation into view inside the Coach's window: from the
+// player's own reply when the rest fits, so the question and the replies under it stay in view.
 function renderCoach_(from = 0) {
   render({ animate: false });
-  const thread = document.querySelector('.coach-thread');
   if (S.tutor.topicsOpen) return document.querySelector('.coach-topics')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  const thread = document.querySelector('.coach-thread');
   if (!thread) return;
-  if (!from) return document.querySelector('.coach-page')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (!from) { thread.scrollTop = 0; return; }
   const first = thread.querySelector(`[data-msg="${from}"]`) ?? thread.lastElementChild;
-  const last = thread.lastElementChild;
-  const dock = document.querySelector('.coach-dock');
-  // The visible band between the sticky header and the sticky replies.
-  const top = parseFloat(getComputedStyle(first).scrollMarginTop) || 0;
-  const bottom = window.innerHeight - (dock ? dock.getBoundingClientRect().height + (parseFloat(getComputedStyle(dock).bottom) || 0) : 0) - 8;
-  const firstTop = first.getBoundingClientRect().top;
-  const lastBottom = last.getBoundingClientRect().bottom;
-  const delta = lastBottom - firstTop <= bottom - top ? Math.max(0, lastBottom - bottom) : firstTop - top;
-  if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: 'smooth' });
+  if (!first) return;
+  const top = first.offsetTop - thread.offsetTop - 8;
+  const end = thread.scrollHeight - thread.clientHeight;
+  thread.scrollTo({ top: Math.min(Math.max(0, top), end), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function undoCoach() {
   const previous = S.tutor.history.at(-1);
@@ -2988,6 +2984,7 @@ function render({ animate = true } = {}) {
   const openGroups = [...el.querySelectorAll('#scenario-editor details[open]')].map((group) => group.dataset.editorGroup);
   const editorScroll = el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTop;
   const analysisScroll = el.querySelector('.analysis-modal-grid')?.scrollTop;
+  const coachScroll = el.querySelector('.coach-thread')?.scrollTop;
   el.innerHTML = `<div class="app-shell${S.fourColorDeck ? ' four-color-deck' : ''}">
     ${sidebar(S.mode, S.players, S.account)}
     <div class="app-main">
@@ -3013,6 +3010,7 @@ function render({ animate = true } = {}) {
   for (const group of openGroups) el.querySelector(`[data-editor-group="${CSS.escape(group)}"]`)?.setAttribute('open', '');
   if (editorScroll) el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTo(0, editorScroll);
   if (analysisScroll) el.querySelector('.analysis-modal-grid')?.scrollTo(0, analysisScroll);
+  if (coachScroll) el.querySelector('.coach-thread')?.scrollTo(0, coachScroll);
   if (field) el.querySelector(`#scenario-editor [data-field="${CSS.escape(field)}"]`)?.focus({ preventScroll: true });
   if (rangeHand && rangeSide) el.querySelector(`[data-range-hand="${CSS.escape(rangeHand)}"][data-range-side="${CSS.escape(rangeSide)}"]`)?.focus({ preventScroll: true });
   el.querySelector('#settings-dialog')?.addEventListener('close', () => { S.settingsOpen = false; });
@@ -3289,14 +3287,32 @@ function onClick(event) {
   if (el('[data-coach-topic]')) {
     if (S.mode !== 'coach') S.mode = 'coach';
     openLesson(el('[data-coach-topic]').dataset.coachTopic);
+    S.tutor.gameOpen = false;
+    S.tutor.minimized = false;
     syncUrl();
-    render({ animate: false });
-    return window.scrollTo({ top: 0, behavior: 'smooth' });
+    return renderCoach_();
   }
   if (el('[data-coach-command]')) {
     const command = el('[data-coach-command]').dataset.coachCommand;
     if (command === 'next') { openLesson(null, { exclude: [S.tutor.lesson?.nodeId].filter(Boolean) }); return renderCoach_(); }
     if (command === 'undo') return undoCoach();
+    if (command === 'game') {
+      const open = !(S.tutor.gameOpen || S.tutor.topicsOpen);
+      S.tutor.gameOpen = open;
+      S.tutor.topicsOpen = false;
+      render({ animate: false });
+      return document.querySelector(open ? '.coach-game [data-coach-command="game"]' : '.coach-pop-head [data-coach-command="game"]')?.focus({ preventScroll: true });
+    }
+    if (command === 'minimize') {
+      S.tutor.minimized = true;
+      render({ animate: false });
+      return document.querySelector('.coach-fab')?.focus({ preventScroll: true });
+    }
+    if (command === 'open') {
+      S.tutor.minimized = false;
+      renderCoach_(Math.max(0, (S.tutor.lesson?.messages.length ?? 1) - 1));
+      return document.querySelector('[data-coach-form] input')?.focus({ preventScroll: true });
+    }
     if (command === 'full-map') { S.mode = 'graph'; S.graphView = 'map'; syncUrl(); return render({ animate: false }); }
   }
   if (el('[data-graph-view]')) {

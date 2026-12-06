@@ -1,6 +1,7 @@
 /**
  * @module coach-ui
- * The Coach tab: a conversation first, with the player's game beside it.
+ * The Coach tab: the lesson's hand dealt on a poker table, with the Coach popping up over it in a
+ * chat window. The player's game slides in from the side, and the chat folds down to a bubble.
  *
  * Pure HTML from the Coach profile (`coach-profile.js`) and the current lesson
  * (`coach-lessons.js`). Cards the lesson attaches to a message (a hand, the strategy mix, a range,
@@ -8,7 +9,8 @@
  * `data-coach-*` attributes that `app.js` routes.
  */
 import { GRAPH_NODES, GRAPH_STREETS } from './knowledge-graph.js';
-import { rangeMatrix } from './game.js';
+import { positionsFor, rangeMatrix } from './game.js';
+import { card as tableCard } from './table.js';
 import { cardTiles } from './card-tiles.js';
 import { LESSON_STAGES, lessonStage } from './coach-lessons.js';
 import { actionTones, icon, safe } from './ui.js';
@@ -138,8 +140,8 @@ function gamePanel(profile, { topicsOpen = false, streak = null } = {}) {
     s.drills ? `${s.drills} graded ${s.drills === 1 ? 'decision' : 'decisions'}` : '',
   ].filter(Boolean);
   const leaks = profile.leaks.slice(0, 3);
-  return `<aside class="coach-game" aria-label="Your game">
-    <h2>Your game</h2>
+  return `<aside class="coach-game" id="coach-game" aria-label="Your game">
+    <div class="coach-game-head"><h2>Your game</h2><button type="button" class="coach-icon-button" data-coach-command="game" aria-label="Close your game" title="Close">${icon('close', 16)}</button></div>
     ${streakLine(streak)}
     <p class="coach-sample">${counts.length ? safe(counts.join(' · ')) : 'Nothing played yet. Play a few hands or import your history in Profile, and I will start from your own spots.'}</p>
     ${leaks.length ? `<h3>Working on</h3><ul class="coach-list coach-leaks">${leaks.map((l) => `<li><button type="button" class="coach-row" data-coach-topic="${safe(l.nodeId)}"><b>${safe(l.title)}</b><span>${safe(l.reasons[0].text)}</span></button></li>`).join('')}</ul>` : ''}
@@ -151,30 +153,102 @@ function gamePanel(profile, { topicsOpen = false, streak = null } = {}) {
   </aside>`;
 }
 
+/** The Coach: a poker chip with a green dealer's visor. Pure decoration; the name is beside it. */
+export function coachAvatar(size = 48, { mood = '' } = {}) {
+  return `<span class="coach-avatar${mood ? ` is-${mood}` : ''}" style="--size:${size}px" aria-hidden="true"><svg viewBox="0 0 64 64" width="${size}" height="${size}">
+    <circle cx="32" cy="34" r="27" fill="#f3efe4"/>
+    <circle cx="32" cy="34" r="27" fill="none" stroke="#c0392b" stroke-width="6" stroke-dasharray="9 5.14"/>
+    <circle cx="32" cy="34" r="19.5" fill="#fbf8f1" stroke="#d9cfba" stroke-width="1.5"/>
+    <g class="coach-eyes"><ellipse cx="25.5" cy="35" rx="2.6" ry="3.4" fill="#1b1424"/><ellipse cx="38.5" cy="35" rx="2.6" ry="3.4" fill="#1b1424"/></g>
+    <path d="M26 42.5q6 4.5 12 0" fill="none" stroke="#1b1424" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="21" cy="41" r="2.4" fill="#f2a3a3" opacity=".55"/><circle cx="43" cy="41" r="2.4" fill="#f2a3a3" opacity=".55"/>
+    <path d="M9 24q23-17 46 0l-3 4q-20-12-40 0Z" fill="#1f8a5b"/>
+    <path d="M12 27.5q20-12 40 0" fill="none" stroke="#0e4f33" stroke-width="2"/>
+    <path d="M10 24.5q22-15.5 44 0" fill="none" stroke="#7fe0b0" stroke-width="1" opacity=".6"/>
+  </svg></span>`;
+}
+
+const SEAT = (i, n) => {
+  const angle = Math.PI / 2 + (i * 2 * Math.PI) / n;
+  return { x: 50 + 43 * Math.cos(angle), y: 50 + 41 * Math.sin(angle) };
+};
+
+/** The newest hand the lesson is talking about, dealt on a felt behind the chat. */
+function tableScene(lesson) {
+  const hand = [...(lesson?.messages ?? [])].reverse().find((m) => m.card?.type === 'hand')?.card;
+  const spot = lesson?.spot ?? {};
+  const heroCards = hand?.heroCards ?? spot.heroCards ?? [];
+  const board = hand?.board ?? spot.board ?? [];
+  const hero = hand?.hero ?? spot.heroPosition;
+  const villain = hand?.opponent ?? spot.opponentPosition;
+  const order = positionsFor(spot.players ?? 6);
+  const from = Math.max(0, order.indexOf(hero));
+  const seats = [...order.slice(from), ...order.slice(0, from)];
+  const pot = hand?.pot ?? lesson?.facts?.pot;
+  return `<div class="coach-table">
+    <div class="rail"><div class="felt"><div class="felt-ring"></div></div></div>
+    ${seats.map((pos, i) => {
+      const { x, y } = SEAT(i, seats.length);
+      const role = pos === hero ? 'is-hero' : pos === villain ? 'is-villain' : '';
+      return `<div class="coach-seat ${role}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">
+        ${pos === hero ? `<span class="coach-seat-cards">${heroCards.map((c) => tableCard(c, { size: 'md' })).join('')}</span>` : pos === villain ? `<span class="coach-seat-cards">${tableCard(null, { size: 'sm', hidden: true })}${tableCard(null, { size: 'sm', hidden: true })}</span>` : ''}
+        <span class="coach-seat-plate">${safe(pos)}${pos === hero ? ' <small>You</small>' : ''}</span>
+      </div>`;
+    }).join('')}
+    <div class="coach-table-center">
+      ${Number.isFinite(pot) ? `<span class="coach-pot">Pot <b>${safe(String(pot))} BB</b></span>` : ''}
+      <span class="coach-board">${Array.from({ length: 5 }, (_, i) => tableCard(board[i], { size: 'board' })).join('')}</span>
+    </div>
+  </div>`;
+}
+
+const plain = (text = '') => String(text).replace(/\s+/g, ' ').trim();
+
+/** The folded-down Coach: its face and the last thing it said, to tap back into the lesson. */
+function coachBubble(lesson) {
+  const last = [...(lesson?.messages ?? [])].reverse().find((m) => m.from !== 'you');
+  const text = plain(last?.text);
+  const short = text.length > 90 ? `${text.slice(0, 88).replace(/\s+\S*$/, '')}…` : text;
+  return `<button type="button" class="coach-fab" data-coach-command="open" aria-label="Open the Coach">
+    ${coachAvatar(58)}
+    <span class="coach-fab-bubble"><b>Coach</b><span>${safe(short || 'Ready when you are.')}</span></span>
+  </button>`;
+}
+
 /**
  * The Coach tab.
- * @param {{ profile: object, lesson: object|null, topicsOpen?: boolean }} view
+ * @param {{ profile: object, lesson: object|null, topicsOpen?: boolean, gameOpen?: boolean, minimized?: boolean }} view
  */
-export function renderCoach({ profile, lesson, topicsOpen = false, streak = null, canUndo = false }) {
+export function renderCoach({ profile, lesson, topicsOpen = false, streak = null, canUndo = false, gameOpen = false, minimized = false }) {
   const msgs = lesson?.messages ?? [];
   const choices = lesson?.choices ?? [];
   const keys = choices.length <= 9;
-  return `<div class="coach-page">
-    <div class="room-header"><h1>Coach</h1>${lesson ? `<div class="heading-actions"><button type="button" class="button button-muted" data-coach-command="next">${icon('shuffle', 16)} Different lesson</button></div>` : ''}</div>
-    <div class="coach-layout">
-      <section class="coach-chat" aria-label="Lesson">
-        ${lesson ? `<div class="coach-lesson-head"><div class="coach-lesson-title">${safe(lesson.title)}</div>${progress(lesson)}</div>` : ''}
-        <div class="coach-thread" aria-live="polite">${msgs.map(message).join('')}</div>
-        <div class="coach-dock">
-          ${choices.length ? `<div class="coach-replies" role="group" aria-label="Replies">${choices.map((c, i) => `<button type="button" class="coach-reply${c.id === 'tell' || c.id === 'walk' || c.id === 'hint' || c.id === 'why' || c.id === 'show' ? ' is-quiet' : ''}" data-coach-choice="${safe(c.id)}">${keys ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}${tiles(c.text)}</button>`).join('')}</div>` : ''}
-          <form class="coach-input" data-coach-form autocomplete="off">
-            ${canUndo ? `<button type="button" class="coach-undo" data-coach-command="undo" title="Take back your last answer" aria-label="Take back your last answer">${icon('undo', 16)}</button>` : ''}
-            <input type="text" name="coach-text" maxlength="200" enterkeyhint="send" placeholder="${safe(placeholder(choices))}" aria-label="Message the Coach">
-            <button type="submit" class="button button-primary">Send</button>
-          </form>
+  const leaks = profile.leaks.length;
+  const done = lesson?.step === 'done';
+  return `<div class="coach-scene${gameOpen ? ' is-game-open' : ''}${minimized ? ' is-minimized' : ''}">
+    <div class="coach-stage" aria-hidden="true">${tableScene(lesson)}</div>
+    <h1 class="coach-scene-title">Coach</h1>
+    ${gamePanel(profile, { topicsOpen, streak })}
+    ${minimized ? coachBubble(lesson) : `<section class="coach-pop" aria-label="Coach lesson">
+      <header class="coach-pop-head">
+        ${coachAvatar(52, { mood: done ? 'happy' : '' })}
+        <div class="coach-pop-id"><b>Coach</b><span class="coach-pop-status"><i aria-hidden="true"></i>${safe(lesson?.title ?? 'Your poker coach')}</span></div>
+        <div class="coach-pop-actions">
+          <button type="button" class="coach-icon-button${gameOpen ? ' is-on' : ''}" data-coach-command="game" aria-expanded="${gameOpen}" aria-controls="coach-game" title="Your game">${icon('user', 17)}${leaks ? `<span class="coach-badge" aria-label="${leaks} ${leaks === 1 ? 'leak' : 'leaks'}">${leaks}</span>` : ''}<span class="sr-only">Your game</span></button>
+          ${lesson ? `<button type="button" class="coach-icon-button" data-coach-command="next" title="Different lesson" aria-label="Different lesson">${icon('shuffle', 17)}</button>` : ''}
+          <button type="button" class="coach-icon-button" data-coach-command="minimize" title="Fold the Coach down" aria-label="Fold the Coach down">${icon('down', 17)}</button>
         </div>
-      </section>
-      ${gamePanel(profile, { topicsOpen, streak })}
-    </div>
+      </header>
+      ${lesson ? progress(lesson) : ''}
+      <div class="coach-thread" aria-live="polite">${msgs.map(message).join('')}</div>
+      <div class="coach-dock">
+        ${choices.length ? `<div class="coach-replies" role="group" aria-label="Replies">${choices.map((c, i) => `<button type="button" class="coach-reply${c.id === 'tell' || c.id === 'walk' || c.id === 'hint' || c.id === 'why' || c.id === 'show' ? ' is-quiet' : ''}" data-coach-choice="${safe(c.id)}">${keys ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}${tiles(c.text)}</button>`).join('')}</div>` : ''}
+        <form class="coach-input" data-coach-form autocomplete="off">
+          ${canUndo ? `<button type="button" class="coach-undo" data-coach-command="undo" title="Take back your last answer" aria-label="Take back your last answer">${icon('undo', 16)}</button>` : ''}
+          <input type="text" name="coach-text" maxlength="200" enterkeyhint="send" placeholder="${safe(placeholder(choices))}" aria-label="Message the Coach">
+          <button type="submit" class="coach-send" data-coach-send aria-label="Send">${icon('send', 18)}</button>
+        </form>
+      </div>
+    </section>`}
   </div>`;
 }
