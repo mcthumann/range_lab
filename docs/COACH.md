@@ -42,6 +42,8 @@ Every frequency, EV, equity and price comes from `calculateStrategy` with the sa
 6. **Your turn.** A similar hand: "What do you do?" The answer is the strategy's mix, not a grade.
 7. **Close.** A summary card with how many reads matched the strategy, the takeaway logged (`rangelab.coachLog`), and the next lesson, practice of the spot, the map slice, or any topic.
 
+**Sending.** Every form in the app sends through one click handler in `app.js` that raises the submit event itself. The published artifact runs in a sandboxed frame that blocks native form submission, which had left the Coach's Send button (and Enter) doing nothing there.
+
 **Answering.** The replies and the text box sit in a dock that stays on screen; a progress strip shows the five parts; the undo button takes back the last answer; number keys 1 to 9 pick a reply on desktop. Typed text is matched to the replies on offer without a model (`matchTyped`): a number or "half" answers a percentage question, "call", "3-bet", "c-bet 75" or "muck" pick a play, "more", "less", "same", "me", "them", "hint", "idk" and a few words from a reply's text pick that reply. Requests still work anywhere: "just tell me", "why", "next lesson", "teach me 3-bet pots". Anything else gets a short note on what to type for the question on screen.
 
 **Study rhythm.** "Your game" shows the day streak and lessons this week from the lesson log (`coachStreak`).

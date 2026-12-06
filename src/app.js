@@ -3930,6 +3930,18 @@ function init() {
   bindPeek(container);
   bindSizingSwipe();
   container.addEventListener('change', onChange);
+  // Pressing a submit button (or Enter in a field, which presses it) raises the submit event here
+  // instead of asking the browser to submit. In a sandboxed frame, such as the published artifact,
+  // the browser blocks form submission outright, so no submit event would ever fire and Send,
+  // the raise size and the sign-in forms would do nothing.
+  container.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest('button, input[type="submit"]') : null;
+    const form = button?.type === 'submit' ? button.form : null;
+    if (!form || !container.contains(form)) return;
+    event.preventDefault();
+    if (!form.noValidate && !form.checkValidity()) { form.reportValidity(); return; }
+    form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: button }));
+  }, true);
   container.addEventListener('submit', (event) => {
     if (event.target.matches('[data-coach-form]')) {
       event.preventDefault();
