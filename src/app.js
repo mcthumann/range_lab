@@ -76,7 +76,7 @@ import { createAccountClient } from './account.js';
 import { createBasicsCourse, renderBasicsCourse, updateBasicsCourse } from './basics-course.js';
 import { renderAccountPanel, renderOnboarding, SKILL_LEVELS, toggleOnboardingSource } from './onboarding.js';
 import { accountErrorMessage } from './supabase-account.js';
-import { buildCoachProfile } from './coach-profile.js';
+import { buildCoachProfile, coachStreak } from './coach-profile.js';
 import { advanceLesson, lessonLogEntry, pickNextLesson, startLesson } from './coach-lessons.js';
 import { renderCoach } from './coach-ui.js';
 import {
@@ -241,7 +241,7 @@ const S = {
   basicsCourse: null,
   drillHistory: readStoredJson(STORAGE_DRILLS_KEY, []),
   // Coach tab: the open lesson and the lesson log (coach-lessons.js).
-  tutor: { lesson: null, log: readStoredJson(STORAGE_COACH_KEY, []), topicsOpen: false },
+  tutor: { lesson: null, log: readStoredJson(STORAGE_COACH_KEY, []), topicsOpen: false, history: [] },
   activeSiteGuide: 'pokerstars',
   heroFilter: '',
   uploadNotice: null,
@@ -388,7 +388,7 @@ async function initializeAccount(room) {
       S.trainingHands = readStoredJson(localProfileKey(STORAGE_TRAINING_HANDS_KEY), []);
       S.drillHistory = readStoredJson(localProfileKey(STORAGE_DRILLS_KEY), []);
       S.mistakeBank = readStoredJson(localProfileKey(STORAGE_MISTAKES_KEY), []);
-      S.tutor = { lesson: null, log: readStoredJson(localProfileKey(STORAGE_COACH_KEY), []), topicsOpen: false };
+      S.tutor = { lesson: null, log: readStoredJson(localProfileKey(STORAGE_COACH_KEY), []), topicsOpen: false, history: [] };
       S.profileAiSaved = readStoredJson(localProfileKey(STORAGE_PROFILE_AI), null);
       if (S.mode === 'daily' && S.daily.view === 'summary') void loadDailyBoard(S.daily.date, dailyRunFor(S.daily.date));
     }
@@ -2707,51 +2707,79 @@ function coachContext(profile, extra = {}) {
     ...extra,
   };
 }
-function openLesson(nodeId = null, { exclude = [] } = {}) {
+function openLesson(nodeId = null, { exclude = [], said = '' } = {}) {
   const profile = coachProfile();
   const pick = nodeId ? { nodeId, reason: '' } : pickNextLesson(profile, { exclude });
   const node = profile.nodes.find((n) => n.id === pick.nodeId);
   const why = pick.reason || (node?.lastTaught ? 'We studied this before; let\'s see if it stuck' : '');
-  S.tutor.lesson = startLesson(pick.nodeId, coachContext(profile, { reason: why }));
+  const lesson = startLesson(pick.nodeId, coachContext(profile, { reason: why }));
+  // A typed topic request stays in the conversation above the lesson it opened.
+  S.tutor.lesson = said ? { ...lesson, messages: [{ from: 'you', text: said }, ...lesson.messages] } : lesson;
   S.tutor.topicsOpen = false;
+  S.tutor.history = [];
 }
 // A solver pack that arrives while a lesson is still at its opening question (no numbers shown
 // yet) reopens it, so the lesson teaches from the solve and not from the chart estimate.
 function refreshCoachLesson() {
   const lesson = S.tutor.lesson;
-  if (S.mode !== 'coach' || !lesson || lesson.step !== 'open' || lesson.messages.length > 2) return;
-  const reason = lesson.messages[0]?.facts?.reason ?? '';
+  if (S.mode !== 'coach' || !lesson || lesson.step !== 'open' || lesson.messages.some((m, i) => i > 0 && m.from === 'you')) return;
+  const reason = lesson.messages.find((m) => m.facts && 'reason' in m.facts)?.facts.reason ?? '';
   S.tutor.lesson = startLesson(lesson.nodeId, coachContext(coachProfile(), { reason }));
   render({ animate: false });
 }
 function coachWorkspace() {
   if (!S.tutor.lesson) openLesson();
-  return renderCoach({ profile: coachProfile(), lesson: S.tutor.lesson, topicsOpen: S.tutor.topicsOpen });
+  const lesson = S.tutor.lesson;
+  return renderCoach({
+    profile: coachProfile(), lesson, topicsOpen: S.tutor.topicsOpen, streak: coachStreak(S.tutor.log),
+    canUndo: S.tutor.history.length > 0 && lesson?.step !== 'done',
+  });
 }
 function coachReply(input) {
   const lesson = S.tutor.lesson;
   if (!lesson) return;
   const next = advanceLesson(lesson, input, coachContext(coachProfile()));
+  const shown = lesson.messages.length;
   if (next.step === 'done' && lesson.step !== 'done') {
     S.tutor.log = [...S.tutor.log.slice(-199), lessonLogEntry(next)];
     writeStoredJson(localProfileKey(STORAGE_COACH_KEY), S.tutor.log);
   }
   const request = next.request;
+  S.tutor.history = [...S.tutor.history.slice(-19), lesson];
   S.tutor.lesson = { ...next, request: null };
   if (request?.next) openLesson(null, { exclude: [lesson.nodeId] });
-  else if (request?.topic) openLesson(request.topic);
+  else if (request?.topic) openLesson(request.topic, { said: request.said });
   else if (request?.topics) S.tutor.topicsOpen = true;
   else if (request?.practice) {
     return launchGraphPractice(lesson.spot ?? buildSpotFromGraphNode(request.practice, S.stackDepth), request.practice);
   }
-  renderCoach_();
+  renderCoach_(request ? 0 : shown);
 }
-function renderCoach_() {
+// Brings the newest part of the conversation into view: from the player's own reply when it fits,
+// so the question and the replies under it stay on screen.
+function renderCoach_(from = 0) {
   render({ animate: false });
   const thread = document.querySelector('.coach-thread');
-  const last = thread?.lastElementChild;
-  if (last && thread.children.length > 2) last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  if (S.tutor.topicsOpen) document.querySelector('.coach-topics')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (S.tutor.topicsOpen) return document.querySelector('.coach-topics')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (!thread) return;
+  if (!from) return document.querySelector('.coach-page')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const first = thread.querySelector(`[data-msg="${from}"]`) ?? thread.lastElementChild;
+  const last = thread.lastElementChild;
+  const dock = document.querySelector('.coach-dock');
+  // The visible band between the sticky header and the sticky replies.
+  const top = parseFloat(getComputedStyle(first).scrollMarginTop) || 0;
+  const bottom = window.innerHeight - (dock ? dock.getBoundingClientRect().height + (parseFloat(getComputedStyle(dock).bottom) || 0) : 0) - 8;
+  const firstTop = first.getBoundingClientRect().top;
+  const lastBottom = last.getBoundingClientRect().bottom;
+  const delta = lastBottom - firstTop <= bottom - top ? Math.max(0, lastBottom - bottom) : firstTop - top;
+  if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: 'smooth' });
+}
+function undoCoach() {
+  const previous = S.tutor.history.at(-1);
+  if (!previous) return;
+  S.tutor.history = S.tutor.history.slice(0, -1);
+  S.tutor.lesson = previous;
+  renderCoach_(Math.max(0, previous.messages.length - 1));
 }
 
 function workspace() {
@@ -3256,7 +3284,7 @@ function onClick(event) {
   }
   if (el('[data-coach-choice]')) {
     const button = el('[data-coach-choice]');
-    return coachReply({ choice: button.dataset.coachChoice, label: button.textContent.trim() });
+    return coachReply({ choice: button.dataset.coachChoice });
   }
   if (el('[data-coach-topic]')) {
     if (S.mode !== 'coach') S.mode = 'coach';
@@ -3268,6 +3296,7 @@ function onClick(event) {
   if (el('[data-coach-command]')) {
     const command = el('[data-coach-command]').dataset.coachCommand;
     if (command === 'next') { openLesson(null, { exclude: [S.tutor.lesson?.nodeId].filter(Boolean) }); return renderCoach_(); }
+    if (command === 'undo') return undoCoach();
     if (command === 'full-map') { S.mode = 'graph'; S.graphView = 'map'; syncUrl(); return render({ animate: false }); }
   }
   if (el('[data-graph-view]')) {
@@ -3821,6 +3850,12 @@ function replayHandInTrainer(handId, site) {
 }
 
 function onKey(event) {
+  // Coach tab: number keys pick a reply when the text box is not in use.
+  if (S.mode === 'coach' && /^[1-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
+    && !event.target?.matches?.('input, textarea, select, [contenteditable]')) {
+    const reply = document.querySelectorAll('.coach-reply')[Number(event.key) - 1];
+    if (reply) { event.preventDefault(); reply.click(); return; }
+  }
   if (event.target?.matches?.('[data-raise-slider]')) {
     const track = activeRaiseBounds()?.track;
     if (track && ['Home', 'End', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'PageDown', 'PageUp'].includes(event.key)) {

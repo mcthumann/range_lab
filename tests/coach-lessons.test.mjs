@@ -6,7 +6,7 @@ import { updateSpot } from '../src/game.js';
 import { CURRICULUM, CONCEPTS } from '../src/coach-curriculum.js';
 import { buildCoachProfile } from '../src/coach-profile.js';
 import {
-  TEACHABLE, advanceLesson, contrastSpots, findTeachingHand, handClass, lessonLogEntry, pickNextLesson,
+  lessonStage, matchTyped, TEACHABLE, advanceLesson, contrastSpots, findTeachingHand, handClass, lessonLogEntry, pickNextLesson,
   rangeWidth, readIntent, spotFacts, startLesson,
 } from '../src/coach-lessons.js';
 import { SCRIPTED_VOICE, isGrounded, numbersIn, speak } from '../src/coach-voice.js';
@@ -82,7 +82,7 @@ test('a lesson asks before it tells and walks to a takeaway the player can log',
   const profile = buildCoachProfile({});
   let lesson = startLesson('pf-bb-defend', ctx(profile));
   assert.equal(lesson.step, 'open');
-  assert.equal(lesson.messages.at(-1).text.startsWith('Before I show you anything'), true);
+  assert.equal(lesson.messages.at(-1).text.startsWith('First, your read.'), true);
   assert.ok(lesson.choices.some((c) => c.id === 'tell'));
   // No strategy numbers before the player has answered.
   assert.ok(!lesson.messages.some((m) => m.card?.type === 'mix'));
@@ -90,9 +90,16 @@ test('a lesson asks before it tells and walks to a takeaway the player can log',
   lesson = advanceLesson(lesson, { choice: 'thought:2' }, ctx(profile));
   assert.equal(lesson.step, 'concept');
   assert.equal(lesson.concept, 'price');
-  lesson = advanceLesson(lesson, { choice: 'low' }, ctx(profile));
-  assert.match(lesson.messages.at(-1).text, /^Right\. 1\.5 ÷ \(4 \+ 1\.5\) is about 27%/);
-  lesson = advanceLesson(lesson, { choice: 'show' }, ctx(profile));
+  const hinted = advanceLesson(lesson, { choice: 'hint' }, ctx(profile));
+  assert.match(hinted.messages.at(-1).text, /^Hint: .*1\.5 ÷ 5\.5/);
+  assert.ok(!hinted.choices.some((c) => c.id === 'hint') && hinted.step === 'concept');
+  lesson = advanceLesson(hinted, { choice: 'low' }, ctx(profile));
+  assert.match(lesson.messages.at(-2).text, /^Right\. 1\.5 ÷ \(4 \+ 1\.5\) is about 27%/);
+  assert.equal(lesson.step, 'show-ask');
+  // The player commits to a play before the strategy is shown.
+  assert.ok(lesson.choices.some((c) => c.id.startsWith('act:')) && !lesson.messages.some((m) => m.card?.type === 'mix'));
+  lesson = advanceLesson(lesson, { choice: 'act:call' }, ctx(profile));
+  assert.ok(lesson.messages.some((m) => /^You went with call\./.test(m.text)));
   assert.ok(lesson.messages.some((m) => m.card?.type === 'mix'));
   assert.ok(lesson.messages.some((m) => m.card?.type === 'range'));
   assert.equal(lesson.step, 'contrast');
@@ -102,6 +109,8 @@ test('a lesson asks before it tells and walks to a takeaway the player can log',
   lesson = advanceLesson(lesson, { choice: lesson.choices[0].id }, ctx(profile));
   assert.equal(lesson.step, 'done');
   assert.match(lesson.messages.at(-2).text, /^The takeaway: /);
+  assert.equal(lesson.messages.at(-2).card.type, 'summary');
+  assert.ok(lesson.reads.total >= 3 && lesson.reads.right >= 1);
   const entry = lessonLogEntry(lesson, 123);
   assert.deepEqual(Object.keys(entry).sort(), ['hand', 'nodeId', 'origin', 'takeaway', 'ts']);
   assert.equal(entry.nodeId, 'pf-bb-defend');
@@ -132,8 +141,8 @@ test('typed text without a model: plain intents only, never a guess', () => {
   const lesson = startLesson('pf-rfi', ctx(profile));
   const replied = advanceLesson(lesson, { text: 'hmm what about my aunt' }, ctx(profile));
   assert.equal(replied.step, 'open');
-  assert.match(replied.messages.at(-1).text, /can't read free text/);
-  assert.deepEqual(advanceLesson(lesson, { text: 'teach me river bluff catching' }, ctx(profile)).request, { topic: 'rv-bluff-catch' });
+  assert.match(replied.messages.at(-1).text, /didn't catch that/);
+  assert.deepEqual(advanceLesson(lesson, { text: 'teach me river bluff catching' }, ctx(profile)).request, { topic: 'rv-bluff-catch', said: 'teach me river bluff catching' });
 });
 
 test('a voice may rephrase but not add numbers', async () => {
@@ -146,4 +155,40 @@ test('a voice may rephrase but not add numbers', async () => {
   const broken = { id: 'test', phrase: async () => { throw new Error('offline'); } };
   assert.equal(await speak(broken, message), message.text);
   assert.ok(isGrounded('Your 10♠ blocks two of their flushes', {}));
+});
+
+test('typed answers map onto the replies on offer', () => {
+  const pct = [{ id: 'low' }, { id: 'mid' }, { id: 'high' }, { id: 'hint', text: 'Give me a hint' }, { id: 'walk', text: 'Work it out for me' }].map((c) => ({ text: c.id, ...c }));
+  assert.equal(matchTyped('27%', pct), 'low');
+  assert.equal(matchTyped('about 40', pct), 'mid');
+  assert.equal(matchTyped('1/3', pct), 'mid');
+  assert.equal(matchTyped('more than half', pct), 'mid');
+  assert.equal(matchTyped('70 percent', pct), 'high');
+  assert.equal(matchTyped('hint please', pct), 'hint');
+  const acts = [{ id: 'act:fold', text: 'Fold' }, { id: 'act:call', text: 'Call' }, { id: 'act:raise', text: 'Raise to 11 BB' }];
+  assert.equal(matchTyped("I'd just call", acts), 'act:call');
+  assert.equal(matchTyped('3-bet him', acts), 'act:raise');
+  assert.equal(matchTyped('muck it', acts), 'act:fold');
+  const bets = [{ id: 'act:check', text: 'Check' }, { id: 'act:bet33', text: 'Bet 33%' }, { id: 'act:bet75', text: 'Bet 75%' }];
+  assert.equal(matchTyped('bet 75', bets), 'act:bet75');
+  assert.equal(matchTyped('c-bet', bets), 'act:bet33');
+  assert.equal(matchTyped('check it back', bets), 'act:check');
+  const more = [{ id: 'more', text: 'More often' }, { id: 'less', text: 'Less often' }, { id: 'same', text: 'About the same' }];
+  assert.equal(matchTyped('less', more), 'less');
+  assert.equal(matchTyped('probably the same', more), 'same');
+  assert.equal(matchTyped('higher', more), 'more');
+  const thoughts = [{ id: 'thought:0', text: 'My hand is too weak to call' }, { id: 'thought:1', text: "I'll be out of position after the flop" }, { id: 'thought:2', text: 'The price is good, so I play' }, { id: 'unsure', text: "I'm not sure" }];
+  assert.equal(matchTyped('position', thoughts), 'thought:1');
+  assert.equal(matchTyped('good price', thoughts), 'thought:2');
+  assert.equal(matchTyped('idk', thoughts), 'unsure');
+  assert.equal(matchTyped('purple', thoughts), null);
+  // Typed into a live lesson: a number answers the question, a study request switches topic.
+  const profile = buildCoachProfile({});
+  let lesson = advanceLesson(startLesson('pf-bb-defend', ctx(profile)), { text: 'the price' }, ctx(profile));
+  assert.equal(lesson.step, 'concept');
+  lesson = advanceLesson(lesson, { text: '25%' }, ctx(profile));
+  assert.equal(lesson.step, 'show-ask');
+  assert.deepEqual(advanceLesson(lesson, { text: 'teach me 3-bet pots' }, ctx(profile)).request, { topic: 'pf-3bet-ip', said: 'teach me 3-bet pots' });
+  assert.equal(advanceLesson(lesson, { text: 'call' }, ctx(profile)).step, 'contrast');
+  assert.equal(lessonStage(lesson), 2);
 });

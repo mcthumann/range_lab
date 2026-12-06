@@ -10,6 +10,7 @@
 import { GRAPH_NODES, GRAPH_STREETS } from './knowledge-graph.js';
 import { rangeMatrix } from './game.js';
 import { cardTiles } from './card-tiles.js';
+import { LESSON_STAGES, lessonStage } from './coach-lessons.js';
 import { actionTones, icon, safe } from './ui.js';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
@@ -51,7 +52,7 @@ function rangeCard(card) {
     const w = weights ? (weights[hand] ?? 0) : weight;
     return `<span class="${hand === card.mark ? 'is-mark' : ''}" style="--w:${Math.round(w * 100) / 100}" title="${safe(hand)}">${safe(hand)}</span>`;
   }).join('');
-  return `<div class="coach-card coach-range"><div class="coach-range-title">${safe(card.title)} <small>your hand outlined</small></div><div class="coach-grid13">${cells}</div></div>`;
+  return `<details class="coach-card coach-range"><summary class="coach-range-title">Show ${safe(card.title)} <small>your hand outlined</small></summary><div class="coach-grid13">${cells}</div></details>`;
 }
 
 function compareCard(card) {
@@ -73,11 +74,43 @@ function mapCard(card) {
   </div>`;
 }
 
-const CARDS = { hand: handCard, mix: mixCard, range: rangeCard, compare: compareCard, map: mapCard };
+function summaryCard(card) {
+  const { right = 0, total = 0 } = card.reads ?? {};
+  const dots = total ? `<span class="coach-reads" aria-label="${right} of ${total} reads matched the strategy">${'<i class="is-hit"></i>'.repeat(right)}${'<i></i>'.repeat(total - right)}</span>` : '';
+  const line = !total ? 'Lesson complete' : right === total ? 'Every read matched the strategy' : right ? `${right} of ${total} reads matched the strategy` : 'Tough one. Worth another pass soon';
+  return `<div class="coach-card coach-summary"><div class="coach-summary-head"><b>${safe(card.title)}</b>${dots}</div><div class="coach-summary-line">${safe(line)}</div></div>`;
+}
 
-function message(m) {
-  if (m.from === 'you') return `<div class="coach-msg is-you"><p>${safe(m.text)}</p></div>`;
-  return `<div class="coach-msg is-coach"><p>${tiles(m.text)}</p>${m.card && CARDS[m.card.type] ? CARDS[m.card.type](m.card) : ''}</div>`;
+const CARDS = { hand: handCard, mix: mixCard, range: rangeCard, compare: compareCard, map: mapCard, summary: summaryCard };
+
+function message(m, i) {
+  if (m.from === 'you') return `<div class="coach-msg is-you" data-msg="${i}"><p>${safe(m.text)}</p></div>`;
+  return `<div class="coach-msg is-coach" data-msg="${i}"><p>${tiles(m.text)}</p>${m.card && CARDS[m.card.type] ? CARDS[m.card.type](m.card) : ''}</div>`;
+}
+
+function progress(lesson) {
+  const done = lessonStage(lesson);
+  return `<ol class="coach-progress" aria-label="Lesson progress: ${done} of ${LESSON_STAGES.length} parts done">${LESSON_STAGES.map((label, i) => `<li class="${i < done ? 'is-done' : i === done ? 'is-now' : ''}"><span>${safe(label)}</span></li>`).join('')}</ol>`;
+}
+
+/** What the text box suggests for the question on screen. */
+function placeholder(choices) {
+  const ids = choices.map((c) => c.id);
+  if (ids.includes('low')) return 'Type a percentage, or "hint"';
+  if (ids.some((id) => id.startsWith('act:'))) return 'Type your play: fold, call, raise…';
+  if (ids.includes('more')) return 'Type more, less or same';
+  if (ids.includes('me')) return 'Type me or them';
+  if (ids.some((id) => id.startsWith('thought:'))) return 'Or say it in a few words';
+  return 'Type a reply, or ask for a topic';
+}
+
+function streakLine(streak) {
+  if (!streak?.total) return '';
+  const parts = [
+    streak.days > 1 ? `${streak.days}-day streak` : streak.today ? 'Studied today' : '',
+    `${streak.week} ${streak.week === 1 ? 'lesson' : 'lessons'} this week`,
+  ].filter(Boolean);
+  return `<p class="coach-streak">${icon('flame', 14)}${safe(parts.join(' · '))}</p>`;
 }
 
 function topics(profile, open) {
@@ -97,7 +130,7 @@ function rateText(r) {
   return `${r.accuracy}% of ${r.n}`;
 }
 
-function gamePanel(profile, { topicsOpen = false } = {}) {
+function gamePanel(profile, { topicsOpen = false, streak = null } = {}) {
   const s = profile.sample;
   const counts = [
     s.imported ? `${s.imported} imported ${s.imported === 1 ? 'hand' : 'hands'}` : '',
@@ -107,6 +140,7 @@ function gamePanel(profile, { topicsOpen = false } = {}) {
   const leaks = profile.leaks.slice(0, 3);
   return `<aside class="coach-game" aria-label="Your game">
     <h2>Your game</h2>
+    ${streakLine(streak)}
     <p class="coach-sample">${counts.length ? safe(counts.join(' · ')) : 'Nothing played yet. Play a few hands or import your history in Profile, and I will start from your own spots.'}</p>
     ${leaks.length ? `<h3>Working on</h3><ul class="coach-list coach-leaks">${leaks.map((l) => `<li><button type="button" class="coach-row" data-coach-topic="${safe(l.nodeId)}"><b>${safe(l.title)}</b><span>${safe(l.reasons[0].text)}</span></button></li>`).join('')}</ul>` : ''}
     ${profile.strengths.length ? `<h3>Doing well</h3><ul class="coach-list">${profile.strengths.slice(0, 3).map((st) => `<li class="coach-strength"><b>${safe(st.title)}</b>${st.text ? `<span>${safe(st.text)}</span>` : ''}</li>`).join('')}</ul>` : ''}
@@ -121,22 +155,26 @@ function gamePanel(profile, { topicsOpen = false } = {}) {
  * The Coach tab.
  * @param {{ profile: object, lesson: object|null, topicsOpen?: boolean }} view
  */
-export function renderCoach({ profile, lesson, topicsOpen = false }) {
+export function renderCoach({ profile, lesson, topicsOpen = false, streak = null, canUndo = false }) {
   const msgs = lesson?.messages ?? [];
   const choices = lesson?.choices ?? [];
+  const keys = choices.length <= 9;
   return `<div class="coach-page">
     <div class="room-header"><h1>Coach</h1>${lesson ? `<div class="heading-actions"><button type="button" class="button button-muted" data-coach-command="next">${icon('shuffle', 16)} Different lesson</button></div>` : ''}</div>
     <div class="coach-layout">
       <section class="coach-chat" aria-label="Lesson">
-        ${lesson ? `<div class="coach-lesson-title">${safe(lesson.title)}</div>` : ''}
+        ${lesson ? `<div class="coach-lesson-head"><div class="coach-lesson-title">${safe(lesson.title)}</div>${progress(lesson)}</div>` : ''}
         <div class="coach-thread" aria-live="polite">${msgs.map(message).join('')}</div>
-        ${choices.length ? `<div class="coach-replies" role="group" aria-label="Replies">${choices.map((c) => `<button type="button" class="coach-reply" data-coach-choice="${safe(c.id)}">${tiles(c.text)}</button>`).join('')}</div>` : ''}
-        <form class="coach-input" data-coach-form autocomplete="off">
-          <input type="text" name="coach-text" maxlength="200" placeholder="Answer in your own words, or ask for a topic" aria-label="Message the Coach">
-          <button type="submit" class="button button-primary">Send</button>
-        </form>
+        <div class="coach-dock">
+          ${choices.length ? `<div class="coach-replies" role="group" aria-label="Replies">${choices.map((c, i) => `<button type="button" class="coach-reply${c.id === 'tell' || c.id === 'walk' || c.id === 'hint' || c.id === 'why' || c.id === 'show' ? ' is-quiet' : ''}" data-coach-choice="${safe(c.id)}">${keys ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}${tiles(c.text)}</button>`).join('')}</div>` : ''}
+          <form class="coach-input" data-coach-form autocomplete="off">
+            ${canUndo ? `<button type="button" class="coach-undo" data-coach-command="undo" title="Take back your last answer" aria-label="Take back your last answer">${icon('undo', 16)}</button>` : ''}
+            <input type="text" name="coach-text" maxlength="200" enterkeyhint="send" placeholder="${safe(placeholder(choices))}" aria-label="Message the Coach">
+            <button type="submit" class="button button-primary">Send</button>
+          </form>
+        </div>
       </section>
-      ${gamePanel(profile, { topicsOpen })}
+      ${gamePanel(profile, { topicsOpen, streak })}
     </div>
   </div>`;
 }

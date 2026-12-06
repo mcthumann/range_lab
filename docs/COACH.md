@@ -34,14 +34,17 @@ Every frequency, EV, equity and price comes from `calculateStrategy` with the sa
 
 ### A lesson
 
-1. **Open.** The leak and the evidence, then the teaching hand as a card. "What were you weighing?"
-2. **Concept.** The player's line of thought picks one measurable concept: `price`, `strength`, `position` or `foldEquity`. The Coach asks, then works it out with the hand's numbers.
-3. **Show.** The strategy mix with `lesson.js`'s reason sentence, and the opponent's range for preflop spots facing a raise.
-4. **Contrast.** One card changed (suitedness or the second card), solved, with a "more, less or the same?" question first.
-5. **Transfer.** A similar hand: "What do you do?" The answer is the strategy's mix, not a grade.
-6. **Close.** The takeaway is logged (`rangelab.coachLog`), and the Coach offers the next lesson, practice of the spot, the map slice, or any topic.
+1. **Your read.** The leak and the evidence, then the teaching hand as a card. "Which of these is closest to what you are thinking?" A first lesson opens with one line on how the Coach works.
+2. **The numbers.** The player's line of thought picks one measurable concept: `price`, `strength`, `position` or `foldEquity`. Number questions offer plain bands (under 33%, 33% to 50%, over 50%), a hint that sets up the sum without the answer, and "work it out for me".
+3. **Your call.** "Knowing that, what do you play?" Every legal play is offered in table order (fold, check, call, bet, raise, all-in), so neither the list nor its order gives the answer away.
+4. **Reveal.** How the player's play sits in the strategy, then the mix with `lesson.js`'s reason sentence, and the opponent's range (folded away) for preflop spots facing a raise.
+5. **What changes it.** One card changed (suitedness or the second card), solved, with a "more, less or the same?" question first.
+6. **Your turn.** A similar hand: "What do you do?" The answer is the strategy's mix, not a grade.
+7. **Close.** A summary card with how many reads matched the strategy, the takeaway logged (`rangelab.coachLog`), and the next lesson, practice of the spot, the map slice, or any topic.
 
-Typed text works without a model for plain intents ("just tell me", "why", "next lesson", "teach me 3-bet pots").
+**Answering.** The replies and the text box sit in a dock that stays on screen; a progress strip shows the five parts; the undo button takes back the last answer; number keys 1 to 9 pick a reply on desktop. Typed text is matched to the replies on offer without a model (`matchTyped`): a number or "half" answers a percentage question, "call", "3-bet", "c-bet 75" or "muck" pick a play, "more", "less", "same", "me", "them", "hint", "idk" and a few words from a reply's text pick that reply. Requests still work anywhere: "just tell me", "why", "next lesson", "teach me 3-bet pots". Anything else gets a short note on what to type for the question on screen.
+
+**Study rhythm.** "Your game" shows the day streak and lessons this week from the lesson log (`coachStreak`).
 
 ## Next: model voices (step 4)
 

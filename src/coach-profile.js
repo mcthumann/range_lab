@@ -206,3 +206,19 @@ export function buildCoachProfile({ imported = [], simulated = [], drills = [], 
     examples: { handsByNode, mistakesByNode },
   };
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Study rhythm from the lesson log: the run of consecutive days with a finished lesson (ending
+ * today or yesterday), lessons in the last seven days, and lessons overall.
+ */
+export function coachStreak(log = [], now = Date.now()) {
+  const day = (ts) => Math.floor((ts - new Date(ts).getTimezoneOffset() * 60000) / DAY_MS);
+  const days = new Set(log.filter((e) => Number.isFinite(e?.ts)).map((e) => day(e.ts)));
+  let cursor = day(now);
+  if (!days.has(cursor)) cursor -= 1;
+  let run = 0;
+  while (days.has(cursor)) { run += 1; cursor -= 1; }
+  return { days: run, week: log.filter((e) => now - e.ts < 7 * DAY_MS).length, total: log.length, today: days.has(day(now)) };
+}

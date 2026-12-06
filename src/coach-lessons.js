@@ -289,7 +289,30 @@ const MORE = (play) => [choice('more', `More often`), choice('less', `Less often
 function bucketOfPercent(p) {
   return p < 33 ? 'low' : p <= 50 ? 'mid' : 'high';
 }
-const PERCENT_CHOICES = [choice('low', 'Under a third'), choice('mid', 'A third to a half'), choice('high', 'Over half'), choice('walk', 'Walk me through it')];
+const BUCKETS = [choice('low', 'Under 33%'), choice('mid', '33% to 50%'), choice('high', 'Over 50%')];
+const HINT = choice('hint', 'Give me a hint');
+const WALK = choice('walk', 'Work it out for me');
+const PERCENT_CHOICES = [...BUCKETS, HINT, WALK];
+
+/** How a picked action sits in a strategy mix: its main play, part of the mix, or rare. */
+function actionVerdict(f, id, who = 'That') {
+  const mine = f.mix.find((a) => a.id === id && a.frequency >= 1);
+  if (!mine) return { text: `The strategy never ${id === 'fold' ? 'folds' : id === 'check' ? 'checks' : 'takes that line'} here.`, right: false };
+  if (mine.id === f.best?.id) return { text: `${who} is its main play.`, right: true };
+  if (mine.frequency >= 10) return { text: `${mine.label} is part of the mix (${mine.frequency}%), not its main play.`, right: mine.frequency >= 30 };
+  return { text: `${mine.label} is rare here (${mine.frequency}%).`, right: false };
+}
+const tally = (lesson, right) => ({ ...lesson, reads: { right: (lesson.reads?.right ?? 0) + (right ? 1 : 0), total: (lesson.reads?.total ?? 0) + 1 } });
+// Every play the spot allows, in table order, so neither the list nor its order gives the answer away.
+const TABLE_ORDER = ['fold', 'check', 'call', 'bet', 'raise', 'all-in'];
+function actionChoices(f) {
+  const plays = [...f.mix];
+  if ((f.facing || f.firstIn) && !plays.some((a) => a.id === 'fold')) plays.push({ id: 'fold', label: 'Fold', frequency: 0 });
+  if (!f.facing && !f.firstIn && !plays.some((a) => a.id === 'check')) plays.push({ id: 'check', label: 'Check', frequency: 0 });
+  return plays
+    .sort((a, b) => TABLE_ORDER.indexOf(actionFamily(a.id)) - TABLE_ORDER.indexOf(actionFamily(b.id)) || (a.size ?? 0) - (b.size ?? 0))
+    .map((a) => choice(`act:${a.id}`, a.label));
+}
 
 function mapCard(nodeId, profile) {
   const path = connectedPath(nodeId);
@@ -328,9 +351,11 @@ export function startLesson(nodeId, ctx) {
   }[teach.origin];
   const handCard = { type: 'hand', heroCards: teach.spot.heroCards, board: teach.spot.board, line: lineWords(node), hero: facts.hero, opponent: facts.opponent, pot: facts.pot, toCall: facts.facing ? facts.toCall : 0 };
   const ask = teach.did
-    ? `Before I show you anything: what were you weighing when you ${teach.did}?`
-    : 'Before I show you anything: what would you be weighing here?';
+    ? `First, your read. Which of these is closest to what you were thinking when you ${teach.did}?`
+    : 'First, your read. Which of these is closest to what you are thinking?';
+  const intro = ctx.profile?.taught?.length ? [] : [say('Here is how this works: I show you a spot, you give me your read (tap a reply or type a few words), we check the numbers together, and then you see what the strategy does. Nothing here is graded; a wrong read is the fastest way to learn.')];
   lesson.messages = [
+    ...intro,
     say(opener, { pot: facts.pot, toCall: facts.toCall, loss: round(teach.loss, 1), reason: ctx.reason ?? '' }, handCard),
     say(ask),
   ];
@@ -354,10 +379,31 @@ function conceptQuestion(concept, f) {
   return { text: `How wide do you think ${f.opponent}'s range is here?`, choices: [choice('narrow', 'Mostly strong hands'), choice('wide', 'A wide mix'), choice('unsure', 'Not sure')] };
 }
 
+/** A nudge toward the concept question's answer that does not give it away. */
+function conceptHint(concept, f) {
+  if (concept === 'price' && f.needed != null) {
+    return say(`Hint: divide what you put in by the pot you would win. That is ${f.toCall} ÷ ${f.final}.`, { toCall: f.toCall, final: f.final });
+  }
+  if (concept === 'foldEquity' && f.bet) {
+    return say(`Hint: divide what you risk by what you risk plus the pot. That is ${f.bet.risk} ÷ (${f.bet.risk} + ${f.pot}).`, { risk: f.bet.risk, pot: f.pot });
+  }
+  return say(`Hint: think about which of ${f.opponent}'s hands you beat right now. If you beat most of them, you are over half; if you mostly need to improve, you are well under it.`);
+}
+
+/** Whether a concept answer matched the engine's number; null when the question has no right answer. */
+function conceptRight(concept, f, picked) {
+  if (!['low', 'mid', 'high', 'me', 'them', 'narrow', 'wide'].includes(picked)) return null;
+  if (concept === 'price' && f.needed != null) return picked === bucketOfPercent(f.needed);
+  if (concept === 'foldEquity' && f.bet) return picked === bucketOfPercent(f.bet.breakEven);
+  if (concept === 'position') return (picked === 'me') === f.inPosition;
+  if (f.street !== 'preflop') return picked === bucketOfPercent(f.equity);
+  return picked === 'narrow' ? f.width <= 25 : picked === 'wide' ? f.width > 25 : null;
+}
+
 function conceptAnswer(concept, f, picked) {
   if (concept === 'price' && f.needed != null) {
     const right = bucketOfPercent(f.needed);
-    const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `It's ${picked === 'high' || (picked === 'mid' && right === 'low') ? 'less' : 'more'} than that. `;
+    const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `${picked === 'high' || (picked === 'mid' && right === 'low') ? 'Lower' : 'Higher'} than that. `;
     const verdict = f.equity == null ? '' : f.equity >= f.needed
       ? ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, so the raw price is covered. What is left is whether you can realize that equity.`
       : ` Your hand wins about ${f.equity}% at showdown against ${f.opponent}'s range, short of the price before anything else counts.`;
@@ -365,7 +411,7 @@ function conceptAnswer(concept, f, picked) {
   }
   if (concept === 'foldEquity' && f.bet) {
     const right = bucketOfPercent(f.bet.breakEven);
-    const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `It's ${picked === 'high' || (picked === 'mid' && right === 'low') ? 'less' : 'more'} than that. `;
+    const lead = picked === 'walk' ? '' : picked === right ? 'Right. ' : `${picked === 'high' || (picked === 'mid' && right === 'low') ? 'Lower' : 'Higher'} than that. `;
     return say(`${lead}${f.bet.risk} ÷ (${f.bet.risk} + ${f.pot}) is about ${f.bet.breakEven}%. If ${f.foldWho} ${f.foldPlural ? 'fold' : 'folds'} more often than that, the bet profits even when you never win at showdown, and your hand's equity is a bonus on top.`, { risk: f.bet.risk, pot: f.pot, breakEven: f.bet.breakEven });
   }
   if (concept === 'position') {
@@ -376,7 +422,7 @@ function conceptAnswer(concept, f, picked) {
   }
   if (f.street !== 'preflop') {
     const right = bucketOfPercent(f.equity);
-    const lead = picked === 'walk' ? '' : picked === right ? 'About right. ' : `It's ${picked === 'high' || (picked === 'mid' && right === 'low') ? 'less' : 'more'} than that. `;
+    const lead = picked === 'walk' ? '' : picked === right ? 'About right. ' : `${picked === 'high' || (picked === 'mid' && right === 'low') ? 'Lower' : 'Higher'} than that. `;
     return say(`${lead}Against the range the strategy gives ${f.opponent} here, ${f.hand} wins about ${f.equity}% at showdown. That counts every hand they can have, not only the ones that will call a bet.`, { equity: f.equity });
   }
   const lead = picked === 'narrow' && f.width > 25 ? 'Wider than that. ' : picked === 'wide' && f.width <= 25 ? 'Narrower than that. ' : '';
@@ -389,26 +435,33 @@ function showStep(lesson, ctx) {
   const best = result?.actions?.length ? [...result.actions].sort((a, b) => b.frequency - a.frequency)[0] : null;
   const why = best ? lessonFor({ spot: lesson.spot, result, best })?.text : null;
   const mixWords = f.mix.filter((a) => a.frequency >= 1).map((a) => `${a.label.toLowerCase()} ${a.frequency}%`).join(', ');
+  const guess = lesson.guess ? actionVerdict(f, lesson.guess, 'That') : null;
+  if (guess) lesson = tally(lesson, guess.right);
   const messages = [
+    ...(guess ? [say(`You went with ${(f.mix.find((a) => a.id === lesson.guess)?.label ?? lesson.guess).toLowerCase()}. ${guess.text}`, f)] : []),
     // `why` is lesson.js's own sentence from the same result, so its numbers are engine facts too.
     say(`Here is what the strategy does with ${f.hand}: ${mixWords}.${why ? ` ${why}` : ''}`, { ...f, why }, {
       type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand,
     }),
   ];
   if (f.street === 'preflop' && f.facing) {
-    messages.push(say(`${f.opponent}'s range is drawn below, with your hand marked.`, null, { type: 'range', spot: lesson.spot, title: `${f.opponent} range`, mark: f.handClass }));
+    messages.push(say(`Want to see what ${f.opponent} is raising here? Open the range below; your hand is outlined.`, null, { type: 'range', spot: lesson.spot, title: `${f.opponent} range`, mark: f.handClass }));
   }
   const contrast = bestContrast(lesson.spot, result, ctx.solve);
-  if (!contrast) return { ...lesson, step: 'transfer-ask', messages: [...lesson.messages, ...messages] };
+  if (!contrast) return { ...lesson, step: 'transfer-ask', messages: [...lesson.messages, ...messages], choices: [choice('go', 'Keep going')] };
   messages.push(say(`Now a question about what drives it. If you had ${contrast.change.to}, ${contrast.change.words}, would the strategy ${VERB[contrast.family][0]} more often, less often, or about the same?`, { change: contrast.change }));
   return { ...lesson, step: 'contrast', contrast, messages: [...lesson.messages, ...messages], choices: MORE() };
+}
+
+function contrastActual(c) {
+  const diff = c.rate - c.base;
+  return Math.abs(diff) < 5 ? 'same' : diff > 0 ? 'more' : 'less';
 }
 
 function contrastReply(lesson, picked) {
   const c = lesson.contrast;
   const verb = VERB[c.family][1];
-  const diff = c.rate - c.base;
-  const actual = Math.abs(diff) < 5 ? 'same' : diff > 0 ? 'more' : 'less';
+  const actual = contrastActual(c);
   const lead = picked === 'tell' ? '' : picked === actual ? 'Yes. ' : 'Not quite. ';
   const cf = spotFacts(c.spot, c.result);
   const why = {
@@ -432,7 +485,7 @@ function transferAsk(lesson, ctx) {
   if (!pick) return closeLesson(lesson);
   const result = ctx.solve(pick.spot);
   const facts = spotFacts(pick.spot, result);
-  const actions = facts.mix.map((a) => choice(`act:${a.id}`, a.label));
+  const actions = actionChoices(facts);
   return {
     ...lesson,
     step: 'transfer',
@@ -446,10 +499,9 @@ function transferAsk(lesson, ctx) {
 
 function transferReply(lesson, picked) {
   const f = lesson.transfer.facts;
-  const mine = f.mix.find((a) => `act:${a.id}` === picked);
+  const id = picked?.startsWith('act:') ? picked.slice(4) : null;
   const mixWords = f.mix.filter((a) => a.frequency >= 1).map((a) => `${a.label.toLowerCase()} ${a.frequency}%`).join(', ');
-  const verdict = !mine ? '' : mine.id === f.best?.id ? ' That is its main play.'
-    : mine.frequency >= 10 ? ` ${mine.label} is part of the mix.` : ` ${mine.label} is rare here (${mine.frequency}%).`;
+  const verdict = id ? ` ${actionVerdict(f, id).text}` : '';
   return say(`The strategy with ${f.hand}: ${mixWords}.${verdict}`, f, { type: 'mix', mix: f.mix, source: f.source, exact: f.exact, bars: f.bars, hand: f.hand });
 }
 
@@ -459,7 +511,9 @@ function closeLesson(lesson) {
     ...lesson,
     step: 'done',
     takeaway: course.idea,
-    messages: [...lesson.messages, say(`The takeaway: ${course.idea}`), say(`I've added this to your lesson plan. I'll watch this spot in your next hands and tell you if it improves.`)],
+    messages: [...lesson.messages,
+      say(`The takeaway: ${course.idea}`, null, { type: 'summary', title: lesson.title, reads: lesson.reads ?? { right: 0, total: 0 }, hand: lesson.facts.hand }),
+      say(`I've added this to your lesson plan. I'll watch this spot in your next hands and tell you if it improves.`)],
     choices: [choice('next', 'Next lesson'), choice('practice', 'Practice this spot'), choice('map', 'Show me where this fits'), choice('topics', 'Pick a topic')],
   };
 }
@@ -470,12 +524,14 @@ export function readIntent(text = '') {
   if (!t) return { intent: 'empty' };
   if (/\b(just tell|tell me|skip|answer|show me)\b/.test(t)) return { intent: 'tell' };
   if (/\b(next|another|new) (lesson|one|topic)\b/.test(t)) return { intent: 'next' };
-  if (/\bwhy\b/.test(t)) return { intent: 'why' };
   const topic = findTopic(t);
+  if (topic && STUDY_WORDS.test(t)) return { intent: 'topic', nodeId: topic };
+  if (/\bwhy\b/.test(t)) return { intent: 'why' };
   if (topic) return { intent: 'topic', nodeId: topic };
   return { intent: 'unknown' };
 }
 
+const STUDY_WORDS = /\b(teach|study|learn|lesson|switch|topic|work on|practi[cs]e|go over|let'?s do)\b/;
 const TOPIC_WORDS = [
   [/big blind|bb defen|defend/, 'pf-bb-defend'],
   [/small blind|blind vs blind|bvb/, 'pf-bvb-open'],
@@ -495,6 +551,107 @@ function findTopic(t) {
   return TOPIC_WORDS.find(([re]) => re.test(t))?.[1] ?? null;
 }
 
+// Typed answers mapped onto the replies on offer, so a player can type instead of tapping.
+const ACTION_WORDS = [
+  ['all-in', /\b(jam|jams|shove|shoves|all.?in)\b/],
+  ['raise', /\b(raise|raises|raising|re-?raise|check.?raise|[34]-?bet|open|opens|iso|squeeze)\b/],
+  ['bet', /\b(bet|bets|betting|c-?bet|lead|barrel|donk|stab)\b/],
+  ['call', /\b(call|calls|calling|flat|defend|complete|limp)\b/],
+  ['check', /\b(check|checks|checking)\b/],
+  ['fold', /\b(fold|folds|folding|muck)\b/],
+];
+const REPLY_WORDS = [
+  [/\b(not sure|unsure|no idea|idk|dunno|don'?t know|no clue|just a feeling|feeling)\b/, ['unsure']],
+  [/\b(hint|help|clue|nudge)\b/, ['hint']],
+  [/\b(work it out|walk me|explain|show the math|show working)\b/, ['walk']],
+  [/\b(the same|same|similar|no change|unchanged|equal)\b/, ['same']],
+  [/\b(more|higher|up|increase|increases)\b/, ['more']],
+  [/\b(less|fewer|lower|down|decrease|decreases)\b/, ['less']],
+  [/\b(i do|me|myself|i act last|i am|i'm|hero|mine)\b/, ['me']],
+  [/\b(they|them|they do|villain|opponent)\b/, ['them']],
+  [/\b(strong|tight|narrow|premium|good hands)\b/, ['narrow']],
+  [/\b(wide|loose|lots|many|anything|any two|wide mix)\b/, ['wide']],
+  [/\bwhy\b/, ['why']],
+  [/\b(show|yes|yep|yeah|ok|okay|sure|go|continue|keep going|reveal|ready)\b/, ['show', 'go']],
+  [/\b(next|another|new)\b/, ['next']],
+  [/\b(practi[cs]e|drill|train)\b/, ['practice']],
+  [/\b(map|where|fits?)\b/, ['map']],
+  [/\b(topics?|pick|choose|menu)\b/, ['topics']],
+];
+const STOP = new Set('the and you your my to is too it of for this that with so just me do have are was would will can but in on at be its im i a an what think thinking'.split(' '));
+const stems = (text) => text.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.slice(0, 5));
+
+function typedPercent(t) {
+  const fraction = t.match(/(\d+)\s*\/\s*(\d+)/);
+  if (fraction && Number(fraction[2]) > 0) return (Number(fraction[1]) / Number(fraction[2])) * 100;
+  const number = t.match(/(\d+(?:\.\d+)?)/);
+  if (number) return Number(number[1]);
+  if (/\bquarter\b/.test(t)) return 25;
+  if (/\bthird\b/.test(t)) return 33;
+  if (/\bhalf\b/.test(t)) return 50;
+  if (/\b(most|majority|usually)\b/.test(t)) return 70;
+  if (/\b(rarely|seldom|almost never)\b/.test(t)) return 15;
+  return null;
+}
+
+/** The reply on offer that typed text means, or null. Never a guess between two readings. */
+export function matchTyped(text = '', choices = []) {
+  const t = text.toLowerCase().trim();
+  if (!t) return null;
+  const has = (id) => choices.some((c) => c.id === id);
+  if (has('low') && !/\b(hint|help|walk|explain|not sure|idk)\b/.test(t)) {
+    const p = typedPercent(t);
+    if (p != null && p >= 0 && p <= 100) return bucketOfPercent(p);
+  }
+  const acts = choices.filter((c) => c.id.startsWith('act:'));
+  if (acts.length) {
+    for (const [family, re] of ACTION_WORDS) {
+      if (!re.test(t)) continue;
+      const matches = acts.filter((c) => actionFamily(c.id.slice(4)) === family
+        || (family === 'raise' && actionFamily(c.id.slice(4)) === 'bet' && !acts.some((a) => a.id.slice(4) === 'raise'))
+        || (family === 'bet' && c.id.slice(4) === 'raise' && !acts.some((a) => actionFamily(a.id.slice(4)) === 'bet')));
+      if (!matches.length) continue;
+      const size = t.match(/(\d+(?:\.\d+)?)/)?.[1];
+      return (size && matches.find((c) => c.text.includes(size))?.id) ?? matches[0].id;
+    }
+  }
+  for (const [re, ids] of REPLY_WORDS) {
+    if (!re.test(t)) continue;
+    const id = ids.find(has);
+    if (id) return id;
+  }
+  const typedStems = new Set(stems(t));
+  const scored = choices.map((c) => ({ id: c.id, score: stems(c.text).filter((w) => typedStems.has(w)).length }))
+    .filter((c) => c.score > 0).sort((a, b) => b.score - a.score);
+  if (scored[0] && scored[0].score > (scored[1]?.score ?? 0)) return scored[0].id;
+  return null;
+}
+
+function typingHelp(choices) {
+  const ids = choices.map((c) => c.id);
+  const acts = [...new Set(choices.filter((c) => c.id.startsWith('act:')).map((c) => c.text.split(' ')[0].toLowerCase()))];
+  const example = ids.includes('low') ? 'a percentage'
+    : acts.length ? acts.map((a) => `"${a}"`).join(' or ')
+      : ids.includes('more') ? '"more", "less" or "same"'
+        : ids.includes('me') ? '"me" or "them"'
+          : ids.includes('narrow') ? '"strong" or "wide"' : '';
+  return `I didn't catch that one. Tap a reply${example ? `, or type ${example}` : ''}. You can also type "hint", "just tell me", or a topic like "teach me 3-bet pots".`;
+}
+
+/** The five parts of a lesson, for the progress strip. */
+export const LESSON_STAGES = Object.freeze(['Your read', 'The numbers', 'Your call', 'What changes it', 'Your turn']);
+/** How many parts of the lesson are done (0 to 5). */
+export function lessonStage(lesson) {
+  return { open: 0, concept: 1, 'show-ask': 2, contrast: 3, 'transfer-ask': 3, transfer: 4, done: 5 }[lesson?.step] ?? 0;
+}
+
+function commitQuestion(lesson, f) {
+  return {
+    text: `Knowing that, what do you play with ${f.hand}?`,
+    choices: [...actionChoices(f), choice('show', 'Just show me'), ...(lesson.askedWhy ? [] : [choice('why', 'Why does that matter?')])],
+  };
+}
+
 /**
  * The player's reply: `{ choice: id, label }` for a tapped reply or `{ text }` for typed text.
  * Returns the next lesson object. `ctx` as in `startLesson`.
@@ -502,7 +659,14 @@ function findTopic(t) {
 export function advanceLesson(lesson, input, ctx) {
   const typed = typeof input?.text === 'string';
   const intent = typed ? readIntent(input.text) : null;
-  const picked = typed ? (intent.intent === 'tell' ? 'tell' : null) : input?.choice;
+  const has = (id) => lesson.choices.some((c) => c.id === id);
+  let picked = input?.choice;
+  if (typed) {
+    const study = intent.intent === 'topic' && STUDY_WORDS.test(input.text.toLowerCase());
+    picked = study ? null
+      : intent.intent === 'tell' ? (['tell', 'show', 'walk', 'go'].find(has) ?? matchTyped(input.text, lesson.choices))
+        : matchTyped(input.text, lesson.choices);
+  }
   const echo = typed ? input.text.trim() : (input?.label ?? lesson.choices.find((c) => c.id === picked)?.text ?? '');
   let next = { ...lesson, messages: [...lesson.messages, ...(echo ? [you(echo)] : [])] };
 
@@ -511,9 +675,9 @@ export function advanceLesson(lesson, input, ctx) {
       return { ...next, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
     }
     if (intent.intent === 'topic' || intent.intent === 'next') {
-      return { ...next, request: intent.intent === 'topic' ? { topic: intent.nodeId } : { next: true } };
+      return { ...next, request: intent.intent === 'topic' ? { topic: intent.nodeId, said: echo } : { next: true } };
     }
-    return { ...next, messages: [...next.messages, say("I can't read free text on this device yet, so tap a reply, or say \"just tell me\", \"why\", or a topic like \"teach me 3-bet pots\".")] };
+    return { ...next, messages: [...next.messages, say(typingHelp(lesson.choices))] };
   }
 
   const f = lesson.facts;
@@ -530,22 +694,34 @@ export function advanceLesson(lesson, input, ctx) {
       return { ...next, step: 'concept', concept: usable, messages: [...next.messages, say(`${lead}${q.text}`, f)], choices: q.choices };
     }
     case 'concept': {
+      if (picked === 'hint') {
+        return { ...next, hinted: true, messages: [...next.messages, conceptHint(lesson.concept, f)], choices: lesson.choices.filter((c) => c.id !== 'hint') };
+      }
+      const right = conceptRight(lesson.concept, f, picked);
+      if (right != null) next = tally(next, right);
       next = { ...next, messages: [...next.messages, conceptAnswer(lesson.concept, f, picked)] };
-      return { ...next, step: 'show-ask', choices: [choice('show', 'Show me the strategy'), choice('why', 'Why does that matter?')] };
+      const q = commitQuestion(next, f);
+      return { ...next, step: 'show-ask', messages: [...next.messages, say(q.text, { hand: f.hand })], choices: q.choices };
     }
     case 'show-ask': {
-      if (picked === 'why') next = { ...next, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
+      if (picked === 'why') {
+        next = { ...next, askedWhy: true, messages: [...next.messages, say(curriculumFor(lesson.nodeId).idea)] };
+        return { ...next, choices: commitQuestion(next, f).choices };
+      }
+      if (picked?.startsWith('act:')) next = { ...next, guess: picked.slice(4) };
       return showStep(next, ctx);
     }
     case 'contrast': {
+      if (['more', 'less', 'same'].includes(picked)) next = tally(next, picked === contrastActual(lesson.contrast));
       next = { ...next, messages: [...next.messages, contrastReply(lesson, picked)] };
       return transferAsk(next, ctx);
     }
     case 'transfer-ask':
       return transferAsk(next, ctx);
     case 'transfer': {
-      if (picked !== 'tell') next = { ...next, messages: [...next.messages, transferReply(lesson, picked)] };
-      else next = { ...next, messages: [...next.messages, transferReply(lesson, null)] };
+      const id = picked?.startsWith('act:') ? picked.slice(4) : null;
+      if (id) next = tally(next, actionVerdict(lesson.transfer.facts, id).right);
+      next = { ...next, messages: [...next.messages, transferReply(lesson, id ? picked : null)] };
       return closeLesson(next);
     }
     case 'done': {
