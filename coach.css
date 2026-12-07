@@ -353,11 +353,21 @@
   .coach-pop > .coach-progress { padding: 0 12px 8px; }
   .coach-thread { padding: 10px 12px 12px; }
   .coach-dock { padding: 8px 10px 10px; border-radius: 0; }
-  .coach-replies { gap: 6px; max-height: 30dvh; }
+  /* One swipeable row of small chips; the row fades at the right edge when more replies are off screen. */
+  .coach-replies {
+    flex-wrap: nowrap; gap: 6px; max-height: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+    margin: 0 -10px; padding: 0 28px 2px 10px; scroll-padding-left: 10px; scrollbar-width: none; touch-action: pan-x;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .coach-replies::-webkit-scrollbar { display: none; }
   .coach-progress span { visibility: hidden; }
   .coach-progress li.is-now span { visibility: visible; overflow: visible; }
   .coach-msg.is-coach { font-size: .96rem; }
-  .coach-reply { font-size: .88rem; padding: 7px 11px; min-height: 36px; }
+  .coach-reply { flex: none; white-space: nowrap; font-size: .8rem; padding: 4px 11px; min-height: 32px; border-radius: 16px; gap: 6px; }
+  .coach-dock { gap: 8px; }
+  .coach-input input, .coach-send, .coach-undo { height: 38px; }
+  .coach-send, .coach-undo { width: 38px; }
   .coach-game { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72%; border-radius: 22px 22px 0 0; }
   @keyframes coach-slide-in { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
   .coach-fab { right: 12px; bottom: 12px; }
@@ -372,8 +382,6 @@
   .coach-pop { top: 27%; }
   .coach-pop-head { padding: 12px 12px 6px; }
   .coach-pop > .coach-progress { padding-bottom: 6px; }
-  .coach-replies { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; padding-bottom: 2px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
-  .coach-reply { flex: none; white-space: nowrap; scroll-snap-align: start; }
 }
 @media (max-width: 760px) {
   /* The swap waits a moment, so a tap that takes focus off the text box still lands where it aimed. */

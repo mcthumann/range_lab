@@ -2795,21 +2795,32 @@ async function askCoachVoice(text, lesson) {
  */
 function coachReply(input) {
   const lesson = S.tutor.lesson;
-  if (!lesson || S.tutor.thinking) return;
+  // One reply at a time, but a reply that never came back (over 15 seconds) doesn't lock the Coach.
+  if (!lesson || (S.tutor.thinking && performance.now() - (S.tutor.thinkingSince ?? 0) < 15000)) return;
+  if (input.choice && !lesson.choices.some((c) => c.id === input.choice)) return;
+  S.tutor.thinkingSince = performance.now();
   S.tutor.thinking = typeof input.text === 'string' ? input.text.trim() : (lesson.choices.find((c) => c.id === input.choice)?.text ?? ' ');
   S.tutor.mood = '';
   renderCoach_(lesson.messages.length);
-  requestAnimationFrame(() => setTimeout(async () => {
-    let next = advanceLesson(lesson, input, coachContext(coachProfile()));
-    if (next.unmatched && S.tutor.voice?.id === 'chrome') {
-      const heard = await askCoachVoice(input.text, lesson);
-      if (S.tutor.lesson !== lesson) { S.tutor.thinking = false; return; }
-      if (heard?.choice) next = advanceLesson(lesson, { text: input.text, choice: heard.choice }, coachContext(coachProfile()));
-      else if (heard?.text) next = { ...lesson, messages: [...lesson.messages, { from: 'you', text: input.text.trim() }, { from: 'coach', text: heard.text, ai: true }] };
+  // A plain timeout (not an animation frame, which a hidden or throttled frame may never run) lets
+  // the indicator paint first. Whatever happens, the Coach never stays stuck "thinking".
+  setTimeout(async () => {
+    let next = null;
+    try {
+      next = advanceLesson(lesson, input, coachContext(coachProfile()));
+      if (next.unmatched && S.tutor.voice?.id === 'chrome') {
+        const heard = await askCoachVoice(input.text, lesson);
+        if (S.tutor.lesson !== lesson) { S.tutor.thinking = false; return; }
+        if (heard?.choice) next = advanceLesson(lesson, { text: input.text, choice: heard.choice }, coachContext(coachProfile()));
+        else if (heard?.text) next = { ...lesson, messages: [...lesson.messages, { from: 'you', text: input.text.trim() }, { from: 'coach', text: heard.text, ai: true }] };
+      }
+    } catch (error) {
+      console.error(error);
+      next = { ...lesson, messages: [...lesson.messages, { from: 'coach', text: 'Something went wrong on my side. Try that again, or pick a different lesson.' }] };
     }
     S.tutor.thinking = false;
     finishCoachReply(lesson, next);
-  }, 0));
+  }, 30);
 }
 function finishCoachReply(lesson, nextLesson) {
   let next = nextLesson;
@@ -2840,10 +2851,13 @@ function finishCoachReply(lesson, nextLesson) {
 // player's own reply when the rest fits, so the question and the replies under it stay in view.
 function renderCoach_(from = 0) {
   render({ animate: false });
+  scrollCoach(from);
+}
+function scrollCoach(from = 0, smooth = true) {
   if (S.tutor.topicsOpen) return document.querySelector('.coach-topics')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   const thread = document.querySelector('.coach-thread');
   if (!thread) return;
-  if (!from) { thread.scrollTop = 0; return; }
+  // A new lesson starts at the top unless its first question would be off screen.
   const first = thread.querySelector(`[data-msg="${from}"]`) ?? thread.lastElementChild;
   const last = thread.lastElementChild;
   if (!first || !last) return;
@@ -2854,7 +2868,7 @@ function renderCoach_(from = 0) {
   const lastTop = last.offsetTop - thread.offsetTop - 8;
   const fits = top >= end;
   const target = fits ? end : last.offsetHeight + 16 <= thread.clientHeight ? end : lastTop;
-  thread.scrollTo({ top: Math.max(0, target), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  thread.scrollTo({ top: Math.max(0, target), behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
 }
 function undoCoach() {
   const previous = S.tutor.history.at(-1);
@@ -3058,6 +3072,21 @@ function settingsDialog() {
   </dialog>`;
 }
 
+let lastRenderedHtml = '';
+/**
+ * Sizes the Coach's scene to the space between its top and the bottom of the screen, or the top of
+ * the phone tab bar, measured rather than assumed, so the replies never sit under the tab bar.
+ */
+function fitCoachScene() {
+  const scene = document.querySelector('.coach-scene');
+  if (!scene) return;
+  const nav = document.querySelector('.sidebar nav')?.getBoundingClientRect();
+  const navTop = nav && nav.height && nav.top > innerHeight / 2 && nav.height < innerHeight / 3 ? nav.top : innerHeight;
+  const top = scene.getBoundingClientRect().top + window.scrollY;
+  const gap = matchMedia('(max-width: 760px)').matches ? 0 : 20;
+  scene.style.height = `${Math.max(400, Math.floor(navTop - top - gap))}px`;
+}
+
 function render({ animate = true } = {}) {
   const el = root();
   if (!el) return;
@@ -3071,14 +3100,29 @@ function render({ animate = true } = {}) {
   const editorScroll = el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTop;
   const analysisScroll = el.querySelector('.analysis-modal-grid')?.scrollTop;
   const coachScroll = el.querySelector('.coach-thread')?.scrollTop;
-  el.innerHTML = `<div class="app-shell${S.fourColorDeck ? ' four-color-deck' : ''}">
+  const html = `<div class="app-shell${S.fourColorDeck ? ' four-color-deck' : ''}">
     ${sidebar(S.mode, S.players, S.account)}
     <div class="app-main">
       <main id="workspace" class="workspace" tabindex="-1">${workspace()}</main>
     </div>
   </div>
   ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}${S.account.dialogOpen ? accountDialog() : ''}${S.daily.promptOpen ? dailyPromptDialog() : ''}`;
+  // The Coach re-renders when solver packs or the AI check arrive. When nothing on screen changed,
+  // leave the page alone, so a reply being tapped or typed at that moment is not swapped out.
+  const quiet = !S.settingsOpen && !S.account.dialogOpen && !S.leaksOpen && !S.daily.promptOpen;
+  if (S.mode === 'coach' && quiet && html === lastRenderedHtml && el.firstElementChild) return;
+  lastRenderedHtml = html;
+  const coachField = el.querySelector('[data-coach-form] input');
+  const coachDraft = coachField ? { value: coachField.value, focused: coachField === active, start: coachField.selectionStart, end: coachField.selectionEnd } : null;
+  el.innerHTML = html;
   window.scrollTo(0, y);
+  if (S.mode === 'coach') {
+    fitCoachScene();
+    // A re-render never loses what the player was typing.
+    const field = el.querySelector('[data-coach-form] input');
+    if (field && coachDraft?.value) field.value = coachDraft.value;
+    if (field && coachDraft?.focused) { field.focus({ preventScroll: true }); try { field.setSelectionRange(coachDraft.start, coachDraft.end); } catch { /* ignore */ } }
+  }
   if (S.settingsOpen) el.querySelector('#settings-dialog')?.showModal();
   if (S.account.dialogOpen) {
     const dialog = el.querySelector('#account-dialog');
@@ -3097,6 +3141,7 @@ function render({ animate = true } = {}) {
   if (editorScroll) el.querySelector('#scenario-editor .explorer-dialog-content')?.scrollTo(0, editorScroll);
   if (analysisScroll) el.querySelector('.analysis-modal-grid')?.scrollTo(0, analysisScroll);
   if (coachScroll) el.querySelector('.coach-thread')?.scrollTo(0, coachScroll);
+  else if (coachScroll === undefined && S.mode === 'coach') scrollCoach(0, false);
   if (field) el.querySelector(`#scenario-editor [data-field="${CSS.escape(field)}"]`)?.focus({ preventScroll: true });
   if (rangeHand && rangeSide) el.querySelector(`[data-range-hand="${CSS.escape(rangeHand)}"][data-range-side="${CSS.escape(rangeSide)}"]`)?.focus({ preventScroll: true });
   el.querySelector('#settings-dialog')?.addEventListener('close', () => { S.settingsOpen = false; });
@@ -3367,6 +3412,8 @@ function onClick(event) {
     return replayHandInTrainer(replayHand, replaySite);
   }
   if (el('[data-coach-choice]')) {
+    // A pointer tap was already answered on lift; keyboard presses (detail 0) still answer here.
+    if (event.detail !== 0 && performance.now() - (S.tutor.chipTapAt ?? -1e9) < 1200) return;
     const button = el('[data-coach-choice]');
     return coachReply({ choice: button.dataset.coachChoice });
   }
@@ -4033,6 +4080,27 @@ function init() {
   bindPeek(container);
   bindSizingSwipe();
   container.addEventListener('change', onChange);
+  // The Coach's replies answer on the finger lifting, by the reply's id rather than its element: a
+  // re-render between touch and lift (a solver pack arriving) would otherwise swallow the click.
+  // A drag (scrolling the row of replies) cancels; the click that follows a handled tap is ignored.
+  let chipDown = null;
+  container.addEventListener('pointerdown', (event) => {
+    const chip = event.target instanceof Element ? event.target.closest('[data-coach-choice]') : null;
+    chipDown = chip && event.isPrimary && event.button === 0
+      ? { id: chip.dataset.coachChoice, x: event.clientX, y: event.clientY, t: performance.now(), pointer: event.pointerId } : null;
+  }, true);
+  const dropChip = () => { chipDown = null; };
+  container.addEventListener('pointercancel', dropChip, true);
+  container.addEventListener('pointerup', (event) => {
+    const down = chipDown;
+    chipDown = null;
+    if (!down || event.pointerId !== down.pointer) return;
+    if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > 12 || performance.now() - down.t > 900) return;
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-coach-choice]');
+    if (under && under.dataset.coachChoice !== down.id) return;
+    S.tutor.chipTapAt = performance.now();
+    coachReply({ choice: down.id });
+  }, true);
   // Pressing a submit button (or Enter in a field, which presses it) raises the submit event here
   // instead of asking the browser to submit. In a sandboxed frame, such as the published artifact,
   // the browser blocks form submission outright, so no submit event would ever fire and Send,
@@ -4123,6 +4191,7 @@ function init() {
   });
   document.addEventListener('keydown', onKey);
   let graphResizeTimer = null;
+  window.addEventListener('resize', () => { if (S.mode === 'coach') fitCoachScene(); });
   window.addEventListener('resize', () => {
     if (S.mode !== 'graph' || S.graphView !== 'my') return;
     clearTimeout(graphResizeTimer);
