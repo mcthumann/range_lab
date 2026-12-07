@@ -2928,3 +2928,25 @@ html, body {
   #app .sidebar nav { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   #app .sidebar nav .nav-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* iPhone Home Screen app: fill the whole screen. Launched upright with the black-translucent
+   status bar, iOS starts the web view one status bar short (873 of 932 pt on a Pro Max), which
+   left an empty strip under the tab bar and squeezed the table. A root pinned to 100dvh keeps
+   that short view; a document as tall as the screen makes iOS grow the view to full height.
+   The 100lvh cap keeps pages from scrolling where the status bar is opaque. Browser tabs and
+   desktop are untouched: they never match display-mode: standalone. (Claude) */
+@media (display-mode: standalone) {
+  html {
+    --standalone-h: min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px)));
+    min-height: var(--standalone-h);
+  }
+}
+@media (display-mode: standalone) and (max-width: 760px) and (not ((orientation: landscape) and (max-height: 560px))) {
+  html:has(#app .training-grid),
+  body:has(#app .training-grid),
+  #app .app-shell:has(.training-grid) {
+    height: var(--standalone-h) !important;
+    max-height: var(--standalone-h) !important;
+    min-height: var(--standalone-h) !important;
+  }
+}
