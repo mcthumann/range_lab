@@ -7,7 +7,7 @@ import { CURRICULUM, CONCEPTS } from '../src/coach-curriculum.js';
 import { buildCoachProfile } from '../src/coach-profile.js';
 import {
   lessonStage, matchTyped, TEACHABLE, advanceLesson, contrastSpots, findTeachingHand, handClass, lessonLogEntry, pickNextLesson,
-  rangeWidth, readIntent, spotFacts, startLesson,
+  rangeWidth, readIntent, spotFacts, startLesson, bestContrast, spotInterest, leadFamily, teachingCandidates,
 } from '../src/coach-lessons.js';
 import { SCRIPTED_VOICE, isGrounded, numbersIn, speak } from '../src/coach-voice.js';
 
@@ -43,15 +43,45 @@ test('the next lesson is the strongest leak, else a played spot, else the course
 test('the teaching hand comes from the player when they have one, with what they did', () => {
   const hand = {
     id: 'h1', site: 'RangeLab Training', source: 'training', ts: 5, players: 6, heroPosition: 'BB', opponentPosition: 'BTN',
-    heroCards: ['Kc', '7d'], board: [], bbDefendOpp: true, threeBetOpp: true, bbFolded: true, potBB: 2.5,
+    heroCards: ['Jh', '9h'], board: [], bbDefendOpp: true, threeBetOpp: true, bbFolded: true, potBB: 2.5,
   };
   const profile = buildCoachProfile({ simulated: [hand] });
   const teach = findTeachingHand(profile, 'pf-bb-defend', solve);
   assert.equal(teach.origin, 'trainer');
-  assert.deepEqual(teach.spot.heroCards, ['Kc', '7d']);
+  assert.deepEqual(teach.spot.heroCards, ['Jh', '9h']);
   assert.equal(teach.did, 'folded');
-  const fallback = findTeachingHand(buildCoachProfile({}), 'pf-bb-defend', solve);
+  const fallback = findTeachingHand(buildCoachProfile({}), 'pf-bb-defend', solve, { random: () => 0.4 });
   assert.equal(fallback.origin, 'example');
+});
+
+test('a hand with nothing to learn is not taught: no always-fold hands, no dead contrasts', () => {
+  // Folding 7-3 offsuit in the CO is what the strategy always does: nothing to teach.
+  const trash = { id: 't', source: 'imported', site: 'PokerStars', ts: 9, players: 6, heroPosition: 'CO', heroCards: ['7c', '3d'], board: [], rfiOpp: true, rfiAttempt: false };
+  const teach = findTeachingHand(buildCoachProfile({ imported: [trash] }), 'pf-rfi', solve, { random: () => 0.4 });
+  assert.equal(teach.origin, 'example');
+  assert.ok(teach.interest >= 10, `example decision should be close, got ${teach.interest}`);
+  // Examples vary with the random draw and are always a close decision.
+  for (const r of [0.05, 0.3, 0.6, 0.9]) {
+    const ex = findTeachingHand(buildCoachProfile({}), 'pf-rfi', solve, { random: () => r });
+    assert.ok(spotInterest(ex.result) >= 10);
+  }
+  // No contrast when no nearby hand moves the strategy.
+  const spot = updateSpot(buildSpotFromGraphNode('pf-rfi'), { heroCards: ['7c', '3d'] });
+  const pure = solve(spot);
+  assert.equal(spotInterest(pure), 0);
+  const c = bestContrast(spot, pure, solve);
+  assert.ok(!c || Math.abs(c.rate - c.base) >= 10 || leadFamily(c.result) !== leadFamily(pure));
+  // A contrast that is offered always changes something.
+  const close = updateSpot(buildSpotFromGraphNode('pf-rfi'), { heroCards: ['7s', '5s'] });
+  const shown = bestContrast(close, solve(close), solve);
+  assert.ok(shown && (Math.abs(shown.rate - shown.base) >= 10 || leadFamily(shown.result) !== shown.family));
+});
+
+test('a hand from the player keeps its seats preflop', () => {
+  const open = { id: 'u', source: 'imported', site: 'PokerStars', ts: 9, players: 6, heroPosition: 'UTG', heroCards: ['Ah', '5h'], board: [], rfiOpp: true, rfiAttempt: false };
+  const [first] = teachingCandidates(buildCoachProfile({ imported: [open] }), 'pf-rfi');
+  assert.equal(first.origin, 'imported');
+  assert.equal(first.spot.heroPosition, 'UTG');
 });
 
 test('facts are the engine numbers: price, equity, range width and the mix', () => {

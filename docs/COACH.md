@@ -54,6 +54,19 @@ Every frequency, EV, equity and price comes from `calculateStrategy` with the sa
 
 **Study rhythm.** "Your game" shows the day streak and lessons this week from the lesson log (`coachStreak`).
 
+## Choosing hands worth asking about
+
+- The teaching hand comes from the player's own records first: saved mistakes, then imported and
+  trainer hands (the 12 most recent preflop, 4 postflop), keeping the seats they played from.
+- A hand with nothing to learn is skipped: the player did what the strategy does and the strategy's
+  leading play is 90% or more (folding 7-3 offsuit in the cutoff).
+- With no hand of theirs worth teaching, the example is a close decision: every hand class is
+  scanned preflop (the template's neighbours postflop) and one of the most mixed is picked.
+- The "what changes it" question is asked only when a nearby hand flips the leading play or moves
+  it by at least 10 points (`CONTRAST_MIN_SHIFT`). The "your turn" hand must be a close decision or
+  a different play from the lesson's hand; otherwise the lesson goes straight to the takeaway.
+- Hand-history stats use cash hands; with only tournament hands imported, those are used instead.
+
 ## Model voices (step 4)
 
 All voices implement the contract at the top of `src/coach-voice.js`.

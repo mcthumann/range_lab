@@ -164,12 +164,60 @@ function handSpot(template, hand) {
     const patch = { heroCards: hand.heroCards };
     const need = template.board.length;
     if (need && hand.board?.length >= need) patch.board = hand.board.slice(0, need);
-    const spot = updateSpot(template, patch);
+    // Preflop, the seats are part of the hand: a UTG open is taught as UTG, not as the template's CO.
+    if (template.street === 'preflop' && (template.playersInPot ?? 2) <= 2) {
+      if (hand.heroPosition) patch.heroPosition = hand.heroPosition;
+      if (hand.opponentPosition) patch.opponentPosition = hand.opponentPosition;
+    }
+    let spot = updateSpot(template, patch);
     if (spot.heroCards.join() !== hand.heroCards.join()) return null;
+    if (spot.heroPosition !== template.heroPosition || spot.opponentPosition !== template.opponentPosition) {
+      spot = { ...spot, activePositions: [spot.heroPosition, spot.opponentPosition] };
+    }
     return spot;
   } catch {
     return null;
   }
+}
+
+/**
+ * How much there is to learn from a strategy: 100 minus its leading play's share. A hand the
+ * strategy always folds (or always raises) scores 0; a 50/50 mix scores 50.
+ */
+export function spotInterest(result) {
+  const totals = new Map();
+  for (const a of result?.actions ?? []) totals.set(actionFamily(a.id), (totals.get(actionFamily(a.id)) ?? 0) + a.frequency);
+  const top = Math.max(0, ...totals.values());
+  return totals.size ? round(100 - top) : 0;
+}
+
+/**
+ * Example hands for a spot when the player has none worth teaching from: random hands preflop
+ * (cheap to solve), the template's neighbours postflop (likely in range). The caller keeps the
+ * ones whose decision is close.
+ */
+function exampleSpots(template, random) {
+  if (template.street !== 'preflop') {
+    return [{ spot: template }, ...contrastSpots(template).slice(0, 3).map((c) => ({ spot: c.spot }))];
+  }
+  // Every hand class once, walked from a random start with a stride that visits them all.
+  const classes = [];
+  for (let i = 0; i < RANKS.length; i += 1) {
+    for (let j = i; j < RANKS.length; j += 1) {
+      classes.push([RANKS[j] + 's', RANKS[i] + 'h']);
+      if (i !== j) classes.push([RANKS[j] + 's', RANKS[i] + 's']);
+    }
+  }
+  const taken = new Set(template.board);
+  const out = [{ spot: template }];
+  let at = Math.floor(random() * classes.length);
+  for (let n = 0; n < classes.length && out.length < 40; n += 1, at = (at + 37) % classes.length) {
+    const cards = classes[at];
+    if (cards.some((c) => taken.has(c))) continue;
+    const v = variant(template, cards, null);
+    if (v) out.push({ spot: v.spot });
+  }
+  return out;
 }
 
 /**
@@ -197,21 +245,41 @@ export function teachingCandidates(profile, nodeId, { stackDepth = 100, limit = 
 }
 
 /**
- * The hand to teach from: among the player's own candidates, the one where what they did was
- * furthest from the solver (a saved mistake counts by its loss). Falls back to the example.
+ * The hand to teach from. The player's own hands come first: a saved mistake by its loss, then a
+ * played hand by how far what they did was from the strategy and how close the decision is. A
+ * hand with nothing to learn (they folded 7-3 offsuit and the strategy always folds it) is
+ * skipped. With none left, an example hand whose decision is close, not an obvious one.
  */
 export function findTeachingHand(profile, nodeId, solve, options = {}) {
+  const random = options.random ?? Math.random;
   const street = getGraphNode(nodeId)?.street;
-  const candidates = teachingCandidates(profile, nodeId, { ...options, limit: street === 'preflop' ? 6 : 3 });
+  const candidates = teachingCandidates(profile, nodeId, { ...options, limit: street === 'preflop' ? 12 : 4 });
   let best = null;
-  for (const candidate of candidates) {
+  for (const candidate of candidates.filter((c) => c.origin !== 'example')) {
     const result = solve(candidate.spot);
+    if (!result?.actions?.length) continue;
+    const interest = spotInterest(result);
     let gap = 0;
-    if (candidate.origin === 'mistake') gap = 100 + candidate.loss;
-    else if (candidate.bucket) {
-      gap = 100 - (result?.actions ?? []).filter((a) => BUCKET_OF(a.id) === candidate.bucket).reduce((t, a) => t + a.frequency, 0);
-    } else if (candidate.origin === 'example') gap = -1;
-    if (!best || gap > best.gap) best = { ...candidate, result, gap };
+    let score;
+    if (candidate.origin === 'mistake') score = 1000 + candidate.loss;
+    else {
+      if (candidate.bucket) gap = 100 - (result.actions).filter((a) => BUCKET_OF(a.id) === candidate.bucket).reduce((t, a) => t + a.frequency, 0);
+      if (gap < 10 && interest < 10) continue;
+      score = 200 + gap * 2 + interest;
+    }
+    if (!best || score > best.score) best = { ...candidate, result, gap, interest, score };
+  }
+  if (!best) {
+    const template = candidates.find((c) => c.origin === 'example');
+    const pool = exampleSpots(template.spot, random)
+      .map(({ spot }) => ({ spot, result: solve(spot) }))
+      .filter((c) => c.result?.actions?.length)
+      .map((c) => ({ ...c, interest: spotInterest(c.result) }))
+      .sort((a, b) => b.interest - a.interest);
+    // Among the closest decisions, a little variety so a repeat lesson shows a new hand.
+    const close = pool.filter((c) => c.interest >= Math.max(10, (pool[0]?.interest ?? 0) - 15)).slice(0, 4);
+    const pick = close.length ? close[Math.floor(random() * close.length)] : pool[0] ?? { spot: template.spot, result: solve(template.spot), interest: 0 };
+    best = { ...template, spot: pick.spot, result: pick.result, interest: pick.interest, gap: 0, score: pick.interest };
   }
   const kind = spotFacts(best.spot, best.result);
   const words = kind.firstIn ? BUCKET_WORDS.open : kind.facing ? BUCKET_WORDS.facing : BUCKET_WORDS.first;
@@ -261,7 +329,14 @@ export function contrastSpots(spot) {
   return out.filter(Boolean);
 }
 
-/** The most instructive contrast: one that changes the leading play, else the biggest shift. */
+/** A contrast is worth asking about only when the answer changes something. */
+export const CONTRAST_MIN_SHIFT = 10;
+
+/**
+ * The most instructive contrast: one that changes the leading play, else the biggest shift. None
+ * when no nearby hand moves the strategy by at least CONTRAST_MIN_SHIFT points, so the Coach never
+ * asks "would it fold 7-3 suited more or less?" when both always fold.
+ */
 export function bestContrast(spot, result, solve) {
   const family = leadFamily(result);
   if (!family) return null;
@@ -269,8 +344,10 @@ export function bestContrast(spot, result, solve) {
   let pick = null;
   for (const candidate of contrastSpots(spot).slice(0, 5)) {
     const r = solve(candidate.spot);
+    if (!r?.actions?.length) continue;
     const rate = familyRate(r, family);
     const flips = leadFamily(r) !== family;
+    if (!flips && Math.abs(rate - base) < CONTRAST_MIN_SHIFT) continue;
     const score = (flips ? 1000 : 0) + Math.abs(rate - base);
     if (!pick || score > pick.score) pick = { ...candidate, result: r, family, rate, base, score };
   }
@@ -373,7 +450,7 @@ function lineWords(node) {
 export function startLesson(nodeId, ctx) {
   const node = getGraphNode(nodeId) ?? GRAPH_NODES[0];
   const course = curriculumFor(node.id);
-  const teach = findTeachingHand(ctx.profile, node.id, ctx.solve, { stackDepth: ctx.stackDepth });
+  const teach = findTeachingHand(ctx.profile, node.id, ctx.solve, { stackDepth: ctx.stackDepth, random: ctx.random });
   const facts = spotFacts(teach.spot, teach.result);
   const lesson = {
     nodeId: node.id, title: node.title, step: 'open', startedAt: ctx.now ?? Date.now(),
@@ -385,7 +462,7 @@ export function startLesson(nodeId, ctx) {
     mistake: `${evidence}Let's look at a spot you missed in the trainer: ${where}. It cost about ${round(teach.loss, 1)} BB against the strategy.`,
     trainer: `${evidence}Let's look at one of your hands from the trainer: ${where}.${teach.did ? ` You ${teach.did}.` : ''}`,
     imported: `${evidence}Let's look at one of your own hands${teach.site ? ` from ${teach.site}` : ''}: ${where}.${teach.did ? ` You ${teach.did}.` : ''}`,
-    example: `${evidence}${evidence ? 'Let\'s work through' : 'Let\'s start with'} a standard spot: ${where}.`,
+    example: `${evidence}${evidence ? 'Let\'s work through' : 'Let\'s start with'} ${teach.interest >= 10 ? 'a close one' : 'a standard spot'}: ${where}.`,
   }[teach.origin];
   const handCard = { type: 'hand', heroCards: teach.spot.heroCards, board: teach.spot.board, line: lineWords(node), hero: facts.hero, opponent: facts.opponent, pot: facts.pot, toCall: facts.facing ? facts.toCall : 0 };
   const ask = teach.did
@@ -544,10 +621,20 @@ function contrastReply(lesson, picked) {
 }
 
 function transferAsk(lesson, ctx) {
-  const options = contrastSpots(lesson.spot).filter((c) => !lesson.contrast || c.spot.heroCards.join() !== lesson.contrast.spot.heroCards.join());
-  const pick = options[Math.floor((ctx.random ?? Math.random)() * options.length)] ?? null;
+  const random = ctx.random ?? Math.random;
+  const lead = actionFamily(lesson.facts.best?.id ?? '');
+  // A new hand whose answer takes thought: a close decision, or a different play from the lesson's
+  // hand. A hand that always folds, like the one before it, teaches nothing.
+  const options = contrastSpots(lesson.spot)
+    .filter((c) => !lesson.contrast || c.spot.heroCards.join() !== lesson.contrast.spot.heroCards.join())
+    .slice(0, 4)
+    .map((c) => ({ ...c, result: ctx.solve(c.spot) }))
+    .filter((c) => c.result?.actions?.length)
+    .map((c) => ({ ...c, interest: spotInterest(c.result), differs: leadFamily(c.result) !== lead }));
+  const good = options.filter((c) => c.differs || c.interest >= 10);
+  const pick = good.length ? good[Math.floor(random() * good.length)] : null;
   if (!pick) return closeLesson(lesson);
-  const result = ctx.solve(pick.spot);
+  const result = pick.result;
   const facts = spotFacts(pick.spot, result);
   const actions = actionChoices(facts);
   return {

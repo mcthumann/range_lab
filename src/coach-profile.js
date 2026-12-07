@@ -87,7 +87,8 @@ export function buildCoachProfile({ imported = [], simulated = [], drills = [], 
   const played = simulated.filter(Boolean);
   const hands = [...personal, ...played];
   const graph = buildPersonalGraph(drills, hands);
-  const statsHands = cash.length ? cash : played.filter((hand) => hand.fullHand);
+  // Cash hands make the cleanest stats; a tournament-only history still beats no stats at all.
+  const statsHands = cash.length ? cash : personal.length ? personal : played.filter((hand) => hand.fullHand);
   const stats = statsHands.length ? analyzeProfile(statsHands) : null;
 
   const drillsByNode = new Map(GRAPH_NODES.map((node) => [node.id, []]));
@@ -153,7 +154,7 @@ export function buildCoachProfile({ imported = [], simulated = [], drills = [], 
     const nodeId = STAT_LEAK_NODES[leak.id];
     if (!nodeId) continue;
     addLeak(nodeId, SEVERITY_SCORE[leak.severity] ?? 1, {
-      source: cash.length ? 'imported' : 'trainer hands',
+      source: personal.length ? 'imported' : 'trainer hands',
       text: `${leak.title}: ${leak.actual} over ${statsHands.length} hands (typical ${leak.target})`,
       sample: statsHands.length, unit: 'hands',
     });
