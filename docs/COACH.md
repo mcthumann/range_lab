@@ -67,6 +67,18 @@ Every frequency, EV, equity and price comes from `calculateStrategy` with the sa
   a different play from the lesson's hand; otherwise the lesson goes straight to the takeaway.
 - Hand-history stats use cash hands; with only tournament hands imported, those are used instead.
 
+## Big-picture questions
+
+After the hands, each lesson asks one general question from `src/coach-ideas.js`: minimum defense,
+bluff share, pot odds, range and nut advantage, who a board suits, polarization, blockers,
+showdown value, thin value, position, equity realization, capped ranges, stack to pot, geometric
+sizing, semi-bluffs, mixed strategies and implied odds. The ideas are the standard ones from The
+Theory of Poker, The Mathematics of Poker, Applications of No-Limit Hold'em, Modern Poker Theory
+and Professional No-Limit Hold'em, written in our own words (nothing quoted). Each idea lists the
+spots it fits; the numeric ones work out their answer from a random bet size. The ideas asked are
+kept in the lesson log so the next lessons ask new ones. "Big-picture question" at the end of a
+lesson, or typing "ask me a theory question", asks another.
+
 ## Model voices (step 4)
 
 All voices implement the contract at the top of `src/coach-voice.js`.

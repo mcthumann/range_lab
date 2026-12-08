@@ -17,6 +17,7 @@ import { GRAPH_NODES, buildSpotFromGraphNode, connectedPath, getGraphNode } from
 import { lessonFor } from './lesson.js';
 import { GLOSSARY } from './insight.js';
 import { CURRICULUM, curriculumFor } from './coach-curriculum.js';
+import { pickIdea } from './coach-ideas.js';
 
 const RANKS = '23456789TJQKA';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
@@ -361,7 +362,7 @@ export function bestContrast(spot, result, solve) {
 // A few ways to say the scripted lines, so twenty lessons in a row don't read like one. The choice
 // is fixed per lesson (from its spot and start time), so undo and re-renders never change a line.
 const REVEAL_LEADS = ['Here is what the strategy does with', 'Here is the strategy with', 'The numbers for', 'What the strategy does with'];
-const TRANSFER_LEADS = ['One more, so it sticks. Same spot, but now you hold', 'Your turn. Same spot, now with', 'Try this one: same spot, but you hold', 'Last one. Same spot with'];
+const TRANSFER_LEADS = ['One more, so it sticks. Same spot, but now you hold', 'Your turn. Same spot, now with', 'Try this one: same spot, but you hold', 'One more hand. Same spot with'];
 const CLOSE_LINES = [
   "I've added this to your lesson plan. I'll watch this spot in your next hands and tell you if it improves.",
   "That's on your lesson plan now. Play a few hands and I'll tell you if this spot gets better.",
@@ -633,7 +634,7 @@ function transferAsk(lesson, ctx) {
     .map((c) => ({ ...c, interest: spotInterest(c.result), differs: leadFamily(c.result) !== lead }));
   const good = options.filter((c) => c.differs || c.interest >= 10);
   const pick = good.length ? good[Math.floor(random() * good.length)] : null;
-  if (!pick) return closeLesson(lesson);
+  if (!pick) return ideaAsk(lesson, ctx);
   const result = pick.result;
   const facts = spotFacts(pick.spot, result);
   const actions = actionChoices(facts);
@@ -666,8 +667,39 @@ function closeLesson(lesson) {
     messages: [...lesson.messages,
       say(`The takeaway: ${idea}`, null, { type: 'summary', title: lesson.title, reads: lesson.reads ?? { right: 0, total: 0 }, hand: lesson.facts.hand }),
       say(vary(lesson, CLOSE_LINES))],
-    choices: [choice('next', 'Next lesson'), choice('practice', 'Practice this spot'), choice('map', 'Show me where this fits'), choice('topics', 'Pick a topic')],
+    choices: DONE_CHOICES,
   };
+}
+
+const DONE_CHOICES = Object.freeze([choice('next', 'Next lesson'), choice('idea', 'Big-picture question'), choice('practice', 'Practice this spot'), choice('map', 'Show me where this fits'), choice('topics', 'Pick a topic')]);
+
+// ---------------------------------------------------------------------------------------------
+// Big-picture questions (coach-ideas.js): one general idea after the hands, away from any card.
+// ---------------------------------------------------------------------------------------------
+
+/** Asks one big-picture question that fits the spot and was not asked lately. */
+function ideaAsk(lesson, ctx) {
+  const recent = [...(ctx.recentIdeas ?? []), ...(lesson.ideasAsked ?? [])];
+  const idea = pickIdea(lesson.nodeId, { random: ctx.random ?? Math.random, recent });
+  return {
+    ...lesson,
+    step: 'idea',
+    idea,
+    ideasAsked: [...(lesson.ideasAsked ?? []), idea.id],
+    messages: [...lesson.messages, say(idea.ask, { figures: idea.ask })],
+    choices: [...idea.options.map((o, i) => choice(`idea:${i}`, o.text)), TELL],
+  };
+}
+
+function ideaReply(lesson, picked) {
+  const idea = lesson.idea;
+  const at = picked?.startsWith('idea:') ? Number(picked.slice(5)) : null;
+  const chosen = at != null ? idea.options[at] : null;
+  const right = idea.options.find((o) => o.right);
+  if (chosen) lesson = tally(lesson, chosen.right);
+  const lead = !chosen ? `${right.text}.` : chosen.right ? 'Yes.' : `Not quite: ${right.text[0].toLowerCase()}${right.text.slice(1)}.`;
+  const text = `${lead} ${idea.explain} (More on this in ${idea.source}.)`;
+  return { ...lesson, messages: [...lesson.messages, say(text, { figures: `${idea.ask} ${idea.explain}` })] };
 }
 
 /** Typed text without a language model: a few plain intents, nothing guessed. */
@@ -675,6 +707,7 @@ export function readIntent(text = '') {
   const t = text.toLowerCase().trim();
   if (!t) return { intent: 'empty' };
   if (/\b(just tell|tell me|skip|answer|show me)\b/.test(t)) return { intent: 'tell' };
+  if (/\b(big.?picture|theory|general|abstract|concept) (question|one|idea)|\bquiz me\b|\bask me (a|something)/.test(t)) return { intent: 'idea' };
   if (/\b(next|another|new) (lesson|one|topic)\b/.test(t)) return { intent: 'next' };
   if (/^(undo|go back|back|take (?:that|it) back|oops|wait,? no)\b/.test(t)) return { intent: 'undo' };
   const term = /^(what(?:'?s| is| are| does)|define|meaning of|explain)\b/.test(t) ? findTerm(t) : null;
@@ -823,10 +856,10 @@ function typingHelp(choices) {
 }
 
 /** The five parts of a lesson, for the progress strip. */
-export const LESSON_STAGES = Object.freeze(['Your read', 'The numbers', 'Your call', 'What changes it', 'Your turn']);
-/** How many parts of the lesson are done (0 to 5). */
+export const LESSON_STAGES = Object.freeze(['Your read', 'The numbers', 'Your call', 'What changes it', 'Your turn', 'Big picture']);
+/** How many parts of the lesson are done (0 to 6). */
 export function lessonStage(lesson) {
-  return { open: 0, concept: 1, 'show-ask': 2, contrast: 3, 'transfer-ask': 3, transfer: 4, done: 5 }[lesson?.step] ?? 0;
+  return { open: 0, concept: 1, 'show-ask': 2, contrast: 3, 'transfer-ask': 3, transfer: 4, idea: 5, done: 6 }[lesson?.step] ?? 0;
 }
 
 function commitQuestion(lesson, f) {
@@ -848,7 +881,7 @@ export function advanceLesson(lesson, input, ctx) {
   if (typed && intent.intent === 'undo') return { ...lesson, request: { undo: true } };
   if (typed && !picked) {
     const study = intent.intent === 'topic' && STUDY_WORDS.test(input.text.toLowerCase());
-    const aside = ['define', 'size'].includes(intent.intent);
+    const aside = ['define', 'size', 'idea'].includes(intent.intent);
     picked = study || aside ? null
       : intent.intent === 'tell' ? (['tell', 'show', 'walk', 'go'].find(has) ?? matchTyped(input.text, lesson.choices))
         : matchTyped(input.text, lesson.choices);
@@ -863,6 +896,10 @@ export function advanceLesson(lesson, input, ctx) {
   let next = { ...lesson, messages: [...lesson.messages, ...(echo ? [you(echo, meant)] : [])] };
 
   if (typed && !picked) {
+    if (intent.intent === 'idea') {
+      if (lesson.step === 'done') return ideaAsk({ ...next, ideaAgain: true }, ctx);
+      return { ...next, messages: [...next.messages, say(lesson.step === 'idea' ? 'This is one. Tap the answer you think fits, or "Just tell me".' : 'Good plan. One comes at the end of this hand, after your turn.')] };
+    }
     if (intent.intent === 'why') {
       return { ...next, ideaShown: true, messages: [...next.messages, say(lesson.ideaShown ? `As I said: ${curriculumFor(lesson.nodeId).idea}` : curriculumFor(lesson.nodeId).idea)] };
     }
@@ -930,9 +967,14 @@ export function advanceLesson(lesson, input, ctx) {
       const id = picked?.startsWith('act:') ? picked.slice(4) : null;
       if (id) next = tally(next, actionVerdict(lesson.transfer.facts, id).right);
       next = { ...next, messages: [...next.messages, transferReply(lesson, id ? picked : null)] };
-      return closeLesson(next);
+      return ideaAsk(next, ctx);
+    }
+    case 'idea': {
+      next = ideaReply(next, picked);
+      return lesson.ideaAgain ? { ...next, step: 'done', ideaAgain: false, choices: DONE_CHOICES } : closeLesson(next);
     }
     case 'done': {
+      if (picked === 'idea') return ideaAsk({ ...next, ideaAgain: true }, ctx);
       if (picked === 'map') return { ...next, messages: [...next.messages, say(`This is where ${lesson.title.toLowerCase()} sits among the spots around it. Tap one to study it next.`, null, mapCard(lesson.nodeId, ctx.profile))] };
       return { ...next, request: picked === 'next' ? { next: true } : picked === 'practice' ? { practice: lesson.nodeId } : picked === 'topics' ? { topics: true } : null };
     }
@@ -943,7 +985,10 @@ export function advanceLesson(lesson, input, ctx) {
 
 /** The lesson log entry for a finished lesson. */
 export function lessonLogEntry(lesson, now = Date.now()) {
-  return { nodeId: lesson.nodeId, ts: now, takeaway: lesson.takeaway ?? curriculumFor(lesson.nodeId).idea, hand: lesson.facts.hand, origin: lesson.origin };
+  return {
+    nodeId: lesson.nodeId, ts: now, takeaway: lesson.takeaway ?? curriculumFor(lesson.nodeId).idea, hand: lesson.facts.hand, origin: lesson.origin,
+    ...(lesson.ideasAsked?.length ? { ideas: lesson.ideasAsked } : {}),
+  };
 }
 
 /** A map card for any spot, for the Coach's opening view. */

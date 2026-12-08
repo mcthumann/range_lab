@@ -2707,6 +2707,8 @@ function coachContext(profile, extra = {}) {
     profile,
     solve: (spot) => { try { return calculateStrategy(spot, SOLVERS.provider); } catch (error) { console.error(error); return null; } },
     stackDepth: S.stackDepth,
+    // The big-picture questions from the last few lessons, so the next one is new.
+    recentIdeas: (S.tutor.log ?? []).slice(-6).flatMap((entry) => entry.ideas ?? []),
     ...extra,
   };
 }
@@ -2834,6 +2836,10 @@ function finishCoachReply(lesson, nextLesson) {
   S.tutor.mood = after.total > before.total ? (after.right > before.right ? 'happy' : 'hmm') : '';
   if (next.step === 'done' && lesson.step !== 'done') {
     S.tutor.log = [...S.tutor.log.slice(-199), lessonLogEntry(next)];
+    writeStoredJson(localProfileKey(STORAGE_COACH_KEY), S.tutor.log);
+  } else if (next.step === 'done' && lesson.step === 'idea' && S.tutor.log.at(-1)?.nodeId === next.nodeId) {
+    // An extra big-picture question after the lesson joins that lesson's log entry.
+    S.tutor.log = [...S.tutor.log.slice(0, -1), { ...S.tutor.log.at(-1), ideas: next.ideasAsked }];
     writeStoredJson(localProfileKey(STORAGE_COACH_KEY), S.tutor.log);
   }
   const request = next.request;

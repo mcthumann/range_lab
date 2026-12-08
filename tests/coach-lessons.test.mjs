@@ -137,12 +137,19 @@ test('a lesson asks before it tells and walks to a takeaway the player can log',
   assert.ok(lesson.messages.some((m) => m.card?.type === 'compare'));
   assert.equal(lesson.step, 'transfer');
   lesson = advanceLesson(lesson, { choice: lesson.choices[0].id }, ctx(profile));
+  // One big-picture question after the hands, then the takeaway.
+  assert.equal(lesson.step, 'idea');
+  assert.match(lesson.messages.at(-1).text, /^Big-picture question\./);
+  const rightAt = lesson.idea.options.findIndex((o) => o.right);
+  lesson = advanceLesson(lesson, { choice: `idea:${rightAt}` }, ctx(profile));
+  assert.match(lesson.messages.at(-3).text, /^Yes\. .*\(More on this in /);
   assert.equal(lesson.step, 'done');
   assert.match(lesson.messages.at(-2).text, /^The takeaway: /);
   assert.equal(lesson.messages.at(-2).card.type, 'summary');
   assert.ok(lesson.reads.total >= 3 && lesson.reads.right >= 1);
   const entry = lessonLogEntry(lesson, 123);
-  assert.deepEqual(Object.keys(entry).sort(), ['hand', 'nodeId', 'origin', 'takeaway', 'ts']);
+  assert.deepEqual(Object.keys(entry).sort(), ['hand', 'ideas', 'nodeId', 'origin', 'takeaway', 'ts']);
+  assert.equal(entry.ideas.length, 1);
   assert.equal(entry.nodeId, 'pf-bb-defend');
   const done = advanceLesson(lesson, { choice: 'next' }, ctx(profile));
   assert.deepEqual(done.request, { next: true });
@@ -221,4 +228,41 @@ test('typed answers map onto the replies on offer', () => {
   assert.deepEqual(advanceLesson(lesson, { text: 'teach me 3-bet pots' }, ctx(profile)).request, { topic: 'pf-3bet-ip', said: 'teach me 3-bet pots' });
   assert.equal(advanceLesson(lesson, { text: 'call' }, ctx(profile)).step, 'contrast');
   assert.equal(lessonStage(lesson), 2);
+});
+
+test('big-picture questions: fitting, fresh, honest numbers, and on request after a lesson', async () => {
+  const { IDEAS, ideasFor, pickIdea } = await import('../src/coach-ideas.js');
+  for (const idea of IDEAS) {
+    for (const r of [0.1, 0.5, 0.9]) {
+      const q = pickIdea('any', { random: () => r, recent: IDEAS.filter((x) => x.id !== idea.id).map((x) => x.id) });
+      assert.equal(q.id, idea.id);
+      assert.equal(q.options.filter((o) => o.right).length, 1, idea.id);
+      assert.ok(q.options.length >= 2 && q.options.every((o) => o.text.length <= 50), idea.id);
+      assert.equal(new Set(q.options.map((o) => o.text)).size, q.options.length, idea.id);
+    }
+  }
+  // The numbers are the standard formulas: MDF 100/(100+b), bluff share b/(100+2b).
+  const mdf = IDEAS.find((x) => x.id === 'mdf').make(() => 0.5);
+  assert.match(mdf.ask, /75% of the pot/);
+  assert.ok(mdf.options.some((o) => o.right && o.text === 'About 57%'));
+  const ratio = IDEAS.find((x) => x.id === 'bluff-ratio').make(() => 0.7);
+  assert.ok(ratio.options.some((o) => o.right && o.text === 'About 33%'));
+  // River ideas only for river spots, never a river idea in a preflop lesson.
+  assert.ok(!ideasFor('pf-rfi').some((x) => x.id === 'blockers'));
+  assert.ok(ideasFor('rv-bluff-catch').some((x) => x.id === 'blockers'));
+  // Recent ideas are not repeated.
+  const q = pickIdea('rv-bluff-catch', { random: () => 0, recent: ['mdf'] });
+  assert.notEqual(q.id, 'mdf');
+  // After a lesson, "Big-picture question" asks another and returns to the end of the lesson.
+  const profile = buildCoachProfile({});
+  let lesson = startLesson('pf-rfi', ctx(profile));
+  for (let i = 0; i < 9 && lesson.step !== 'done'; i += 1) lesson = advanceLesson(lesson, { choice: lesson.choices[0].id }, ctx(profile));
+  assert.equal(lesson.step, 'done');
+  const asked = advanceLesson(lesson, { text: 'ask me a theory question' }, ctx(profile));
+  assert.equal(asked.step, 'idea');
+  assert.notEqual(asked.idea.id, lesson.ideasAsked[0]);
+  const back = advanceLesson(asked, { choice: 'tell' }, ctx(profile));
+  assert.equal(back.step, 'done');
+  assert.ok(!back.messages.slice(lesson.messages.length).some((m) => /^The takeaway/.test(m.text)));
+  for (const m of back.messages.filter((x) => x.from === 'coach')) assert.ok(isGrounded(m.text, m.facts ?? {}), m.text);
 });

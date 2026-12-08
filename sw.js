@@ -63,6 +63,7 @@ const PRECACHE_ASSETS = [
   './src/coach-curriculum.js',
   './src/coach-lessons.js',
   './src/coach-voice.js',
+  './src/coach-ideas.js',
   './src/coach-ui.js',
   './src/profile-summary.js',
   './src/pwa.js',
