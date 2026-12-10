@@ -67,6 +67,22 @@ Every frequency, EV, equity and price comes from `calculateStrategy` with the sa
   a different play from the lesson's hand; otherwise the lesson goes straight to the takeaway.
 - Hand-history stats use cash hands; with only tournament hands imported, those are used instead.
 
+## One message at a time
+
+The pop-up shows the Coach's latest reply as short pages (`coachPages` in `src/coach-ui.js`),
+grouped from the end so the question shares its page with what leads to it: at most one chart per
+page and about 260 characters of text. Next (Enter or →) turns the page, Back (←) re-reads; the
+player's last answer sits above the page. Hand cards are left off because the table shows the hand.
+The clock button switches to the whole conversation. On desktop the pop-up sizes to its page; on
+short phones a page with a chart may rise over the table instead of scrolling.
+
+## Edge hands
+
+With no hand of the player's worth teaching, the example is a clear decision on the edge of the
+range: a hand whose leading play is 70% or more and where a one-card change flips it (A-6 suited
+raises in the CO, A-6 offsuit folds). Coin-flip mixes are the fallback. Solves are cached in
+`coachSolve` (app.js) so picking the hand stays quick.
+
 ## Big-picture questions
 
 After the hands, each lesson asks one general question from `src/coach-ideas.js`: minimum defense,

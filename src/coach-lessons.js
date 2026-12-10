@@ -277,10 +277,19 @@ export function findTeachingHand(profile, nodeId, solve, options = {}) {
       .filter((c) => c.result?.actions?.length)
       .map((c) => ({ ...c, interest: spotInterest(c.result) }))
       .sort((a, b) => b.interest - a.interest);
-    // Among the closest decisions, a little variety so a repeat lesson shows a new hand.
+    // Best teacher: a clear decision on the edge of the range, where a one-card change flips the
+    // play (A-5 suited raises, A-5 offsuit folds). That gives a rule to keep. A coin-flip mix only
+    // says "either is fine", so it is the fallback.
+    const clear = pool.filter((c) => c.interest <= 30);
+    const tries = [];
+    const budget = template.spot.street === 'preflop' ? 10 : 2;
+    for (let i = 0; i < clear.length && tries.length < budget; i += 1) tries.push(clear[(i * 7 + Math.floor(random() * clear.length)) % clear.length]);
+    const edges = [...new Set(tries)].map((c) => ({ ...c, contrast: bestContrast(c.spot, c.result, solve) }))
+      .filter((c) => c.contrast && leadFamily(c.contrast.result) !== c.contrast.family);
     const close = pool.filter((c) => c.interest >= Math.max(10, (pool[0]?.interest ?? 0) - 15)).slice(0, 4);
-    const pick = close.length ? close[Math.floor(random() * close.length)] : pool[0] ?? { spot: template.spot, result: solve(template.spot), interest: 0 };
-    best = { ...template, spot: pick.spot, result: pick.result, interest: pick.interest, gap: 0, score: pick.interest };
+    const pick = edges.length ? edges[Math.floor(random() * edges.length)]
+      : close.length ? close[Math.floor(random() * close.length)] : pool[0] ?? { spot: template.spot, result: solve(template.spot), interest: 0 };
+    best = { ...template, spot: pick.spot, result: pick.result, interest: pick.interest, gap: 0, score: pick.interest, edge: Boolean(pick.contrast) };
   }
   const kind = spotFacts(best.spot, best.result);
   const words = kind.firstIn ? BUCKET_WORDS.open : kind.facing ? BUCKET_WORDS.facing : BUCKET_WORDS.first;
@@ -463,13 +472,13 @@ export function startLesson(nodeId, ctx) {
     mistake: `${evidence}Let's look at a spot you missed in the trainer: ${where}. It cost about ${round(teach.loss, 1)} BB against the strategy.`,
     trainer: `${evidence}Let's look at one of your hands from the trainer: ${where}.${teach.did ? ` You ${teach.did}.` : ''}`,
     imported: `${evidence}Let's look at one of your own hands${teach.site ? ` from ${teach.site}` : ''}: ${where}.${teach.did ? ` You ${teach.did}.` : ''}`,
-    example: `${evidence}${evidence ? 'Let\'s work through' : 'Let\'s start with'} ${teach.interest >= 10 ? 'a close one' : 'a standard spot'}: ${where}.`,
+    example: `${evidence}${evidence ? 'Let\'s work through' : 'Let\'s start with'} ${teach.edge ? 'a hand right on the edge of the range' : teach.interest >= 10 ? 'a close one' : 'a standard spot'}: ${where}.`,
   }[teach.origin];
   const handCard = { type: 'hand', heroCards: teach.spot.heroCards, board: teach.spot.board, line: lineWords(node), hero: facts.hero, opponent: facts.opponent, pot: facts.pot, toCall: facts.facing ? facts.toCall : 0 };
   const ask = teach.did
     ? `First, your read. Which of these is closest to what you were thinking when you ${teach.did}?`
     : 'First, your read. Which of these is closest to what you are thinking?';
-  const intro = ctx.profile?.taught?.length ? [] : [say('Here is how this works: I show you a spot, you give me your read (tap a reply or type a few words), we check the numbers together, and then you see what the strategy does. Nothing here is graded; a wrong read is the fastest way to learn.')];
+  const intro = ctx.profile?.taught?.length ? [] : [say('How this works: you give your read, we check one number, then you see what the strategy does. Nothing is graded; a wrong read is how you learn.')];
   lesson.messages = [
     ...intro,
     say(opener, { pot: facts.pot, toCall: facts.toCall, loss: round(teach.loss, 1), reason: ctx.reason ?? '' }, handCard),

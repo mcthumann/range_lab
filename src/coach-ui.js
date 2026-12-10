@@ -15,6 +15,8 @@ import { cardTiles } from './card-tiles.js';
 import { LESSON_STAGES, lessonStage } from './coach-lessons.js';
 import { actionTones, icon, safe } from './ui.js';
 
+const plain = (text = '') => String(text).replace(/\s+/g, ' ').trim();
+const typing = (i) => `<div class="coach-msg is-coach is-typing" data-msg="${i}" aria-label="The Coach is thinking"><span></span><span></span><span></span></div>`;
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const cardText = (c) => `${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]] ?? ''}`;
 const tiles = (text) => cardTiles(safe(text));
@@ -88,6 +90,39 @@ const CARDS = { hand: handCard, mix: mixCard, range: rangeCard, compare: compare
 function message(m, i) {
   if (m.from === 'you') return `<div class="coach-msg is-you" data-msg="${i}"><p>${safe(m.text)}</p>${m.meant ? `<small class="coach-meant">Read as: ${tiles(m.meant)}</small>` : ''}</div>`;
   return `<div class="coach-msg is-coach" data-msg="${i}"><p>${tiles(m.text)}</p>${m.card && CARDS[m.card.type] ? CARDS[m.card.type](m.card) : ''}</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// One message at a time. The Coach's reply to each answer is split into short pages, shown one
+// after another, so nothing ever needs scrolling. The hand itself is on the table, so a hand card
+// in a message is left off the page.
+// ---------------------------------------------------------------------------------------------
+const PAGE_TEXT = 260;
+const textLength = (page) => page.reduce((n, x) => n + plain(x.m.text).length, 0);
+const cardOf = (m) => (m.card && m.card.type !== 'hand' && CARDS[m.card.type] ? m.card : null);
+
+/** The player's last words and the Coach's reply to them, in pages of at most one card. */
+export function coachPages(messages = []) {
+  let start = 0;
+  for (let i = messages.length - 1; i >= 0; i -= 1) if (messages[i].from === 'you') { start = i + 1; break; }
+  // Grouped from the end, so the question the player answers next shares its page with what
+  // leads up to it, and leftovers come first.
+  const pages = [];
+  for (let i = messages.length - 1; i >= start; i -= 1) {
+    const m = messages[i];
+    const page = pages[0];
+    const carded = page && page.some((x) => cardOf(x.m));
+    const joins = page && !(cardOf(m) && carded)
+      && textLength(page) + plain(m.text).length <= (cardOf(m) || carded ? PAGE_TEXT * 0.75 : PAGE_TEXT);
+    if (joins) page.unshift({ m, i });
+    else pages.unshift([{ m, i }]);
+  }
+  return { you: start > 0 ? messages[start - 1] : null, pages };
+}
+
+function pageMessage({ m, i }) {
+  const card = cardOf(m);
+  return `<div class="coach-msg is-coach" data-msg="${i}"><p>${tiles(m.text)}</p>${card ? CARDS[card.type](card) : ''}</div>`;
 }
 
 function progress(lesson) {
@@ -205,8 +240,8 @@ const SEAT = (i, n) => {
 };
 
 /** The newest hand the lesson is talking about, dealt on a felt behind the chat. */
-function tableScene(lesson) {
-  const hand = [...(lesson?.messages ?? [])].reverse().find((m) => m.card?.type === 'hand')?.card;
+function tableScene(lesson, upto = Infinity) {
+  const hand = [...(lesson?.messages ?? [])].slice(0, upto + 1).reverse().find((m) => m.card?.type === 'hand')?.card;
   const spot = lesson?.spot ?? {};
   const heroCards = hand?.heroCards ?? spot.heroCards ?? [];
   const board = hand?.board ?? spot.board ?? [];
@@ -233,7 +268,6 @@ function tableScene(lesson) {
   </div>`;
 }
 
-const plain = (text = '') => String(text).replace(/\s+/g, ' ').trim();
 
 /** The folded-down Coach: its face and the last thing it said, to tap back into the lesson. */
 function coachBubble(lesson) {
@@ -250,14 +284,19 @@ function coachBubble(lesson) {
  * The Coach tab.
  * @param {{ profile: object, lesson: object|null, topicsOpen?: boolean, gameOpen?: boolean, minimized?: boolean }} view
  */
-export function renderCoach({ profile, lesson, topicsOpen = false, streak = null, canUndo = false, gameOpen = false, minimized = false, thinking = false, mood = '', voice = null }) {
+export function renderCoach({ profile, lesson, topicsOpen = false, streak = null, canUndo = false, gameOpen = false, minimized = false, thinking = false, mood = '', voice = null, page = 0, transcript = false }) {
   const msgs = lesson?.messages ?? [];
-  const choices = lesson?.choices ?? [];
+  const { you, pages } = coachPages(msgs);
+  const at = Math.max(0, Math.min(page, pages.length - 1));
+  const more = !transcript && !thinking && at < pages.length - 1;
+  const choices = more ? [] : lesson?.choices ?? [];
+  const shown = pages[at] ?? [];
+  const upto = transcript || !shown.length ? Infinity : shown.at(-1).i;
   const keys = choices.length <= 9;
   const leaks = profile.leaks.length;
   const done = lesson?.step === 'done';
   return `<div class="coach-scene${gameOpen ? ' is-game-open' : ''}${minimized ? ' is-minimized' : ''}">
-    <div class="coach-stage" aria-hidden="true">${tableScene(lesson)}</div>
+    <div class="coach-stage" aria-hidden="true">${tableScene(lesson, upto)}</div>
     <h1 class="coach-scene-title">Coach</h1>
     ${gamePanel(profile, { topicsOpen, streak, voice })}
     ${minimized ? coachBubble(lesson) : `<section class="coach-pop" aria-label="Coach lesson">
@@ -266,20 +305,32 @@ export function renderCoach({ profile, lesson, topicsOpen = false, streak = null
         <div class="coach-pop-id"><b>Coach</b><span class="coach-pop-status"><i aria-hidden="true"></i>${thinking ? 'Thinking…' : safe(lesson?.title ?? 'Your poker coach')}${voice?.id === 'chrome' && !thinking ? ' <em class="coach-ai-tag">AI</em>' : ''}</span></div>
         <div class="coach-pop-actions">
           <button type="button" class="coach-icon-button${gameOpen ? ' is-on' : ''}" data-coach-command="game" aria-expanded="${gameOpen}" aria-controls="coach-game" title="Your game">${icon('user', 17)}${leaks ? `<span class="coach-badge" aria-label="${leaks} ${leaks === 1 ? 'leak' : 'leaks'}">${leaks}</span>` : ''}<span class="sr-only">Your game</span></button>
+          ${lesson ? `<button type="button" class="coach-icon-button${transcript ? ' is-on' : ''}" data-coach-command="transcript" aria-pressed="${transcript}" title="${transcript ? 'Back to one message at a time' : 'Whole conversation'}" aria-label="Whole conversation">${icon('history', 17)}</button>` : ''}
           ${lesson ? `<button type="button" class="coach-icon-button" data-coach-command="next" title="Different lesson" aria-label="Different lesson">${icon('shuffle', 17)}</button>` : ''}
           <button type="button" class="coach-icon-button" data-coach-command="minimize" title="Fold the Coach down" aria-label="Fold the Coach down">${icon('down', 17)}</button>
         </div>
       </header>
       ${lesson ? progress(lesson) : ''}
-      <div class="coach-thread" aria-live="polite" aria-busy="${thinking}">${msgs.map(message).join('')}${thinking ? `<div class="coach-msg is-coach is-typing" data-msg="${msgs.length}" aria-label="The Coach is thinking"><span></span><span></span><span></span></div>` : ''}</div>
-      <div class="coach-dock${thinking ? ' is-busy' : ''}">
+      ${transcript
+    ? `<div class="coach-thread" aria-live="polite" aria-busy="${thinking}">${msgs.map(message).join('')}${thinking ? typing(msgs.length) : ''}</div>`
+    : `<div class="coach-thread is-single" aria-live="polite" aria-busy="${thinking}">
+        ${you || at > 0 ? `<div class="coach-page-top">
+          ${at > 0 && !thinking ? `<button type="button" class="coach-page-back is-inline" data-coach-command="page-prev" aria-label="Previous message">${icon('chevron', 14)} Back</button>` : '<span></span>'}
+          ${you ? `<div class="coach-echo"><span>You</span> ${safe(you.text)}${you.meant ? ` <small class="coach-meant">Read as: ${tiles(you.meant)}</small>` : ''}</div>` : ''}
+        </div>` : ''}
+        ${thinking ? typing(msgs.length) : `<div class="coach-page" data-page="${at}">${shown.map(pageMessage).join('')}</div>`}
+      </div>`}
+      ${more ? `<div class="coach-dock coach-pager">
+        <span class="coach-dots" aria-label="Message ${at + 1} of ${pages.length}">${pages.map((_, i) => `<i class="${i === at ? 'is-now' : i < at ? 'is-done' : ''}"></i>`).join('')}</span>
+        <button type="button" class="coach-next" data-coach-command="page-next">Next <kbd aria-hidden="true">↵</kbd></button>
+      </div>` : `<div class="coach-dock${thinking ? ' is-busy' : ''}">
         ${choices.length ? `<div class="coach-replies" role="group" aria-label="Replies">${choices.map((c, i) => `<button type="button" class="coach-reply${c.id === 'tell' || c.id === 'walk' || c.id === 'hint' || c.id === 'why' || c.id === 'show' ? ' is-quiet' : ''}" data-coach-choice="${safe(c.id)}">${keys ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}${tiles(c.text)}</button>`).join('')}</div>` : ''}
         <form class="coach-input" data-coach-form autocomplete="off">
           ${canUndo ? `<button type="button" class="coach-undo" data-coach-command="undo" title="Take back your last answer" aria-label="Take back your last answer">${icon('undo', 16)}</button>` : ''}
           <input type="text" name="coach-text" maxlength="200" enterkeyhint="send" placeholder="${safe(placeholder(choices))}" aria-label="Message the Coach">
           <button type="submit" class="coach-send" data-coach-send aria-label="Send">${icon('send', 18)}</button>
         </form>
-      </div>
+      </div>`}
     </section>`}
   </div>`;
 }

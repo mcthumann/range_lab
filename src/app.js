@@ -78,7 +78,7 @@ import { renderAccountPanel, renderOnboarding, SKILL_LEVELS, toggleOnboardingSou
 import { accountErrorMessage } from './supabase-account.js';
 import { buildCoachProfile, coachStreak } from './coach-profile.js';
 import { advanceLesson, lessonLogEntry, pickNextLesson, startLesson } from './coach-lessons.js';
-import { renderCoach } from './coach-ui.js';
+import { coachPages, renderCoach } from './coach-ui.js';
 import { chromeVoice } from './coach-voice.js';
 import {
   DAILY_COUNT, DAILY_EPOCH, dailyActionLog, dailySetForDate, formatDailyShareText,
@@ -2702,10 +2702,22 @@ function coachProfile() {
     imported: S.profileHands, simulated: S.trainingHands, drills: S.drillHistory, mistakes: S.mistakeBank, log: S.tutor.log,
   });
 }
+// The Coach solves the same hands several times while it picks a hand and its contrasts; a small
+// cache keeps a reply quick. Keyed by the whole spot, so any change to it is a new solve.
+const coachSolves = new Map();
+function coachSolve(spot) {
+  const key = `${SOLVERS.provider}|${JSON.stringify(spot)}`;
+  if (coachSolves.has(key)) return coachSolves.get(key);
+  let result = null;
+  try { result = calculateStrategy(spot, SOLVERS.provider); } catch (error) { console.error(error); }
+  coachSolves.set(key, result);
+  if (coachSolves.size > 400) coachSolves.delete(coachSolves.keys().next().value);
+  return result;
+}
 function coachContext(profile, extra = {}) {
   return {
     profile,
-    solve: (spot) => { try { return calculateStrategy(spot, SOLVERS.provider); } catch (error) { console.error(error); return null; } },
+    solve: coachSolve,
     stackDepth: S.stackDepth,
     // The big-picture questions from the last few lessons, so the next one is new.
     recentIdeas: (S.tutor.log ?? []).slice(-6).flatMap((entry) => entry.ideas ?? []),
@@ -2746,7 +2758,21 @@ function coachWorkspace() {
     gameOpen: S.tutor.gameOpen || S.tutor.topicsOpen, minimized: S.tutor.minimized,
     canUndo: S.tutor.history.length > 0 && lesson?.step !== 'done',
     thinking: Boolean(S.tutor.thinking), mood: S.tutor.mood ?? '', voice: S.tutor.voice,
+    page: coachPage(), transcript: Boolean(S.tutor.transcript),
   });
+}
+// Which page of the Coach's latest reply is on screen. A new reply (more messages) starts at its first page.
+function coachPage() {
+  const n = S.tutor.lesson?.messages.length ?? 0;
+  return S.tutor.page?.at === n ? S.tutor.page.i : 0;
+}
+function turnCoachPage(step) {
+  const n = S.tutor.lesson?.messages.length ?? 0;
+  const pages = coachPages(S.tutor.lesson?.messages ?? []).pages.length;
+  S.tutor.page = { at: n, i: Math.max(0, Math.min(pages - 1, coachPage() + step)) };
+  render({ animate: false });
+  // Keep keyboard focus on the pager, or on the replies once the last page is up.
+  (document.querySelector('.coach-next') ?? document.querySelector('.coach-reply'))?.focus({ preventScroll: true });
 }
 
 // ---------- the Coach's voice (coach-voice.js) ----------
@@ -3436,6 +3462,9 @@ function onClick(event) {
     const command = el('[data-coach-command]').dataset.coachCommand;
     if (command === 'next') { openLesson(null, { exclude: [S.tutor.lesson?.nodeId].filter(Boolean) }); return renderCoach_(); }
     if (command === 'undo') return S.tutor.thinking ? undefined : undoCoach();
+    if (command === 'page-next') return turnCoachPage(1);
+    if (command === 'page-prev') return turnCoachPage(-1);
+    if (command === 'transcript') { S.tutor.transcript = !S.tutor.transcript; return renderCoach_(Math.max(0, (S.tutor.lesson?.messages.length ?? 1) - 1)); }
     if (command === 'game') {
       const open = !(S.tutor.gameOpen || S.tutor.topicsOpen);
       S.tutor.gameOpen = open;
@@ -4006,6 +4035,13 @@ function replayHandInTrainer(handId, site) {
 }
 
 function onKey(event) {
+  // Coach tab: Enter, Space or the right arrow turns to the Coach's next message; left goes back.
+  if (S.mode === 'coach' && (document.querySelector('.coach-pager') || (event.key === 'ArrowLeft' && document.querySelector('.coach-page-back'))) && !event.metaKey && !event.ctrlKey && !event.altKey
+    && !event.target.closest?.('input, textarea, select') && ['Enter', ' ', 'ArrowRight', 'ArrowLeft'].includes(event.key)
+    && !(event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.target.closest?.('button:not(.coach-next)'))) {
+    event.preventDefault();
+    return turnCoachPage(event.key === 'ArrowLeft' ? -1 : 1);
+  }
   // Coach tab: number keys pick a reply when the text box is not in use.
   if (S.mode === 'coach' && !S.tutor.thinking && /^[1-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
     && !event.target?.matches?.('input, textarea, select, [contenteditable]')) {

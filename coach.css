@@ -75,6 +75,52 @@
 @keyframes coach-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
 
 /* ---------- the pop-up chat ---------- */
+/* One message at a time: the pop-up sizes to its page and sits low beside the table (desktop). */
+.coach-pop:has(.coach-thread.is-single) { top: auto; max-height: calc(100% - 40px); }
+.coach-thread.is-single { flex: 0 1 auto; gap: 8px; padding: 14px 16px 6px; }
+.coach-echo {
+  align-self: flex-end; text-align: right; max-width: 85%; padding: 4px 10px; border-radius: 12px; font-size: .82rem; line-height: 1.35;
+  background: color-mix(in srgb, var(--accent-fill) 22%, transparent); color: var(--text); border: 1px solid color-mix(in srgb, var(--accent-fill) 45%, transparent);
+}
+.coach-echo > span { margin-right: 4px; font-weight: 700; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-bright); }
+.coach-echo .coach-meant { display: inline; margin: 0 0 0 4px; }
+.coach-page {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 4px 18px 18px 18px;
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .07);
+  animation: coach-in .26s ease-out both;
+}
+#app .coach-page .coach-msg.is-coach { background: none; border: 0; padding: 0; max-width: 100%; margin: 0; border-radius: 0; animation: none; font-size: 1.04rem; line-height: 1.55; }
+.coach-page .coach-card { margin-top: 10px; }
+@media (max-width: 760px) {
+  /* Phones: the page has to fit between the table and the replies, so it reads tighter. */
+  .coach-thread.is-single { padding: 10px 12px 4px; gap: 6px; }
+  .coach-page { padding: 10px 12px; }
+  #app .coach-page .coach-msg.is-coach { font-size: .96rem; line-height: 1.45; }
+  .coach-page .coach-card { margin-top: 8px; padding: 8px 10px; }
+  .coach-page .coach-source { display: none; }
+  .coach-echo { font-size: .76rem; padding: 3px 9px; }
+}
+.coach-dock.coach-pager { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+.coach-page-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.coach-page-top .coach-echo { margin-left: auto; }
+.coach-dots { flex: 1; display: flex; gap: 5px; align-items: center; }
+.coach-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .14); transition: background .2s ease, width .2s ease; }
+.coach-dots i.is-done { background: rgba(255, 255, 255, .38); }
+.coach-dots i.is-now { width: 18px; border-radius: 4px; background: var(--accent-bright); }
+.coach-next {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 18px; border-radius: 20px; cursor: pointer;
+  background: var(--accent-fill); color: var(--accent-fill-ink); border: 0; font: 700 .95rem/1 var(--font-sans);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+.coach-next kbd { font: 600 .72rem/1 var(--font-sans); opacity: .65; background: none; border: 0; padding: 0; }
+.coach-next:active { transform: scale(.96); }
+.coach-page-back {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; cursor: pointer;
+  background: rgba(255, 255, 255, .05); color: var(--text-muted); border: 1px solid rgba(255, 255, 255, .08);
+}
+.coach-page-back svg { transform: rotate(180deg); }
+.coach-page-back.is-inline { display: inline-flex; gap: 4px; width: auto; height: 26px; padding: 0 10px 0 6px; border-radius: 13px; font-size: .78rem; align-self: flex-start; }
+
 .coach-pop {
   position: absolute; z-index: 3; top: 20px; right: 20px; bottom: 20px; width: min(440px, calc(100% - 40px));
   display: flex; flex-direction: column; min-height: 0;
@@ -348,6 +394,7 @@
   .coach-seat-cards .pc-sm { width: 16px; height: 22px; }
   .coach-seat.is-hero .coach-seat-cards .pc { min-width: 28px; min-height: 40px; font-size: .72rem; }
   .coach-pot { font-size: .66rem; padding: 2px 8px; }
+  .coach-pop, .coach-pop:has(.coach-thread.is-single) { top: 34%; max-height: none; }
   .coach-pop {
     top: 34%; left: 0; right: 0; bottom: 0; width: auto; border-radius: 22px 22px 0 0; border-bottom: 0; transform-origin: 50% 100%;
     animation-name: coach-sheet-in;
@@ -386,6 +433,9 @@
 @media (max-width: 760px) and (max-height: 760px) {
   .coach-stage { height: 30%; padding-top: 24px; }
   .coach-pop { top: 30%; }
+  /* One page at a time: the sheet keeps the table in view, and only a page that needs more room
+     (a chart plus its explanation) rises over the table, never into a scroll. */
+  .coach-pop:has(.coach-thread.is-single) { top: auto; min-height: 70%; max-height: 100%; }
   .coach-pop-head { padding: 12px 12px 6px; }
   .coach-pop > .coach-progress { padding-bottom: 6px; }
 }

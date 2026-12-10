@@ -59,11 +59,12 @@ test('a hand with nothing to learn is not taught: no always-fold hands, no dead 
   const trash = { id: 't', source: 'imported', site: 'PokerStars', ts: 9, players: 6, heroPosition: 'CO', heroCards: ['7c', '3d'], board: [], rfiOpp: true, rfiAttempt: false };
   const teach = findTeachingHand(buildCoachProfile({ imported: [trash] }), 'pf-rfi', solve, { random: () => 0.4 });
   assert.equal(teach.origin, 'example');
-  assert.ok(teach.interest >= 10, `example decision should be close, got ${teach.interest}`);
-  // Examples vary with the random draw and are always a close decision.
+  // An example is a hand on the edge of the range: a clear play that a one-card change flips.
   for (const r of [0.05, 0.3, 0.6, 0.9]) {
     const ex = findTeachingHand(buildCoachProfile({}), 'pf-rfi', solve, { random: () => r });
-    assert.ok(spotInterest(ex.result) >= 10);
+    const c = bestContrast(ex.spot, ex.result, solve);
+    assert.ok(ex.edge || spotInterest(ex.result) >= 10);
+    if (ex.edge) assert.ok(spotInterest(ex.result) <= 30 && c && leadFamily(c.result) !== c.family, ex.spot.heroCards.join());
   }
   // No contrast when no nearby hand moves the strategy.
   const spot = updateSpot(buildSpotFromGraphNode('pf-rfi'), { heroCards: ['7c', '3d'] });
@@ -265,4 +266,23 @@ test('big-picture questions: fitting, fresh, honest numbers, and on request afte
   assert.equal(back.step, 'done');
   assert.ok(!back.messages.slice(lesson.messages.length).some((m) => /^The takeaway/.test(m.text)));
   for (const m of back.messages.filter((x) => x.from === 'coach')) assert.ok(isGrounded(m.text, m.facts ?? {}), m.text);
+});
+
+test('the Coach shows one page at a time: the question shares its page, no hand cards, one chart per page', async () => {
+  const { coachPages } = await import('../src/coach-ui.js');
+  const profile = buildCoachProfile({});
+  let lesson = startLesson('pf-rfi', ctx(profile));
+  for (let i = 0; i < 12 && lesson.step !== 'done'; i += 1) {
+    const { you, pages } = coachPages(lesson.messages);
+    assert.ok(pages.length >= 1);
+    if (i > 0) assert.equal(you.from, 'you');
+    // The last page carries the question the replies answer.
+    assert.equal(pages.at(-1).at(-1).i, lesson.messages.length - 1);
+    for (const page of pages) {
+      assert.ok(page.filter((x) => x.m.card && x.m.card.type !== 'hand').length <= 1);
+      if (page.length > 1) assert.ok(page.reduce((n, x) => n + x.m.text.length, 0) <= 300);
+    }
+    lesson = advanceLesson(lesson, { choice: lesson.choices[0].id }, ctx(profile));
+  }
+  assert.equal(lesson.step, 'done');
 });
