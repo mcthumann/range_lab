@@ -139,6 +139,14 @@ export function createSupabaseAccountClient(config, makeClient = loadSupabaseSdk
       const db = await accountDatabase();
       return dataFrom(await db.rpc('rangelab_daily_leaderboard', { p_date: date }));
     },
+    async submitStreak(kind, best) {
+      const db = await accountDatabase();
+      return dataFrom(await db.rpc('rangelab_submit_streak', { expected_account: accountId, p_kind: kind, p_best: best }));
+    },
+    async loadStreakLeaderboard(kind) {
+      const db = await accountDatabase();
+      return dataFrom(await db.rpc('rangelab_streak_leaderboard', { p_kind: kind }));
+    },
     async saveDailyHandle(handle) {
       const db = await accountDatabase();
       return dataFrom(await db.rpc('rangelab_save_daily_handle', { expected_account: accountId, next_handle: handle }));

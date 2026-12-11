@@ -5,6 +5,7 @@
  * Results view: today's player leaderboard first, then your score and each puzzle's answer.
  */
 import { icon, safe } from './ui.js';
+import { boardListHtml } from './leaderboards-ui.js';
 import {
   DAILY_COUNT,
   DAILY_EPOCH,
@@ -70,6 +71,7 @@ export function renderDailyHeader({ dailySet, today, run, activeIndex, view, sou
       <button type="button" class="button button-muted icon-only daily-nav-btn is-prev" data-daily-date="${safe(shiftUtcDate(dailySet.date, -1))}" ${dailySet.date > DAILY_EPOCH ? '' : 'disabled'} title="Previous day" aria-label="Previous day">${icon('chevron', 16)}</button>
       <button type="button" class="button button-muted icon-only daily-nav-btn" data-daily-date="${safe(isToday ? shiftUtcDate(dailySet.date, 1) : today)}" ${isToday ? 'disabled' : ''} title="${isToday ? 'Next day' : 'Back to today'}" aria-label="${isToday ? 'Next day' : 'Back to today'}">${icon('chevron', 16)}</button>
       ${isComplete && view !== 'summary' ? '<button type="button" class="button button-primary daily-results-btn" data-command="daily-show-summary">Results</button>' : ''}
+      <button type="button" class="button button-muted icon-only daily-board-btn" data-command="open-boards" data-board-tab="daily" title="Leaderboards" aria-label="Leaderboards">${icon('trophy', 16)}</button>
       ${soundToggleHtml}
     </div>
   </header>`;
@@ -88,38 +90,11 @@ export function renderDailyReviewBanner({ puzzle, index, entry }) {
   </span>`;
 }
 
-function leaderboardHtml({ leaderboard, account, isToday, myScore, handleDraft, handleSaving, handleNotice }) {
-  const signedIn = Boolean(account?.user);
+function leaderboardHtml({ leaderboard, account }) {
   const canSignIn = Boolean(account?.provider && account.provider !== 'guest' && (account.email || account.google));
-  if (!signedIn) {
-    return canSignIn
-      ? '<p class="daily-board-note">Create a free RangeLab account to rank against other players. <button type="button" class="btn btn-primary" data-command="account-open" data-auth-mode="signup">Create account</button> <button type="button" class="btn btn-ghost" data-command="account-open" data-auth-mode="signin">Sign in</button></p>'
-      : '<p class="daily-board-note">The player leaderboard needs an account, and sign-in isn’t available on this copy of RangeLab.</p>';
-  }
-  if (leaderboard?.status === 'loading') return '<p class="daily-board-note" role="status">Loading the leaderboard…</p>';
-  if (leaderboard?.status !== 'ready' || !Array.isArray(leaderboard.rows)) {
-    return '<p class="daily-board-note">The leaderboard couldn’t load. Try again later.</p>';
-  }
-  const meId = account.user.id;
-  const field = leaderboard.totalPlayers ?? leaderboard.rows.length;
-  const nameForm = `<form class="daily-handle-form" data-daily-handle-form>
-      <input type="text" name="handle" maxlength="20" minlength="2" pattern="[A-Za-z0-9_ -]{2,20}" value="${safe(handleDraft)}" placeholder="Your name on the board" aria-label="Your name on the leaderboard" required>
-      <button type="submit" class="btn btn-ghost" ${handleSaving ? 'disabled' : ''}>${handleSaving ? 'Saving…' : 'Save name'}</button>
-      ${handleNotice ? `<span class="daily-handle-note" role="status">${safe(handleNotice)}</span>` : ''}
-    </form>`;
-  const rows = leaderboard.rows.map((row, idx) => `
-      <li class="daily-lb-row ${row.account_id === meId ? 'is-me' : ''}">
-        <span class="daily-lb-rank">${row.rank ?? idx + 1}</span>
-        <span class="daily-lb-name">${safe(row.handle || 'Player')}${row.account_id === meId ? ' <em>you</em>' : ''}</span>
-        <span class="daily-lb-score">${row.total_points}</span>
-      </li>`).join('');
-  const meShown = leaderboard.rows.some((row) => row.account_id === meId);
-  const myRow = leaderboard.myRank && !meShown
-    ? `<li class="daily-lb-row is-me is-detached"><span class="daily-lb-rank">${leaderboard.myRank}</span><span class="daily-lb-name">${safe(handleDraft || 'You')} <em>you</em></span><span class="daily-lb-score">${myScore}</span></li>`
-    : '';
-  return `${leaderboard.myRank ? `<p class="daily-board-rank">You’re <strong>#${leaderboard.myRank}</strong> of ${field}</p>` : isToday ? '' : '<p class="daily-board-note">Past days are practice: your run here isn’t ranked.</p>'}
-    ${leaderboard.rows.length ? `<ol class="daily-lb-list">${rows}${myRow}</ol>` : '<p class="daily-board-note">No one has finished this day yet.</p>'}
-    ${leaderboard.handle ? '' : nameForm}`;
+  const mine = leaderboard?.status === 'ready' ? leaderboard.mine : null;
+  const rank = mine?.rank ? `<p class="daily-board-rank">You’re <strong>#${mine.rank}</strong> of ${leaderboard.total ?? leaderboard.rows.length}</p>` : '';
+  return `${rank}${boardListHtml(leaderboard, { canSignIn })}`;
 }
 
 /** Results page: the leaderboard, your score, and each puzzle's answer. */
@@ -131,9 +106,6 @@ export function renderDailyScorecard({
   shareCopied = false,
   leaderboard = null,
   account = null,
-  handleDraft = '',
-  handleSaving = false,
-  handleNotice = '',
 }) {
   const isToday = dailySet.date === today;
   const rows = dailySet.puzzles.map((puzzle, idx) => {
@@ -153,7 +125,7 @@ export function renderDailyScorecard({
   return `<div class="daily-summary-page">
     <section class="panel daily-board-panel" aria-labelledby="daily-board-heading">
       <h2 id="daily-board-heading">${isToday ? 'Today’s leaderboard' : `Leaderboard · ${safe(formatDatePretty(dailySet.date))}`}</h2>
-      ${leaderboardHtml({ leaderboard, account, isToday, myScore: summary.totalPoints, handleDraft, handleSaving, handleNotice })}
+      ${leaderboardHtml({ leaderboard, account })}
     </section>
 
     <section class="panel daily-result-panel" aria-labelledby="daily-result-heading">

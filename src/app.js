@@ -87,6 +87,8 @@ import {
 import {
   renderDailyHeader, renderDailyReviewBanner, renderDailyScorecard,
 } from './daily-ui.js';
+import { applyStreak, createBoards, normalizeStreaks, streakKind } from './leaderboards.js';
+import { boardsDialogHtml, flameSvg } from './leaderboards-ui.js';
 
 const STORAGE_KEY = 'rangelab.settings.v2';
 const STORAGE_DRILLS_KEY = 'rangelab.drillHistory';
@@ -147,6 +149,8 @@ const localHands = storedHands.filter((hand) => !isSampleHand(hand));
 const localFiles = readStoredJson(STORAGE_FILES_KEY, []).filter((file) => file.source !== 'sample'
   && !(oldSampleHands.length && file.name === 'sample-6max-session.txt'));
 const accountClient = createAccountClient();
+const boards = createBoards({ accountClient, currentUser: () => S.account.user });
+const STORAGE_RANKED_STREAKS = 'rangelab.rankedStreaks';
 let pendingPreferences = {};
 let savingPreferences = false;
 const S = {
@@ -216,6 +220,10 @@ const S = {
   // in-strategy decisions by situation (leakOf), for the session panel.
   session: { decisions: 0, matched: 0, evLoss: 0, streak: 0, history: [], handsWithDecisions: 0, hands: 0, net: 0, bySpot: {}, rangeQuestions: { answered: 0, correct: 0 } },
   bestStreak: Number(readStoredJson('rangelab.bestStreak', 0)) || 0,
+  // Ranked streaks for the all-time leaderboards (see leaderboards.js): run and best, per kind.
+  streaks: normalizeStreaks(readStoredJson(STORAGE_RANKED_STREAKS, null)),
+  streakKind: 'preflop',
+  boards: { open: false, tab: 'preflop', data: { daily: null, preflop: null, postflop: null } },
   tablePrev: null,
   hudStreak: 0,
   solver: null,
@@ -1554,6 +1562,57 @@ function withSizeGrade(feedback, raw) {
   return { ...feedback, sizeGraded: true, sizeLoss, sizeWord: graded?.word, sizeTone: graded?.tone, bestSize: graded?.bestSize, mistakeProgress };
 }
 
+// ---------- ranked streaks and leaderboards ----------
+// Counts a graded decision toward the preflop or postflop ranked streak, and sends a new best.
+function rankStreak(feedback) {
+  const step = applyStreak(S.streaks, feedback);
+  if (!step) return feedback;
+  S.streaks = step.streaks;
+  S.streakKind = step.kind;
+  writeStoredJson(STORAGE_RANKED_STREAKS, S.streaks);
+  if (step.newBest) queueStreakSubmit(step.kind);
+  return { ...feedback, ranked: { kind: step.kind, points: step.points, run: step.run, best: step.best, newBest: step.newBest, lost: step.lost } };
+}
+
+// A climbing streak sets a new best on every decision, so send it once the player pauses or misses.
+const streakTimers = {};
+function queueStreakSubmit(kind) {
+  clearTimeout(streakTimers[kind]);
+  streakTimers[kind] = setTimeout(() => {
+    const best = S.streaks[kind]?.best ?? 0;
+    boards.submitStreak(kind, best).then((sent) => { if (sent) S.boards.data[kind] = null; }).catch(() => {});
+  }, 4000);
+}
+
+async function loadBoard(tab) {
+  S.boards.data[tab] = { status: 'loading' };
+  if (S.boards.open) render({ animate: false });
+  try {
+    if (tab !== 'daily') await boards.submitStreak(tab, S.streaks[tab]?.best ?? 0).catch(() => {});
+    else {
+      const run = S.daily.runs[utcDateString()];
+      if (run?.completed && run.ranked && !run.submitted) await syncDailyLeaderboard(run);
+    }
+    const board = tab === 'daily' ? await boards.dailyBoard(utcDateString()) : await boards.streakBoard(tab);
+    S.boards.data[tab] = { status: 'ready', ...board };
+  } catch {
+    S.boards.data[tab] = { status: 'unavailable' };
+  }
+  if (S.boards.open && S.boards.tab === tab) render({ animate: false });
+}
+
+function openBoards(tab) {
+  S.boards.open = true;
+  S.boards.tab = ['daily', 'preflop', 'postflop'].includes(tab) ? tab : S.boards.tab;
+  render({ animate: false });
+  void loadBoard(S.boards.tab);
+}
+
+function boardsDialog() {
+  const canSignIn = Boolean(S.account.provider && S.account.provider !== 'guest' && (S.account.email || S.account.google));
+  return boardsDialogHtml({ tab: S.boards.tab, boards: S.boards.data, streaks: S.streaks, canSignIn });
+}
+
 // ---------- daily puzzle competition ----------
 function dailyRunFor(dateStr) {
   const today = utcDateString();
@@ -1915,11 +1974,10 @@ async function copyDailyShare() {
 }
 
 async function syncDailyLeaderboard(run) {
-  if (!run?.completed || !run.ranked || !S.account.user || typeof accountClient.submitDailyRun !== 'function') return;
-  if (run.submitted) return;
+  if (!run?.completed || !run.ranked || run.submitted) return;
   const summary = summarizeDailyRun(run.entries);
   try {
-    await accountClient.submitDailyRun({
+    const sent = await boards.submitDaily({
       date: run.date,
       totalPoints: summary.totalPoints,
       totalEvLoss: summary.totalEvLoss,
@@ -1928,30 +1986,26 @@ async function syncDailyLeaderboard(run) {
       elapsedMs: run.elapsedMs || 0,
       emojis: summary.emojis,
     });
+    if (!sent) return;
     run.submitted = true;
     saveDailyRuns();
   } catch { /* migration may not be deployed yet — stay gracefully local */ }
 }
 
 async function loadDailyBoard(dateStr, run = null) {
-  if (!S.account.user || typeof accountClient.loadDailyLeaderboard !== 'function') {
-    S.daily.leaderboard = { date: dateStr, status: 'unavailable' };
-    return;
-  }
   S.daily.leaderboard = { date: dateStr, status: 'loading' };
   if (S.mode === 'daily' && S.daily.view === 'summary') render({ animate: false });
   try {
     if (run?.completed && run.ranked && !run.submitted) await syncDailyLeaderboard(run);
-    const data = await accountClient.loadDailyLeaderboard(dateStr);
+    const board = await boards.dailyBoard(dateStr);
     if (S.daily.date !== dateStr) return;
     S.daily.leaderboard = {
       date: dateStr,
       status: 'ready',
-      rows: Array.isArray(data?.rows) ? data.rows : [],
-      totalPlayers: Number(data?.totalPlayers) || 0,
-      myRank: data?.myRank ?? null,
+      ...board,
+      totalPlayers: board.total,
+      myRank: board.mine?.rank ?? null,
     };
-    if (data?.handle && !S.daily.handleDraft) S.daily.handleDraft = data.handle;
   } catch {
     S.daily.leaderboard = { date: dateStr, status: 'unavailable' };
   }
@@ -2003,14 +2057,14 @@ function submitRaise(skipWait = false) {
 
   if (practice) {
     S.result = evaluated;
-    S.practice.feedback = withSizeGrade(grade(graded, evaluated, spot), evaluated);
+    S.practice.feedback = rankStreak(withSizeGrade(grade(graded, evaluated, spot), evaluated));
     S.analysisDismissed = false;
     S.reviewOpen = false;
     requestCoaching();
     return render({ animate: false });
   }
 
-  S.feedback = { ...withSizeGrade(grade(graded, evaluated, spot), evaluated), street: S.hand.street, questions: takePreAct(), read: takeRead() };
+  S.feedback = { ...rankStreak(withSizeGrade(grade(graded, evaluated, spot), evaluated)), street: S.hand.street, questions: takePreAct(), read: takeRead() };
   S.analysisDismissed = false;
   S.reviewOpen = false;
   S.whatIf = false;
@@ -2032,7 +2086,7 @@ function play(id, skipWait = false) {
     if (!skipWait && waitForSolve(() => play(id, true), S.spot)) return;
     const action = S.result.actions.find((entry) => entry.id === id);
     if (!action) return;
-    S.practice.feedback = grade(action, S.result, S.spot);
+    S.practice.feedback = rankStreak(grade(action, S.result, S.spot));
     S.analysisDismissed = false;
     playVerdictSound(S.practice.feedback);
     S.reviewOpen = false;
@@ -2045,7 +2099,7 @@ function play(id, skipWait = false) {
   if (!skipWait && waitForSolve(() => play(id, true))) return;
   const action = S.realResult.actions.find((a) => a.id === id);
   if (!action) return;
-  S.feedback = { ...grade(action), street: S.hand.street, questions: takePreAct(), read: takeRead() };
+  S.feedback = { ...rankStreak(grade(action)), street: S.hand.street, questions: takePreAct(), read: takeRead() };
   S.analysisDismissed = false;
   S.reviewOpen = false;
   S.whatIf = false;
@@ -2496,15 +2550,24 @@ function tableSounds(prev, view) {
   if (view.complete && !prev.complete && view.winners.includes(hero)) setTimeout(() => sfx('win'), 420);
 }
 
+// The ranked streak for the street just played, with its best. Tapping it opens the leaderboards.
+function rankedPill() {
+  const kind = S.mode === 'preflop' ? 'preflop' : S.mode === 'postflop' ? 'postflop' : S.streakKind;
+  const { run, best } = S.streaks[kind] ?? { run: 0, best: 0 };
+  const up = run > (S.hudRanked?.[kind] ?? 0);
+  S.hudRanked = { ...(S.hudRanked ?? {}), [kind]: run };
+  const heat = run >= 30 ? 'is-hot is-blazing is-legend' : run >= 15 ? 'is-hot is-blazing' : run >= 6 ? 'is-hot' : '';
+  const label = `${kind === 'preflop' ? 'Preflop' : 'Postflop'} streak ${run}, best ${best}`;
+  return `<button type="button" class="hud-streak hud-ranked ${heat} ${up && run > 0 ? 'is-up' : ''}" data-command="open-boards" data-board-tab="${kind}" aria-label="${label}" title="${label}">
+    <span class="hud-kind" aria-hidden="true">${kind === 'preflop' ? 'PF' : 'POST'}</span>${flameSvg(13)}<strong>${run}</strong><span class="hud-best">${icon('trophy', 11)}${best}</span></button>`;
+}
+
 // Streak, best streak and session accuracy in the table's corner.
 function hudHtml() {
   const { decisions, matched, streak } = S.session;
-  const up = streak > S.hudStreak;
   S.hudStreak = streak;
-  const flame = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 3.5-1.5 5.2-1.5 8 0 1.4 1 2.5 2.3 2.5 1.5 0 2.4-1.2 2.2-3 2.2 1.6 3.5 4.1 3.5 6.6A6.5 6.5 0 0 1 12 22.6 6.5 6.5 0 0 1 5.5 16c0-5.2 5.2-7.4 6.5-14Z"/></svg>';
   const accuracy = decisions >= 3 ? Math.round((matched / decisions) * 100) : null;
-  const pill = streak > 0 ? `<span class="hud-streak ${streak >= 3 ? 'is-hot' : ''} ${streak >= 5 ? 'is-blazing' : ''} ${streak >= 10 ? 'is-legend' : ''} ${up ? 'is-up' : ''}" title="Streak: decisions in a row that were part of the strategy (best ${S.bestStreak})">${flame}<strong>${streak}</strong><span class="hud-best">best ${S.bestStreak}</span></span>` : '';
-  return `${pill}${accuracy == null ? '' : `<span class="hud-ring" style="--p:${accuracy}" title="${matched} of ${decisions} decisions in strategy this session">${accuracy}%</span>`}`;
+  return `${rankedPill()}${accuracy == null ? '' : `<span class="hud-ring" style="--p:${accuracy}" title="${matched} of ${decisions} decisions in strategy this session">${accuracy}%</span>`}`;
 }
 
 function playVerdictSound(feedback) {
@@ -3145,10 +3208,10 @@ function render({ animate = true } = {}) {
       <main id="workspace" class="workspace" tabindex="-1">${workspace()}</main>
     </div>
   </div>
-  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}${S.account.dialogOpen ? accountDialog() : ''}${S.daily.promptOpen ? dailyPromptDialog() : ''}`;
+  ${settingsDialog()}${S.leaksOpen ? leaksDialog() : ''}${S.account.dialogOpen ? accountDialog() : ''}${S.daily.promptOpen ? dailyPromptDialog() : ''}${S.boards.open ? boardsDialog() : ''}`;
   // The Coach re-renders when solver packs or the AI check arrive. When nothing on screen changed,
   // leave the page alone, so a reply being tapped or typed at that moment is not swapped out.
-  const quiet = !S.settingsOpen && !S.account.dialogOpen && !S.leaksOpen && !S.daily.promptOpen;
+  const quiet = !S.settingsOpen && !S.account.dialogOpen && !S.leaksOpen && !S.daily.promptOpen && !S.boards.open;
   if (S.mode === 'coach' && quiet && html === lastRenderedHtml && el.firstElementChild) return;
   lastRenderedHtml = html;
   const coachField = el.querySelector('[data-coach-form] input');
@@ -3169,6 +3232,12 @@ function render({ animate = true } = {}) {
     dialog?.addEventListener('close', () => { S.account.dialogOpen = false; });
   }
   if (S.leaksOpen) el.querySelector('#leaks-dialog')?.showModal();
+  if (S.boards.open) {
+    const dialog = el.querySelector('#boards-dialog');
+    dialog?.showModal();
+    dialog?.addEventListener('close', () => { S.boards.open = false; });
+    dialog?.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  }
   if (S.daily.promptOpen && !S.settingsOpen && !S.account.dialogOpen && !S.leaksOpen) {
     const prompt = el.querySelector('#daily-prompt');
     prompt?.showModal();
@@ -3370,6 +3439,7 @@ function onClick(event) {
 
   if (el('[data-mode]')) {
     const mode = el('[data-mode]').dataset.mode;
+    if (S.boards.open) { S.boards.open = false; document.getElementById('boards-dialog')?.close(); }
     if (mode === S.mode) return;
     if (S.mode === 'hand' && S.hand && !S.hand.complete && !S.practice
       && !window.confirm('Leaving Full Hand will end this hand. Leave the room?')) return;
@@ -3568,7 +3638,16 @@ function onClick(event) {
       if (S.basicsCourse.phase === 'complete' && !S.preferences.basicsCompleted) setPreferences({ basicsCompleted: true });
       return renderSetup(cmd === 'basics-answer' ? '[data-command="basics-next"]' : '#basics-course-title');
     }
-    case 'account-open': return openAccount(el('[data-command]').dataset.authMode);
+    case 'account-open': S.boards.open = false; return openAccount(el('[data-command]').dataset.authMode);
+    case 'open-boards': return openBoards(el('[data-command]').dataset.boardTab);
+    case 'board-tab': {
+      const tab = el('[data-command]').dataset.boardTab;
+      S.boards.tab = tab;
+      render({ animate: false });
+      if (S.boards.data[tab]?.status !== 'ready') void loadBoard(tab);
+      return;
+    }
+    case 'close-boards': S.boards.open = false; document.getElementById('boards-dialog')?.close(); break;
     case 'close-account': S.account.dialogOpen = false; document.getElementById('account-dialog')?.close(); break;
     case 'account-mode': {
       const mode = el('[data-command]').dataset.authMode === 'signin' ? 'signin' : 'signup';

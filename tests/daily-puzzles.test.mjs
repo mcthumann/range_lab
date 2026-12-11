@@ -196,22 +196,25 @@ test('summaries, spoiler-free share text, and UI renderers work cleanly', () => 
   const headerHtml = renderDailyHeader({ dailySet: set, today: '2026-12-03', run: { entries }, activeIndex: 0, view: 'play' });
   const reviewHtml = renderDailyReviewBanner({ puzzle: set.puzzles[0], index: 0, entry: entries[0] });
   const run = { entries, elapsedMs: 95000, completed: true };
-  const cardHtml = renderDailyScorecard({ dailySet: set, today: '2026-12-03', run, summary });
+  const cardHtml = renderDailyScorecard({
+    dailySet: set, today: '2026-12-03', run, summary,
+    account: { user: null, provider: 'supabase', email: true }, leaderboard: { status: 'unavailable' },
+  });
   const me = { id: 'me' };
   const boardHtml = renderDailyScorecard({
     dailySet: set, today: '2026-12-03', run, summary,
     account: { user: me, provider: 'supabase', email: true },
-    leaderboard: { status: 'ready', totalPlayers: 30, myRank: 27, handle: 'Hero', rows: [
-      { account_id: 'a', handle: 'RiverShark', total_points: 990, rank: 1 },
-      { account_id: 'b', handle: 'Nit', total_points: 870, rank: 2 },
+    leaderboard: { status: 'ready', total: 30, mine: { id: 'me', name: 'Hero', score: 1000, rank: 27, me: true }, rows: [
+      { id: 'a', name: 'RiverShark', score: 990, rank: 1 },
+      { id: 'b', name: 'Nit', score: 870, rank: 2 },
     ] },
-    handleDraft: 'Hero',
   });
   // The leaderboard leads the results page, and a player outside the top rows still sees their own place.
   assert.ok(boardHtml.indexOf('daily-lb-list') < boardHtml.indexOf('daily-rows'));
   assert.match(boardHtml, /#27<\/strong> of 30/);
   assert.match(boardHtml, /is-me is-detached/);
-  assert.match(cardHtml, /Sign in|sign-in/);
+  assert.match(cardHtml, /data-command="account-open"/);
+  assert.match(headerHtml, /data-command="open-boards"/);
   for (const html of [headerHtml, reviewHtml, cardHtml, boardHtml]) {
     assert.ok(html.length > 50);
     assert.doesNotMatch(html, /\bNaN\b|\bundefined\b/);

@@ -89,3 +89,39 @@
   #app .daily-row { grid-template-columns: 20px 1fr 36px auto; }
   #app .daily-row-name { display: none; }
 }
+
+/* ---------- Leaderboards: Daily, Preflop streak, Postflop streak ---------- */
+#app .boards-dialog { width: min(440px, calc(100vw - 24px)); }
+#app .boards-dialog .explorer-dialog-header h2 { display: inline-flex; align-items: center; gap: 8px; }
+#app .boards-dialog .explorer-dialog-header h2 svg { color: #ffd27a; }
+#app .board-content { display: grid; gap: 12px; padding-top: 4px; }
+#app .board-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+#app .board-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
+#app .board-tab:hover { color: var(--text); }
+#app .board-tab.is-active { background: rgba(168, 140, 255, .2); color: #fff; box-shadow: inset 0 0 0 1px rgba(168, 140, 255, .5); }
+#app .board-mine { display: flex; justify-content: center; gap: 22px; padding: 6px 0 2px; }
+#app .board-mine-stat { display: inline-flex; align-items: center; gap: 7px; color: var(--text-muted); }
+#app .board-mine-stat strong { font-size: 1.6rem; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+#app .board-mine-stat.is-live svg { color: #ff9f43; filter: drop-shadow(0 0 4px rgba(255, 159, 67, .6)); }
+#app .board-mine-stat:last-child svg { color: #ffd27a; }
+#app .board-list { max-height: min(52vh, 460px); overflow-y: auto; }
+#app .board-row.is-top-1 .daily-lb-rank { color: #ffd27a; }
+#app .board-row.is-top-2 .daily-lb-rank { color: #d7dde5; }
+#app .board-row.is-top-3 .daily-lb-rank { color: #e0a36b; }
+#app .board-row.is-ghost { min-height: 40px; background: rgba(255, 255, 255, .03); animation: board-pulse 1.2s ease-in-out infinite; }
+#app .board-row.is-ghost:nth-child(2) { animation-delay: .1s; }
+#app .board-row.is-ghost:nth-child(3) { animation-delay: .2s; }
+#app .board-row.is-ghost:nth-child(4) { animation-delay: .3s; }
+#app .board-row.is-ghost:nth-child(5) { animation-delay: .4s; }
+@keyframes board-pulse { 50% { opacity: .45; } }
+#app .board-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 140px; color: var(--text-muted); }
+#app .board-empty > svg { color: #6f6885; }
+#app .daily-board-btn svg { color: #ffd27a; }
+
+/* The ranked streak in the table corner is a button to the leaderboards. */
+#app button.hud-ranked { font: inherit; color: inherit; border: 0; cursor: pointer; transition: box-shadow .15s, background .15s; }
+#app button.hud-ranked:hover { background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 210, 122, .35); }
+#app .hud-ranked .hud-kind { font-size: .58rem; font-weight: 800; letter-spacing: .06em; color: var(--text-muted); }
+#app .hud-ranked .hud-best { display: inline-flex; align-items: center; gap: 3px; }
+#app .hud-ranked .hud-best svg { color: #ffd27a; }
+@media (prefers-reduced-motion: reduce) { #app .board-row.is-ghost { animation: none; } }
