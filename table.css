@@ -910,7 +910,17 @@ details.ranges-collapsible { box-shadow: none; }
 #app .deal-toggle-opt:hover { color: #fff; }
 #app .deal-toggle-opt[aria-pressed="true"] { background: #a88cff; color: #14102a; }
 #app .deal-toggle-opt:focus-visible { outline: 2px solid #a88cff; outline-offset: 1px; }
-@media (max-width: 700px) {
-  #app .deal-toggle { height: 28px; }
-  #app .deal-toggle-opt { padding: 0 7px; font-size: .72rem; }
+/* Phones: the toggle shares one header row with the seat picker and New hand. To make room, the
+   sound button steps aside in Full Hand (it stays in Preflop; the setting is shared), and when the
+   Leaks button is there too, New hand shows its shuffle icon only. */
+@media (max-width: 760px) {
+  #app .deal-toggle { height: 28px; padding: 2px; gap: 0; }
+  #app .deal-toggle-opt { padding: 0 5px; font-size: .68rem; }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions:has(.deal-toggle) { gap: 4px !important; }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions:has(.deal-toggle) .seat-picker > svg,
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions:has(.deal-toggle) .sound-toggle { display: none !important; }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions:has(.deal-toggle):has(.mistake-bank-btn) [data-command="next-spot"] {
+    font-size: 0 !important; gap: 0 !important; padding: 0 8px !important;
+  }
+  #app .workspace:has(> .training-grid) > .room-header .heading-actions:has(.deal-toggle) .mistake-bank-btn { padding: 2px 6px !important; }
 }
