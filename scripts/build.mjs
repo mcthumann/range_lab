@@ -19,6 +19,7 @@ const files = [
   'polish.css',
   'daily.css',
   'coach.css',
+  'fifty.css',
   'src',
   'data',
   'LICENSE',

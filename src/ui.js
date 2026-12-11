@@ -40,6 +40,7 @@ const paths = {
   book: '<path d="M5 4h13a2 2 0 0 1 2 2v14H6a2 2 0 0 1 0-4h14M5 4a2 2 0 0 0-2 2v12m5-9h8"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
+  split: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M12 3v18"/>',
   history: '<path d="M4 12a8 8 0 1 1 2 5.3M4 6v6h6m2-5v5l3 2"/>',
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
   trophy: '<path d="M8 21h8m-4-4v4M6 4h12v4a6 6 0 0 1-12 0V4Zm0 2H4a2 2 0 0 0 0 4h2m12-4h2a2 2 0 0 1 0 4h-2"/>',
@@ -103,6 +104,7 @@ export const roomData = {
   daily: { nav:'Daily', short:'Daily', name:'Daily Challenge', title:'Daily Challenge', icon:'trophy' },
   profile: { nav:'Player profile', short:'Profile', name:'Player Profile', title:'Player Profile', icon:'user' },
   coach: { nav:'Coach', short:'Coach', name:'Coach', title:'Coach', icon:'coach' },
+  fifty: { nav:'50/50', short:'50/50', name:'50/50', title:'50/50', icon:'split' },
   // Reached from the Coach ("Open the full map"); the Coach replaced its tab.
   graph: { nav:'Decision graph', short:'Graph', name:'Decision Graph', title:'Decision Graph', icon:'graph' },
 };
@@ -135,7 +137,7 @@ export function sidebar(mode, players = 9, account = null) {
       <button class="brand" data-mode="preflop" aria-label="RangeLab home"><span class="brand-mark">♠</span><span><strong>RangeLab</strong></span></button>
       <nav aria-label="Training navigation">
         ${roomLink('preflop')}${roomLink('hand')}
-        ${roomLink('daily')}${roomLink('coach')}${roomLink('profile')}
+        ${roomLink('daily')}${roomLink('fifty')}${roomLink('coach')}${roomLink('profile')}
       </nav>
     </div>
     <div class="sidebar-bottom">

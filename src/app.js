@@ -80,6 +80,8 @@ import { buildCoachProfile, coachStreak } from './coach-profile.js';
 import { advanceLesson, lessonLogEntry, pickNextLesson, startLesson } from './coach-lessons.js';
 import { coachPages, renderCoach } from './coach-ui.js';
 import { chromeVoice } from './coach-voice.js';
+import { dealFiftyFifty, gradeFiftyFifty } from './fifty-fifty.js';
+import { renderFifty } from './fifty-ui.js';
 import {
   DAILY_COUNT, DAILY_EPOCH, dailyActionLog, dailySetForDate, formatDailyShareText,
   isValidDateString, scoreDailyDecision, summarizeDailyRun, utcDateString,
@@ -104,6 +106,8 @@ const STORAGE_DAILY_RUNS_KEY = 'rangelab.dailyRuns.v1';
 const STORAGE_COACH_KEY = 'rangelab.coachLog';
 // The Coach's voice the player picked: 'scripted' or 'chrome' (Chrome's on-device model).
 const STORAGE_COACH_VOICE = 'rangelab.coachVoice';
+// The 50/50 tab's running score: pairs matched right, pairs played, the streak and the best streak.
+const STORAGE_FIFTY_KEY = 'rangelab.fifty.v1';
 // The UTC puzzle date on which the "play today's Daily" prompt last opened, so it shows once a day.
 const STORAGE_DAILY_PROMPT_KEY = 'rangelab.dailyPrompt.v1';
 
@@ -253,6 +257,8 @@ const S = {
   drillHistory: readStoredJson(STORAGE_DRILLS_KEY, []),
   // Coach tab: the open lesson and the lesson log (coach-lessons.js).
   tutor: { lesson: null, log: readStoredJson(STORAGE_COACH_KEY, []), topicsOpen: false, history: [], gameOpen: false, minimized: false },
+  // 50/50 tab: the pair on screen, the player's picks once they answer, and the score.
+  fifty: { deal: null, picks: null, loading: false, seen: [], score: readStoredJson(STORAGE_FIFTY_KEY, { right: 0, played: 0, streak: 0, best: 0 }) },
   activeSiteGuide: 'pokerstars',
   heroFilter: '',
   uploadNotice: null,
@@ -2980,6 +2986,45 @@ function undoCoach() {
   renderCoach_(Math.max(0, previous.messages.length - 1));
 }
 
+// ---------- 50/50 tab (fifty-fifty.js, fifty-ui.js) ----------
+// Two spots one detail apart whose solved plays differ. Pairs are dealt from the GTOpen preflop
+// packs (40, 100 and 200 BB), so the tab plays at the nearest of those to the chosen stack depth.
+const fiftyDepth = () => [40, 100, 200].reduce((a, b) => (Math.abs(b - S.stackDepth) < Math.abs(a - S.stackDepth) ? b : a));
+function dealFifty() {
+  const F = S.fifty;
+  if (F.loading) return;
+  F.loading = true;
+  F.deal = null;
+  F.picks = null;
+  if (S.mode === 'fifty') render({ animate: false });
+  const depth = fiftyDepth();
+  loadGtopenPreflop(depth).catch(() => {}).then(() => new Promise((done) => setTimeout(done, 0))).then(() => {
+    let deal = null;
+    try { deal = dealFiftyFifty({ solve: coachSolve, stackDepth: depth, avoid: F.seen }); } catch (error) { console.error(error); }
+    F.loading = false;
+    F.deal = deal;
+    if (deal) F.seen = [...F.seen.slice(-60), deal.key];
+    if (S.mode === 'fifty') render({ animate: false });
+  });
+}
+function pickFifty(table, play) {
+  const F = S.fifty;
+  if (!F.deal || F.picks) return;
+  const other = F.deal.plays.find((p) => p !== play);
+  F.picks = table === 0 ? [play, other] : [other, play];
+  const { correct } = gradeFiftyFifty(F.deal, F.picks);
+  const streak = correct ? F.score.streak + 1 : 0;
+  F.score = { right: F.score.right + (correct ? 1 : 0), played: F.score.played + 1, streak, best: Math.max(F.score.best, streak) };
+  writeStoredJson(STORAGE_FIFTY_KEY, F.score);
+  render({ animate: false });
+  document.querySelector('.ff-next')?.focus({ preventScroll: true });
+}
+function fiftyWorkspace() {
+  const F = S.fifty;
+  if (!F.deal && !F.loading) setTimeout(dealFifty, 0);
+  return renderFifty({ deal: F.deal, picks: F.picks, score: F.score, stackDepth: fiftyDepth(), loading: F.loading || !F.deal });
+}
+
 function workspace() {
   if (S.mode === 'daily') {
     const today = utcDateString();
@@ -3017,6 +3062,7 @@ function workspace() {
       ${analysisModal(revealed)}`;
   }
   if (S.mode === 'coach') return coachWorkspace();
+  if (S.mode === 'fifty') return fiftyWorkspace();
   if (S.mode === 'graph') {
     const personal = buildPersonalGraph(S.drillHistory, [...S.profileHands, ...S.trainingHands]);
     // The map now opens from the Coach, which replaced the Graph tab; this leads back to it.
@@ -3617,6 +3663,12 @@ function onClick(event) {
     return launchGraphPractice(updateSpot(createSpot(spot.id), { players: S.players }));
   }
 
+  if (el('[data-fifty-pick]')) {
+    const button = el('[data-fifty-pick]');
+    return pickFifty(Number(button.dataset.fiftyPick), button.dataset.fiftyPlay);
+  }
+  if (el('[data-command="fifty-next"]')) return dealFifty();
+
   const cmd = el('[data-command]')?.dataset.command;
   switch (cmd) {
     case 'onboarding-back': S.onboardingStage = 'level'; return renderSetup();
@@ -4129,6 +4181,12 @@ function replayHandInTrainer(handId, site) {
 }
 
 function onKey(event) {
+  // 50/50 tab: once both tables show their answer, Enter, Space or the right arrow deals the next pair.
+  if (S.mode === 'fifty' && S.fifty.picks && ['Enter', ' ', 'ArrowRight'].includes(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
+    && !event.target.closest?.('input, textarea, select, button:not(.ff-next)')) {
+    event.preventDefault();
+    return dealFifty();
+  }
   // Coach tab: Enter, Space or the right arrow turns to the Coach's next message; left goes back.
   if (S.mode === 'coach' && (document.querySelector('.coach-pager') || (event.key === 'ArrowLeft' && document.querySelector('.coach-page-back'))) && !event.metaKey && !event.ctrlKey && !event.altKey
     && !event.target.closest?.('input, textarea, select') && ['Enter', ' ', 'ArrowRight', 'ArrowLeft'].includes(event.key)
@@ -4350,7 +4408,7 @@ function init() {
   if (room === 'daily') {
     S.room = 'preflop';
     openDaily(dailyDateParam || utcDateString());
-  } else if (room === 'graph' || room === 'coach' || room === 'profile' || !room) {
+  } else if (room === 'graph' || room === 'coach' || room === 'fifty' || room === 'profile' || !room) {
     S.mode = room || 'profile';
     S.room = 'preflop';
     compute(createSpot(getSpots()[0].id));
