@@ -1,8 +1,8 @@
 /**
  * @module fifty-ui
  * The 50/50 tab: two poker tables side by side (stacked on phones) that differ in one detail.
- * Each table offers the same two plays; picking one for a table gives the other table the other
- * play, and both tables reveal the solver's answer. No instructions on screen: the two tables,
+ * Each table offers the same two plays and is answered on its own: half the time the right play is
+ * the same at both. Once both tables have a pick, both reveal the solver's answer. No instructions on screen: the two tables,
  * the one detail that glows, and the two buttons under each are the whole interface.
  */
 import { positionsFor } from './ranges.js';
@@ -43,18 +43,18 @@ function table(t, i, deal, view) {
   const seats = [...order.slice(from), ...order.slice(0, from)];
   const chips = seatChips(spot);
   const change = deal.change ?? {};
-  const answered = Boolean(view.picks);
-  const picked = view.picks?.[i];
+  const answered = isAnswered(view.picks);
+  const picked = view.picks?.[i] ?? null;
   const right = answered && picked === t.family;
   const glowSeat = (pos) => (change.kind === 'hero-seat' && pos === spot.heroPosition) || (change.kind === 'opener-seat' && pos === spot.opponentPosition);
   const heroCards = spot.heroCards.map((c, k) => tableCard(c, { size: 'md', extra: change.kind === 'hand' && change.cards?.includes(k) ? 'ff-diff' : '' })).join('');
   const buttons = deal.plays.map((fam) => {
     const state = !answered ? '' : fam === t.family ? ' is-answer' : fam === picked ? ' is-wrong' : ' is-dim';
-    const mine = answered && fam === picked ? ' is-picked' : '';
-    return `<button type="button" class="ff-play ff-tone-${TONE[fam] ?? 'call'}${state}${mine}" data-fifty-pick="${i}" data-fifty-play="${safe(fam)}" ${answered ? 'disabled' : ''}
+    const mine = fam === picked ? ' is-picked' : '';
+    return `<button type="button" class="ff-play ff-tone-${TONE[fam] ?? 'call'}${state}${mine}" data-fifty-pick="${i}" data-fifty-play="${safe(fam)}" aria-pressed="${fam === picked}" ${answered ? 'disabled' : ''}
       aria-label="${safe(deal.labels[fam])} at table ${i + 1}">${safe(deal.labels[fam])}${answered && fam === t.family ? ` <small>${Math.round(t.rate)}%</small>` : ''}</button>`;
   }).join('');
-  return `<section class="ff-side${answered ? (right ? ' is-right' : ' is-miss') : ''}" aria-label="Table ${i + 1}">
+  return `<section class="ff-side${answered ? (right ? ' is-right' : ' is-miss') : picked ? ' is-chosen' : ''}" aria-label="Table ${i + 1}">
     <div class="ff-table">
       <div class="rail"><div class="felt"><div class="felt-ring"></div></div></div>
       ${seats.map((pos, k) => {
@@ -74,10 +74,12 @@ function table(t, i, deal, view) {
   </section>`;
 }
 
+const isAnswered = (picks) => Boolean(picks?.length === 2 && picks.every(Boolean));
+
 /** The whole tab. `view`: { deal, picks, score: { right, played, streak, best }, stackDepth, loading }. */
 export function renderFifty(view) {
   const { deal, score = {}, stackDepth = 100 } = view;
-  const answered = Boolean(view.picks);
+  const answered = isAnswered(view.picks);
   const head = `<header class="ff-head">
     <h1>50/50</h1>
     <div class="ff-score" aria-label="Score">

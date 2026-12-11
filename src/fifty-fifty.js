@@ -1,8 +1,8 @@
 /**
  * @module fifty-fifty
  * The 50/50 tab's dealer: two spots that differ in one detail (a card, the hero's seat, or the
- * opener's seat) where the solver's leading play differs. The player matches the two plays to
- * the two tables.
+ * opener's seat). Half the time the solver's leading play differs between them, half the time it
+ * is the same. The player answers each table.
  *
  * Every answer comes from `solve(spot)`, the same solver router the trainer grades with. A pair is
  * only dealt when both spots are solver-backed (`result.exact`) and both plays are clear, so the
@@ -108,11 +108,18 @@ function templateSpot(template, stackDepth, random) {
 }
 
 /**
- * Deal one 50/50: `{ tables: [left, right], plays: [famA, famB], labels }`. Each table is
- * `{ spot, result, family, rate }`; `change` names the one detail that differs. Null when no pair
- * can be found with the solver data on hand (a pack still loading, an unsolved stack depth).
+ * Deal one 50/50: `{ same, tables: [left, right], plays: [famA, famB], labels, change }`. Each
+ * table is `{ spot, result, family, rate }`; `change` names the one detail that differs.
+ *
+ * Half the pairs (`sameChance`) have the same right play at both tables, so the player can't
+ * reason "the later seat is always the aggressive one". Those are dealt from hands on the edge:
+ * hands where some other one-detail change does flip the play, just not this one. The two plays
+ * on offer are the same at both tables: the right play(s) and the closest alternative.
+ *
+ * Null when no pair can be found with the solver data on hand (a pack still loading, an unsolved
+ * stack depth).
  */
-export function dealFiftyFifty({ solve, random = Math.random, stackDepth = 100, avoid = [], budget = 220 } = {}) {
+export function dealFiftyFifty({ solve, random = Math.random, stackDepth = 100, avoid = [], budget = 260, sameChance = 0.5, same = random() < sameChance } = {}) {
   const templates = [...FIFTY_TEMPLATES].sort(() => random() - 0.5);
   const seen = new Set(avoid);
   let solves = 0;
@@ -121,33 +128,46 @@ export function dealFiftyFifty({ solve, random = Math.random, stackDepth = 100, 
     for (const template of templates) {
       let base;
       try { base = templateSpot(template, stackDepth, random); } catch { continue; }
-      if (!clearRead(solveCount(base)) && !solve(base)?.exact) continue;
+      if (!solveCount(base)?.exact) continue;
       for (const cards of handPool(random, base.board).slice(0, 18)) {
         if (solves > budget) return null;
         let a;
         try { a = updateSpot(base, { heroCards: cards }); } catch { continue; }
-        const readA = clearRead(solveCount(a));
+        const resultA = solveCount(a);
+        const readA = clearRead(resultA);
         if (!readA) continue;
+        const flips = [];
+        const sames = [];
         for (const b of neighbours(a, template, random).slice(0, 6)) {
           if (solves > budget) return null;
           const resultB = solveCount(b);
           const readB = clearRead(resultB);
-          if (!readB || readB.family === readA.family) continue;
-          const change = changeOf(a, b);
-          if (!change) continue;
-          const key = pairKey(a, b);
-          if (seen.has(key)) continue;
-          const left = { spot: a, result: solve(a), ...readA };
-          const right = { spot: b, result: resultB, ...readB };
-          const tables = random() < 0.5 ? [left, right] : [right, left];
-          const plays = random() < 0.5 ? [readA.family, readB.family] : [readB.family, readA.family];
-          const labels = Object.fromEntries(tables.map((t) => [t.family, playLabel(t.result, t.family)]));
-          return { key, nodeId: template.nodeId, tables, plays, labels, change };
+          if (!readB || !changeOf(a, b) || seen.has(pairKey(a, b))) continue;
+          (readB.family === readA.family ? sames : flips).push({ spot: b, result: resultB, ...readB });
         }
+        // A "same" pair needs a hand on the edge (something nearby flips it); a "different" pair needs a flip.
+        if (!flips.length || (same && !sames.length)) continue;
+        const other = (same ? sames : flips)[0];
+        const left = { spot: a, result: resultA, ...readA };
+        const tables = random() < 0.5 ? [left, other] : [other, left];
+        const alt = same ? alternative(tables, readA.family, flips[0].family) : other.family;
+        const fams = [readA.family, alt];
+        const plays = random() < 0.5 ? fams : [...fams].reverse();
+        const labels = Object.fromEntries(plays.map((fam) => [fam, playLabel(tables.find((t) => t.result.actions.some((x) => family(x.id) === fam))?.result ?? resultA, fam)]));
+        return { key: pairKey(a, other.spot), nodeId: template.nodeId, same, tables, plays, labels, change: changeOf(a, other.spot) };
       }
     }
   }
   return null;
+}
+
+/** The wrong play to offer beside a shared right play: the one a nearby hand takes, if both tables can. */
+function alternative(tables, right, nearby) {
+  const legal = (fam) => tables.every((t) => t.result.actions.some((x) => family(x.id) === fam));
+  if (nearby !== right && legal(nearby)) return nearby;
+  const totals = new Map();
+  for (const t of tables) for (const x of t.result.actions) if (family(x.id) !== right) totals.set(family(x.id), (totals.get(family(x.id)) ?? 0) + x.frequency);
+  return [...totals].filter(([fam]) => legal(fam)).sort((x, y) => y[1] - x[1])[0]?.[0] ?? (right === 'fold' ? 'raise' : 'fold');
 }
 
 /** The same pair in either order has one key, so a session doesn't repeat it. */
@@ -156,7 +176,7 @@ export function pairKey(a, b) {
   return [one(a), one(b)].sort().join('|');
 }
 
-/** Grade a guess: `picks[i]` is the family the player matched to table i. */
+/** Grade an answer: `picks[i]` is the play the player chose at table i. */
 export function gradeFiftyFifty(deal, picks) {
   const right = deal.tables.map((t, i) => picks[i] === t.family);
   return { right, correct: right.every(Boolean) };

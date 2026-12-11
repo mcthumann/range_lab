@@ -2987,7 +2987,7 @@ function undoCoach() {
 }
 
 // ---------- 50/50 tab (fifty-fifty.js, fifty-ui.js) ----------
-// Two spots one detail apart whose solved plays differ. Pairs are dealt from the GTOpen preflop
+// Two spots one detail apart; half the time their solved plays differ, half the time they match. Pairs are dealt from the GTOpen preflop
 // packs (40, 100 and 200 BB), so the tab plays at the nearest of those to the chosen stack depth.
 const fiftyDepth = () => [40, 100, 200].reduce((a, b) => (Math.abs(b - S.stackDepth) < Math.abs(a - S.stackDepth) ? b : a));
 function dealFifty() {
@@ -3007,11 +3007,14 @@ function dealFifty() {
     if (S.mode === 'fifty') render({ animate: false });
   });
 }
+// Each table is answered on its own (half the time both have the same right play). A table's pick
+// can change until the other table has one; then both reveal.
 function pickFifty(table, play) {
   const F = S.fifty;
-  if (!F.deal || F.picks) return;
-  const other = F.deal.plays.find((p) => p !== play);
-  F.picks = table === 0 ? [play, other] : [other, play];
+  if (!F.deal || F.picks?.every(Boolean)) return;
+  F.picks = [...(F.picks ?? [null, null])];
+  F.picks[table] = play;
+  if (!F.picks.every(Boolean)) return render({ animate: false });
   const { correct } = gradeFiftyFifty(F.deal, F.picks);
   const streak = correct ? F.score.streak + 1 : 0;
   F.score = { right: F.score.right + (correct ? 1 : 0), played: F.score.played + 1, streak, best: Math.max(F.score.best, streak) };
@@ -4182,7 +4185,7 @@ function replayHandInTrainer(handId, site) {
 
 function onKey(event) {
   // 50/50 tab: once both tables show their answer, Enter, Space or the right arrow deals the next pair.
-  if (S.mode === 'fifty' && S.fifty.picks && ['Enter', ' ', 'ArrowRight'].includes(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
+  if (S.mode === 'fifty' && S.fifty.picks?.every(Boolean) && ['Enter', ' ', 'ArrowRight'].includes(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey
     && !event.target.closest?.('input, textarea, select, button:not(.ff-next)')) {
     event.preventDefault();
     return dealFifty();
