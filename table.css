@@ -896,3 +896,21 @@ details.ranges-collapsible { box-shadow: none; }
   }
   #app .poker-table .pot-pill { padding: 0 !important; font-size: .8rem !important; }
 }
+
+/* ---------- Full Hand deal toggle: Playable | Random ---------- */
+#app .deal-toggle {
+  display: inline-flex; align-items: center; flex: 0 0 auto; height: 30px; padding: 2px; gap: 2px; border-radius: 8px;
+  background: rgba(168, 140, 255, .12); border: 1px solid rgba(168, 140, 255, .35);
+}
+#app .deal-toggle-opt {
+  height: 100%; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #c4b2ff;
+  font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+  transition: background .12s ease, color .12s ease;
+}
+#app .deal-toggle-opt:hover { color: #fff; }
+#app .deal-toggle-opt[aria-pressed="true"] { background: #a88cff; color: #14102a; }
+#app .deal-toggle-opt:focus-visible { outline: 2px solid #a88cff; outline-offset: 1px; }
+@media (max-width: 700px) {
+  #app .deal-toggle { height: 28px; }
+  #app .deal-toggle-opt { padding: 0 7px; font-size: .72rem; }
+}

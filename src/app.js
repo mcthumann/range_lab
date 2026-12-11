@@ -2539,6 +2539,13 @@ function seatPicker() {
   return `<label class="seat-picker" title="Players at the table (2 to 9). Changing it deals a new hand.">${icon('user', 15)}<span class="sr-only">Players</span><select data-setting="players" aria-label="Players at the table">${SEAT_CHOICES.map((n) => `<option value="${n}" ${n === S.players ? 'selected' : ''}>${seatLabel(n)}</option>`).join('')}</select></label>`;
 }
 
+// Full Hand: which deals you get, Playable (hands you play at your first decision) or Random.
+function dealToggle() {
+  if (S.mode !== 'hand') return '';
+  const opt = (value, label, title) => `<button type="button" class="deal-toggle-opt" data-command="deal-mode" data-deal-mode="${value}" aria-pressed="${S.dealMode === value}" title="${title}">${label}</button>`;
+  return `<div class="deal-toggle" role="group" aria-label="Deals">${opt('playable', 'Playable', 'Deal only hands worth playing from your seat')}${opt('random', 'Random', 'Deal any hand, folds included')}</div>`;
+}
+
 function soundToggle() {
   return `<button type="button" class="button button-muted icon-only sound-toggle" data-command="toggle-sound" aria-pressed="${soundOn()}" title="${soundOn() ? 'Table sounds on (click to mute)' : 'Table sounds off (click to unmute)'}" aria-label="Table sounds"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z"/>${soundOn() ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="m17 9 5 6m0-6-5 6"/>'}</svg></button>`;
 }
@@ -3030,7 +3037,7 @@ function workspace() {
   const mistakesBtn = S.mistakeBank.length
     ? `<button type="button" class="button button-muted mistake-bank-btn" data-command="drill-mistakes">Leaks (${leakGroups().length})</button>`
     : '';
-  return `${roomHeader(S.mode, `${seatPicker()}${mistakesBtn}${soundToggle()}`)}
+  return `${roomHeader(S.mode, `${dealToggle()}${seatPicker()}${mistakesBtn}${soundToggle()}`)}
     <div class="training-grid is-solo">
       <div class="training-primary">${tablePanelHtml()}</div>
     </div>
@@ -3680,6 +3687,14 @@ function onClick(event) {
         .catch((e) => { S.uploadNotice = { type: 'error', text: `Could not load sample session: ${e.message}` }; render({ animate: false }); });
       break;
     case 'clear-profile-hands': return clearImportedHands();
+    case 'deal-mode': {
+      const mode = el('[data-command]').dataset.dealMode === 'random' ? 'random' : 'playable';
+      if (mode === S.dealMode) break;
+      S.dealMode = mode;
+      saveSettings();
+      startHand();
+      break;
+    }
     case 'toggle-sound':
       setSound(!soundOn());
       if (soundOn()) sfx('chip');
